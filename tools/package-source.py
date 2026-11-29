@@ -9,7 +9,7 @@ with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED) as archive:
   if not name or name.startswith(('.research/','docs/m0-memory/','docs/verification/','.codex-attachments/')):continue
   p=root/name
   if not p.is_file() or p.is_symlink() or p.stat().st_size>1024*1024:continue
-  if name.endswith(('.apk','.keystore','.jks','.txz','.tgz')) or p.name=='local.properties':continue
+  if name.endswith(('.apk','.keystore','.jks','.txz','.tgz','.zip')) or p.name=='local.properties':continue
   archive.write(p,name);included.append(name)
  archive.writestr('.hoshino-source-manifest.json',__import__('json').dumps(included))
 print(f'Harness public source ZIP: {target.stat().st_size} bytes')

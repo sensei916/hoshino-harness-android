@@ -16,3 +16,4 @@ app/src/main/assets/kernel/
 app/src/main/jniLibs/
 app/src/main/assets/licenses/
 !app/src/main/jniLibs/.gitkeep
+app/src/main/assets/harness-source.zip
