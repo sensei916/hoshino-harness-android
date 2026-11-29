@@ -180,6 +180,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 return try{val value=withTimeout(290000){answer.await()};publish(HarnessEvent.QuestionAnswered(sid,id,value));JSONObject().put("answer",value)}finally{questions.remove(id);M2Notifications.dismiss(context,id)}
             }
             "phone" -> return app.hoshino.harness.phone.PhoneController.of(context).handle(body.put("sessionId",body.optString("sessionId").ifEmpty{activeSession}))
+            "tweaks" -> return app.hoshino.harness.phone.AgentTweaks.handle(context,body)
             "restart-after-turn" -> {restartAfter.add(body.getString("sessionId"));return JSONObject()}
             "context-notice" -> {contextNotice(body)?.let{publish(it)};return JSONObject()}
             "file-diff" -> {

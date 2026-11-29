@@ -22,6 +22,12 @@ object TweaksRunner {
     data class Result(val ok: Boolean, val output: String)
 
     suspend fun run(ctx: Context, command: String): Result = withContext(Dispatchers.IO) {
+        // m2.15: rooted phones can opt in to run every tweak as root (higher than shell: e.g. protected settings, other users).
+        if (RootShell.enabled(ctx) && RootShell.available()) {
+            val r = RootShell.exec(command)
+            PhoneConsent.of(ctx).audit("tweak(root) exit=${r.first} " + command.take(120))
+            if (r.first != -2) return@withContext Result(r.first == 0 && !r.second.contains("Exception") && !r.second.contains("Failure"), r.second.trim())
+        }
         val shell = runCatching { PhoneServices.of(ctx).ensure() }.getOrNull()
             ?: return@withContext Result(false, "系统通道未就绪：到 设置 → 设置手机操作 配对内置无线调试助手，或启动并授权 Shizuku")
         val b = runCatching { shell.runCommand(command) }.getOrNull() ?: return@withContext Result(false, "执行失败（通道断开）")
@@ -88,5 +94,25 @@ class AutoFreeze private constructor(private val ctx: Context) {
     companion object {
         @Volatile private var instance: AutoFreeze? = null
         fun of(context: Context): AutoFreeze = instance ?: synchronized(this) { instance ?: AutoFreeze(context.applicationContext).also { instance = it } }
+    }
+}
+
+
+/** m2.15 可选 root 通道：设备已 root（Magisk/KernelSU/APatch）且用户在玩机工具箱里打开时，玩机命令以 root 执行；否则走 shell 权限。 */
+object RootShell {
+    private val SU = listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/debug_ramdisk/su", "/data/adb/ksu/bin/su", "/data/adb/ap/bin/su")
+    fun available(): Boolean = SU.any { java.io.File(it).exists() }
+    fun enabled(ctx: Context) = ctx.getSharedPreferences("tweaks", Context.MODE_PRIVATE).getBoolean("useRoot", false)
+    fun setEnabled(ctx: Context, on: Boolean) = ctx.getSharedPreferences("tweaks", Context.MODE_PRIVATE).edit().putBoolean("useRoot", on).apply()
+
+    /** (exitCode, output); exitCode -2 means su could not start (caller falls back to the shell channel). */
+    fun exec(command: String, timeoutMs: Long = 20_000): Pair<Int, String> {
+        val p = runCatching { ProcessBuilder("su", "-c", command).redirectErrorStream(true).start() }.getOrElse { return -2 to "su 不可用" }
+        val out = StringBuilder()
+        val reader = Thread { runCatching { p.inputStream.bufferedReader().use { r -> val buf = CharArray(4096); while (true) { val n = r.read(buf); if (n < 0) break; if (out.length < 64_000) out.append(buf, 0, n) } } } }.apply { start() }
+        val done = p.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (!done) { p.destroyForcibly(); return -1 to "超时" }
+        reader.join(1000)
+        return p.exitValue() to out.toString()
     }
 }

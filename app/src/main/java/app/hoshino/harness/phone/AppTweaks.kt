@@ -99,3 +99,99 @@ object AppTweaks {
 
     fun stayAwakeCharging(on: Boolean) = "settings put global stay_on_while_plugged_in ${if (on) 7 else 0}"
 }
+
+/** m2.15 Agent 可调用的系统开关与权限（纯函数，单测 AppTweaksTest）。 */
+object SystemTweaks {
+    val PERMISSIONS: Map<String, List<String>> = mapOf(
+        "camera" to listOf("android.permission.CAMERA"),
+        "microphone" to listOf("android.permission.RECORD_AUDIO"),
+        "location" to listOf("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_BACKGROUND_LOCATION"),
+        "contacts" to listOf("android.permission.READ_CONTACTS", "android.permission.WRITE_CONTACTS", "android.permission.GET_ACCOUNTS"),
+        "sms" to listOf("android.permission.READ_SMS", "android.permission.SEND_SMS", "android.permission.RECEIVE_SMS"),
+        "phone" to listOf("android.permission.READ_PHONE_STATE", "android.permission.CALL_PHONE", "android.permission.READ_CALL_LOG", "android.permission.WRITE_CALL_LOG"),
+        "storage" to listOf("android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_AUDIO"),
+        "notifications" to listOf("android.permission.POST_NOTIFICATIONS"),
+        "calendar" to listOf("android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"),
+        "body_sensors" to listOf("android.permission.BODY_SENSORS", "android.permission.ACTIVITY_RECOGNITION"),
+        "nearby_devices" to listOf("android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT", "android.permission.NEARBY_WIFI_DEVICES"),
+    )
+    /** Special access granted through app-ops rather than runtime permissions. */
+    val APPOPS = mapOf("overlay" to "SYSTEM_ALERT_WINDOW", "install_apps" to "REQUEST_INSTALL_PACKAGES")
+
+    fun permissionCommand(pkg: String, permission: String, grant: Boolean, user: Int = 0): String? {
+        if (!AppTweaks.validPackage(pkg)) return null
+        APPOPS[permission]?.let { op -> return "cmd appops set --user $user $pkg $op ${if (grant) "allow" else "ignore"}" }
+        val perms = PERMISSIONS[permission] ?: return null
+        val verb = if (grant) "grant" else "revoke"
+        // Undeclared permissions make pm fail: run each separately and ignore those; app-ops follow the runtime state.
+        return perms.joinToString(" ; ") { "pm $verb --user $user $pkg $it 2>/dev/null" } + " ; echo done"
+    }
+
+    private fun onOff(v: String?): Boolean? = when (v?.trim()?.lowercase()) {
+        "on", "true", "1", "yes", "enable", "enabled", "开", "打开", "开启" -> true
+        "off", "false", "0", "no", "disable", "disabled", "关", "关闭" -> false
+        else -> null
+    }
+
+    sealed class Plan {
+        data class Shell(val command: String) : Plan()
+        /** Volume is set through AudioManager in the app (stream, percent). */
+        data class Volume(val stream: Int, val percent: Int) : Plan()
+        data class Invalid(val reason: String) : Plan()
+    }
+
+    fun plan(setting: String, value: String?): Plan {
+        val b = onOff(value)
+        fun need() = Plan.Invalid("「$setting」需要 value：on 或 off")
+        return when (setting) {
+            "wifi" -> b?.let { Plan.Shell("cmd wifi set-wifi-enabled ${if (it) "enabled" else "disabled"} || svc wifi ${if (it) "enable" else "disable"}") } ?: need()
+            "bluetooth" -> b?.let { Plan.Shell("cmd bluetooth_manager ${if (it) "enable" else "disable"} || svc bluetooth ${if (it) "enable" else "disable"}") } ?: need()
+            "mobile_data" -> b?.let { Plan.Shell("svc data ${if (it) "enable" else "disable"}") } ?: need()
+            "airplane" -> b?.let { Plan.Shell("cmd connectivity airplane-mode ${if (it) "enable" else "disable"}") } ?: need()
+            "location" -> b?.let { Plan.Shell("cmd location set-location-enabled $it") } ?: need()
+            "nfc" -> b?.let { Plan.Shell("svc nfc ${if (it) "enable" else "disable"}") } ?: need()
+            "battery_saver" -> b?.let { Plan.Shell("cmd power set-mode ${if (it) 1 else 0}") } ?: need()
+            "auto_brightness" -> b?.let { Plan.Shell("settings put system screen_brightness_mode ${if (it) 1 else 0}") } ?: need()
+            "rotation" -> b?.let { Plan.Shell("settings put system accelerometer_rotation ${if (it) 1 else 0}") } ?: need()
+            "show_touches" -> b?.let { Plan.Shell(AppTweaks.showTouches(it)) } ?: need()
+            "stay_awake_charging" -> b?.let { Plan.Shell(AppTweaks.stayAwakeCharging(it)) } ?: need()
+            "dnd" -> when (value?.trim()?.lowercase()) {
+                "off", "关", "关闭", "false" -> Plan.Shell("cmd notification set_dnd off")
+                "priority", "on", "开", "true" -> Plan.Shell("cmd notification set_dnd priority")
+                "alarms" -> Plan.Shell("cmd notification set_dnd alarms")
+                "silence", "none", "total" -> Plan.Shell("cmd notification set_dnd none")
+                else -> Plan.Invalid("dnd 的 value：off / priority / alarms / silence")
+            }
+            "dark_mode" -> when (value?.trim()?.lowercase()) {
+                "auto" -> Plan.Shell("cmd uimode night auto")
+                else -> b?.let { Plan.Shell("cmd uimode night ${if (it) "yes" else "no"}") } ?: Plan.Invalid("dark_mode 的 value：on / off / auto")
+            }
+            "brightness" -> value?.trim()?.removeSuffix("%")?.toIntOrNull()?.coerceIn(0, 100)?.let { p ->
+                Plan.Shell("settings put system screen_brightness_mode 0 ; settings put system screen_brightness ${(p * 255 + 50) / 100}")
+            } ?: Plan.Invalid("brightness 的 value：0-100")
+            "volume_media", "volume_ring", "volume_alarm" -> value?.trim()?.removeSuffix("%")?.toIntOrNull()?.coerceIn(0, 100)?.let { p ->
+                Plan.Volume(when (setting) { "volume_ring" -> 2; "volume_alarm" -> 4; else -> 3 }, p)
+            } ?: Plan.Invalid("$setting 的 value：0-100")
+            "screen_timeout" -> value?.trim()?.toIntOrNull()?.coerceIn(10, 24 * 3600)?.let { Plan.Shell("settings put system screen_off_timeout ${it * 1000}") } ?: Plan.Invalid("screen_timeout 的 value：秒数")
+            "density" -> when (val v = value?.trim()?.lowercase()) {
+                null, "", "reset", "default", "默认" -> Plan.Shell(AppTweaks.density(null))
+                else -> v.toIntOrNull()?.let { Plan.Shell(AppTweaks.density(it)) } ?: Plan.Invalid("density 的 value：dpi 数字或 reset")
+            }
+            "animation" -> value?.trim()?.removeSuffix("x")?.toFloatOrNull()?.let { Plan.Shell(AppTweaks.animationScale(it)) } ?: Plan.Invalid("animation 的 value：0 / 0.5 / 1 / 1.5")
+            "refresh_rate" -> when (val v = value?.trim()?.lowercase()) {
+                "reset", "default", "auto" -> Plan.Shell("settings delete system peak_refresh_rate ; settings delete system min_refresh_rate ; echo ok")
+                "max" -> Plan.Shell("settings put system peak_refresh_rate 1000 ; settings put system min_refresh_rate 1000")
+                else -> v?.removeSuffix("hz")?.toIntOrNull()?.takeIf { it in 30..240 }?.let { Plan.Shell("settings put system peak_refresh_rate $it ; settings put system min_refresh_rate $it") }
+                    ?: Plan.Invalid("refresh_rate 的 value：60 / 90 / 120 / max / reset")
+            }
+            "lock_screen" -> Plan.Shell("input keyevent 223")
+            else -> Plan.Invalid("不支持的设置：$setting")
+        }
+    }
+
+    fun stateSuffix(frozen: Boolean, suspended: Boolean, installed: Boolean): List<String> = buildList {
+        if (!installed) add("uninstalled(restorable)")
+        if (frozen) add("frozen")
+        if (suspended) add("suspended")
+    }
+}

@@ -289,6 +289,15 @@ private fun SystemTweaks(ready: Boolean, onMessage: (String) -> Unit) {
     fun run(label: String, cmd: String) = scope.launch { val r = TweaksRunner.run(context, cmd); onMessage(if (r.ok) "$label：已生效" else "$label：失败 ${r.output.take(80)}") }
     var dpi by remember { mutableStateOf("") }
     Column(Modifier.verticalScroll(rememberScrollState())) {
+        SectionLabel("权限通道")
+        GroupCard(Modifier.padding(horizontal = 16.dp)) {
+            val rootAvailable = remember { app.hoshino.harness.phone.RootShell.available() }
+            var useRoot by remember { mutableStateOf(app.hoshino.harness.phone.RootShell.enabled(context)) }
+            ListRow("已 root 时用 root 执行", subtitle = if (rootAvailable) "检测到 su：打开后玩机命令（含 AI 调用）以 root 运行，失败自动退回 shell 权限" else "没检测到 su，当前用 Shizuku / 内置无线调试助手的 shell 权限（免 root 已覆盖绝大多数玩法）",
+                trailing = { HSwitch(useRoot, { useRoot = it; app.hoshino.harness.phone.RootShell.setEnabled(context, it) }, enabled = rootAvailable) })
+            Hairline()
+            ListRow("让 AI 直接玩机", subtitle = "在对话里说「把抖音冻了」「关掉蓝牙打开勿扰」「哪些应用在后台偷跑」，AI 会调用同一套工具执行；清数据、卸载每次都会先问你。")
+        }
         SectionLabel("动画速度")
         GroupCard(Modifier.padding(horizontal = 16.dp)) {
             Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
