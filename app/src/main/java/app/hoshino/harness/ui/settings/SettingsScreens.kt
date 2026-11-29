@@ -118,6 +118,7 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
             ListRow(stringResource(R.string.settings_phone), icon = HIcons.Phone, subtitle = "文件、通知、无障碍、截图、悬浮窗", showChevron = true, onClick = { onNavigate(Routes.PHONE) })
             ListRow("设置手机操作", icon = HIcons.Phone, subtitle = "让 Hoshino 在后台屏上替你操作 App（无线调试/Shizuku、无障碍、开源 OCR）", showChevron = true, onClick = { onNavigate(Routes.PHONE_SETUP) })
             ListRow("虚拟屏", icon = HIcons.Eye, subtitle = "在应用内查看和操作后台屏：缩放、平移、点按输入、接管", showChevron = true, onClick = { onNavigate(Routes.VIRTUAL_SCREEN) })
+            BallModeRow()
             Hairline()
             ListRow(stringResource(R.string.settings_kernel), icon = HIcons.Bolt, value = kernel.dshVersion, showChevron = true, onClick = { onNavigate(Routes.KERNEL) })
         }
@@ -514,5 +515,19 @@ private fun UpdateRows(state: UpdateUi, onCheck: () -> Unit, onInstall: (Release
     if (state is UpdateUi.Failed) {
         Hairline()
         Text(state.message, style = HoshinoTheme.type.caption, color = HoshinoTheme.colors.danger, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+    }
+}
+
+
+/** m2.11：悬浮球 智能 / 常驻 / 关闭，一处切换即时生效（也可在下拉快捷开关里切）。 */
+@Composable
+fun BallModeRow() {
+    val context = LocalContext.current
+    val setting = remember { app.hoshino.harness.phone.PhoneBallMode.of(context) }
+    val mode by setting.mode.collectAsStateWithLifecycle()
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text("桌面悬浮球", style = app.hoshino.harness.ui.theme.HoshinoTheme.type.body, color = app.hoshino.harness.ui.theme.HoshinoTheme.colors.text)
+        Text(mode.hint, style = app.hoshino.harness.ui.theme.HoshinoTheme.type.caption, color = app.hoshino.harness.ui.theme.HoshinoTheme.colors.text2, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+        Segmented(app.hoshino.harness.phone.BallMode.entries, mode, { it.label }, { setting.set(it) }, Modifier.fillMaxWidth())
     }
 }

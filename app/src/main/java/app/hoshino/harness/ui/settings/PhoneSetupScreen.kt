@@ -173,7 +173,7 @@ fun PhoneSetupScreen(onBack: () -> Unit) {
 
         Step("2 · 你同意 Hoshino 做哪些系统改动", marks[PhoneSetupFlow.Step.Consent]) {
           if (saved.confirmed && !editConsent) {
-            val on = listOf(saved.enableAccessibility, selfHeal.consent(), saved.batteryExemption, saved.writeSecureSettings, saved.autoWirelessDebugging, saved.muteAgentApps, saved.capsuleAlways, saved.allowSelf).count { it }
+            val on = listOf(saved.enableAccessibility, selfHeal.consent(), saved.batteryExemption, saved.writeSecureSettings, saved.autoWirelessDebugging, saved.muteAgentApps, saved.allowSelf).count { it }
             ListRow("已同意 $on 项", subtitle = "点这里查看或修改", onClick = { editConsent = true }, showChevron = true)
           } else {
             Hint("每一项默认不勾，勾选前都不会发生；付款、密码、验证码永远交给你自己。可以随时回来改；取消勾选后不再自动执行（已经打开的系统开关请在系统设置里关）。")
@@ -182,12 +182,11 @@ fun PhoneSetupScreen(onBack: () -> Unit) {
             }
             ConsentRow("清理后台或无障碍被系统关掉后自动恢复（推荐）", "HyperOS 一键清理会关掉 Hoshino 的无障碍：勾选后助手在约 10 秒内把它重新打开并重连（每次写审计；同一个 10 分钟内最多 3 次）。你自己在系统里关掉无障碍时不会被打开回去。", healDraft, enabled = draft.enableAccessibility) { healDraft = it }
             ConsentRow("把 Hoshino 加入电池优化白名单（推荐）", "长任务不会被省电策略中断。", draft.batteryExemption) { draft = draft.copy(batteryExemption = it) }
-            ListRow(if (moreItems) "收起其它授权项" else "其它授权项（4 项，默认不勾）", onClick = { moreItems = !moreItems }, showChevron = true)
+            ListRow(if (moreItems) "收起其它授权项" else "其它授权项（3 项，默认不勾）", onClick = { moreItems = !moreItems }, showChevron = true)
             if (moreItems) {
                 ConsentRow("授予 Hoshino「修改安全设置」权限（WRITE_SECURE_SETTINGS）", "用于「自动打开无线调试」；助手不在时也能自己恢复无障碍。", draft.writeSecureSettings) { draft = draft.copy(writeSecureSettings = it, autoWirelessDebugging = it && draft.autoWirelessDebugging) }
                 ConsentRow("连上 Wi-Fi 后自动打开无线调试", "重启或换网后系统会关掉无线调试；勾选后 Hoshino 会在每个网络上尝试打开一次（每次都会通知你并记审计）。打开的调试端口只对本机配对过的设备可用。默认不勾。", draft.autoWirelessDebugging, enabled = draft.writeSecureSettings, danger = true) { draft = draft.copy(autoWirelessDebugging = it) }
                 ConsentRow("任务期间把后台屏上的 App 静音", "改该 App 的播放声音权限，任务结束或崩溃后恢复原样。", draft.muteAgentApps) { draft = draft.copy(muteAgentApps = it) }
-                ConsentRow("常驻悬浮胶囊", "没有任务时也显示，双击胶囊把此刻屏幕发给 Hoshino。", draft.capsuleAlways) { draft = draft.copy(capsuleAlways = it) }
                 ConsentRow("允许 Agent 操作 Hoshino 自己", "默认拒绝：任何模式下 Agent 都不能点 Hoshino 的界面。", draft.allowSelf, danger = true) { draft = draft.copy(allowSelf = it) }
             }
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -247,6 +246,9 @@ fun PhoneSetupScreen(onBack: () -> Unit) {
                 else -> HButton("下载文字识别模型（15.6 MB）", { scope.launch { message = OcrModels.download(context)?.let { "下载失败：$it" } ?: "文字识别已就绪" } }, compact = true, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
         }
+
+        SectionLabel("悬浮球")
+        GroupCard { BallModeRow() }
 
         SectionLabel("虚拟屏帧率")
         GroupCard {

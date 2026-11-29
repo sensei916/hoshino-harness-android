@@ -133,6 +133,13 @@ object PhoneCapsule {
         private var tickJob: Job? = null
         private var frameJob: Job? = null
         private val visibility = CapsuleVisibility()
+        /** m2.11: 智能 / 常驻 / 关闭 ([BallPolicy]). */
+        private val ballMode = PhoneBallMode.of(ctx)
+        private var lastPhoneAt: Long? = null
+        private var finishedAt: Long? = null
+        private var taskOn = false
+        private var snoozed = false
+        private var doneShown = false
         private var lastNeedsYou = false
         private val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
         private val dp = ctx.resources.displayMetrics.density
@@ -140,10 +147,11 @@ object PhoneCapsule {
 
         // ---------- ball ----------
         private val ring = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#F21B1B22")); setStroke(px(3), GREY) }
+        private val ballLabel = TextView(ctx).apply { text = "H"; setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER }
         private val badge = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 11f; gravity = Gravity.CENTER }
         private val dot = FrameLayout(ctx).apply {
             background = ring
-            addView(TextView(ctx).apply { text = "H"; setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
+            addView(ballLabel, FrameLayout.LayoutParams(-1, -1))
             addView(badge, FrameLayout.LayoutParams(px(18), px(18), Gravity.END or Gravity.TOP))
             contentDescription = "Hoshino 悬浮球"
         }
@@ -217,6 +225,7 @@ object PhoneCapsule {
             addView(row(button("返回") { sendKey(KeyEvent.KEYCODE_BACK) }, button("回车") { sendKey(KeyEvent.KEYCODE_ENTER) }, button("删除") { sendKey(KeyEvent.KEYCODE_DEL) }))
         }
         private val takeButton = button("接管") { toggleTakeover() }
+        private val modeButton = button("显示：智能") { val m = ballMode.cycle(); toast("悬浮球：${m.label} · ${m.hint}") }
         private val orientationButtons = OrientationMode.entries.associateWith { m -> button(m.label) { controller.setOrientationMode(m) } }
         private val fpsValue = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER }
         /** The control panel (single tap on the ball / title bar): stop, take over / hand back, fps, orientation, zoom reset. */
@@ -228,7 +237,7 @@ object PhoneCapsule {
             addView(row(button("帧率 −") { stepFps(-FpsMath.STEP) }, fpsValue, button("帧率 +") { stepFps(FpsMath.STEP) }))
             addView(row(button("停止") { stopTask() }, takeButton, button("缩放复位") { resetZoom() }))
             addView(takeoverBar); addView(steerRow)
-            addView(row(button("发此刻屏幕") { sendScreen() }))
+            addView(row(button("发此刻屏幕") { sendScreen() }, button("本次任务隐藏") { snooze() }, modeButton))
         }
         private val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -315,6 +324,8 @@ object PhoneCapsule {
             // Collecting keeps DeviceState re-reading while "screen on but keyguard still up", so the ball comes back after unlock.
             scope.launch { device.locked.collect { refreshVisibility() } }
             scope.launch { PhoneConsent.of(ctx).state.collect { refreshVisibility() } }
+            scope.launch { ballMode.mode.collect { m -> modeButton.text = "显示：${m.label}"; refreshVisibility() } }
+            scope.launch { controller.state.collect { s -> if (s.status != PhoneTaskState.Status.Idle) lastPhoneAt = System.currentTimeMillis() else if (lastPhoneAt != null) lastPhoneAt = System.currentTimeMillis() } }
             // m2.9.2: rebind (and resize the window to the new aspect) whenever the display turns portrait ⇄ landscape.
             scope.launch {
                 var shapeJob: Job? = null
@@ -346,17 +357,44 @@ object PhoneCapsule {
         private fun ownApp(): Boolean = _inApp.value > 0 || foreground.value == ctx.packageName
 
         /** (want, hideImmediately). Screen off / locked hide at once; everything else goes through the debounce. */
+        private var policyRecheck: Long? = null
         private fun wanted(): Pair<Boolean, Boolean> {
+            policyRecheck = null
             if (device.locked.value) return false to true
             val manual = controller.manual.active.value != null
             // m2.9.4: inside Hoshino (or while an in-app virtual screen is shown) the overlay never appears, even during a takeover.
             if (ownApp()) return false to true
             if (foreground.value == ctx.packageName && !manual) return false to false
             val s = controller.state.value
-            // The controller drops to Idle between steps; while its session's turn is still running the task is on.
-            val busy = s.status != PhoneTaskState.Status.Idle || turnRunning() || approvals.value.isNotEmpty() || questions.value.isNotEmpty() || PhoneTakeover.of(ctx).pending.value != null || manual
-            // An open panel is never pulled away from under the user's finger.
-            return (busy || cardAdded || PhoneConsent.of(ctx).state.value.capsuleAlways) to false
+            val now = System.currentTimeMillis()
+            val needsYou = approvals.value.isNotEmpty() || questions.value.isNotEmpty() || PhoneTakeover.of(ctx).pending.value != null || manual
+            val phoneActive = s.status != PhoneTaskState.Status.Idle
+            val running = turnRunning()
+            // A task is "on" while the phone is driven, or the turn runs and the phone was touched recently (m2.11 smart mode).
+            val on = needsYou || phoneActive || (running && lastPhoneAt?.let { now - it < BallPolicy.IDLE_GRACE_MS } == true)
+            if (taskOn && !on) { finishedAt = now; snoozed = false }
+            if (!taskOn && on) finishedAt = null
+            taskOn = on
+            val d = BallPolicy.decide(BallPolicy.Input(ballMode.mode.value, phoneActive, needsYou, running, lastPhoneAt, finishedAt, snoozed, cardAdded, now))
+            policyRecheck = d.recheckAt
+            showDone(d.done)
+            return d.want to (ballMode.mode.value == BallMode.Off)
+        }
+
+        /** ✓ on the ball for a moment after the task ended (smart / always mode). */
+        private fun showDone(done: Boolean) {
+            if (done == doneShown) return
+            doneShown = done
+            ballLabel.text = if (done) "✓" else "H"
+            if (done) { ring.setStroke(px(3), GREEN); dot.alpha = 1f } else render(controller.state.value, approvals.value.size + questions.value.size + (if (PhoneTakeover.of(ctx).pending.value != null) 1 else 0), PhoneTakeover.of(ctx).pending.value, controller.manual.active.value != null)
+        }
+
+        /** 「本次任务隐藏」: tuck the ball away until this task ends; anything that needs the user still brings it back. */
+        private fun snooze() {
+            snoozed = true
+            closePanel()
+            toast("这次任务先隐藏悬浮球；需要你时会再出现，或看通知")
+            refreshVisibility()
         }
 
         /** The ball window is added once and removed once per debounced change; state only updates its content. */
@@ -364,7 +402,7 @@ object PhoneCapsule {
             val (want, immediate) = wanted()
             val d = visibility.update(want, System.currentTimeMillis(), immediate)
             hideJob?.cancel(); hideJob = null
-            d.recheckAt?.let { at -> hideJob = scope.launch { delay((at - System.currentTimeMillis()).coerceAtLeast(0) + 16); refreshVisibility() } }
+            listOfNotNull(d.recheckAt, policyRecheck).minOrNull()?.let { at -> hideJob = scope.launch { delay((at - System.currentTimeMillis()).coerceAtLeast(0) + 16); refreshVisibility() } }
             if (d.changed) {
                 if (d.shown && !dotAdded) { runCatching { wm.addView(dot, dotParams); dotAdded = true }; scheduleFade() }
                 if (!d.shown) {
