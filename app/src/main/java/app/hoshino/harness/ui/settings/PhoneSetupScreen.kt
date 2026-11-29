@@ -208,7 +208,7 @@ fun PhoneSetupScreen(onBack: () -> Unit) {
                 }
             }
             Step("4 · 配对（只需一次）", marks[PhoneSetupFlow.Step.Pairing]) {
-                Hint("在「无线调试」里点「使用配对码配对设备」。无障碍开着时 Hoshino 会自己读出配对码；否则在通知里或下面填 6 位配对码。")
+                Hint("点「开始配对」，在「无线调试」里点「使用配对码配对设备」，然后只需在通知栏里填 6 位配对码（无障碍开着时会自动读出），端口由 Hoshino 在本机找，不需要你搜索，也不会再弹「选择要连接的设备」。")
                 Hint("状态：" + statusText(status) + when (val d = discovery) { is PairingDiscovery.Found -> " · 已找到配对窗口（端口 ${d.port}）"; PairingDiscovery.Searching -> " · 正在找配对窗口…"; else -> "" })
                 if (PairingNotifier.channelLowered(context)) Hint("配对通知的提醒级别被调低了，填码通知可能不弹出。", warn = true)
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

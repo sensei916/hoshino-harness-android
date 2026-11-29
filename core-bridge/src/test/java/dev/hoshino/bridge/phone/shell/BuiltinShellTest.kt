@@ -137,7 +137,16 @@ class BuiltinShellEngineTest {
         var pairingPort: Int? = 37000
         /** Pairing dialog not open ([pairingPort] null): searches for the whole window, then gives up. */
         override suspend fun findPairingPort(timeoutMs: Long): Int? = pairingPort ?: run { delay(timeoutMs); null }
-        override fun pair(port: Int, code: String) { pairFailure?.let { throw it } }
+        var candidates: List<Int> = emptyList()
+        /** Ports where pairing answers; null = every port. Others fail at TLS like a non-pairing listener. */
+        var realPairingPort: Int? = null
+        val tried = mutableListOf<Int>()
+        override suspend fun pairingPortCandidates(budgetMs: Long): List<Int> = candidates
+        override fun pair(port: Int, code: String) {
+            tried += port
+            realPairingPort?.let { if (port != it) throw AdbPairingException(AdbPairingException.Reason.TLS_FAILED, "not pairing") }
+            pairFailure?.let { throw it }
+        }
         override suspend fun launchHelper() { launches++; launchFailure?.let { throw it }; if (startsHelper) helper.value = Any() }
         override fun stopHelper() { helper.value = null }
         override fun forget() {}
@@ -176,6 +185,34 @@ class BuiltinShellEngineTest {
         assertTrue(p.pairedFlag)
         assertEquals(BuiltinShellStatus.Running, e.status.value)
         assertEquals(1, p.launches)
+    }
+
+    /** m2.16: mDNS never found the pairing window; the code typed in the notification still pairs by scanning own ports. */
+    @Test fun pairsByScanningWhenMdnsFindsNothing() = runTest {
+        val h = MutableStateFlow<Any?>(null)
+        val p = FakePlatform(h).apply { pairingPort = null; candidates = listOf(45001, 41234, 39000); realPairingPort = 41234 }
+        val e = engine(p, h)
+        e.startPairing("123456", null)
+        assertEquals(listOf(45001, 41234), p.tried)
+        assertTrue(p.pairedFlag)
+        assertEquals(BuiltinShellStatus.Running, e.status.value)
+    }
+
+    @Test fun scanStopsAtWrongCode() = runTest {
+        val h = MutableStateFlow<Any?>(null)
+        val p = FakePlatform(h).apply { pairingPort = null; candidates = listOf(45001, 41234, 39000); realPairingPort = 41234; pairFailure = AdbPairingException(AdbPairingException.Reason.WRONG_CODE, "x") }
+        val e = engine(p, h)
+        e.startPairing("123456", null)
+        assertEquals(listOf(45001, 41234), p.tried)
+        assertEquals(BuiltinShellStatus.Failed(BuiltinShellFailure.WrongCode), e.status.value)
+    }
+
+    @Test fun nothingToTryMeansWindowClosed() = runTest {
+        val h = MutableStateFlow<Any?>(null)
+        val p = FakePlatform(h).apply { pairingPort = null }
+        val e = engine(p, h)
+        e.startPairing("123456", null)
+        assertEquals(BuiltinShellStatus.Failed(BuiltinShellFailure.PairingWindowClosed), e.status.value)
     }
 
     @Test fun wrongCodeIsReported() = runTest {

@@ -19,9 +19,11 @@ import dev.hoshino.bridge.phone.adb.AdbConnectPort
 import dev.hoshino.bridge.phone.adb.AdbConnection
 import dev.hoshino.bridge.phone.adb.AdbPairing
 import dev.hoshino.bridge.phone.adb.AdbServiceTypes
+import dev.hoshino.bridge.phone.adb.AdbServiceFinder
 import dev.hoshino.bridge.phone.adb.AdbTls
 import dev.hoshino.bridge.phone.adb.LocalPortScan
 import dev.hoshino.bridge.phone.adb.NioPortScanner
+import dev.hoshino.bridge.phone.adb.OwnListeningPorts
 import dev.hoshino.bridge.phone.adb.PortCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -125,9 +127,12 @@ class BuiltinShellManager(
 
     private class AndroidPlatform(private val app: Context, private val hub: HelperHub, private val consent: () -> SetupConsent) : BuiltinShellPlatform {
         val manualPort = AtomicReference<Int?>(null)
-        private val scan = LocalPortScan(NioPortScanner(), ::localHosts, { LocalPortScan.parseRange(runCatching { File(PORT_RANGE_FILE).readText() }.getOrNull()) })
+        // m2.16: localhost only. Scanning the Wi-Fi address or browsing mDNS (NsdManager) makes Android 16+ show the
+        // "选择要连接的设备" local-network picker, which spins forever and comes back on every pairing / reconnect.
+        // adbd and the pairing service listen on all interfaces, so 127.0.0.1 reaches both.
+        private val scan = LocalPortScan(NioPortScanner(), { listOf(LOCALHOST) }, { LocalPortScan.parseRange(runCatching { File(PORT_RANGE_FILE).readText() }.getOrNull()) })
         private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        private val finder = NsdAdbServiceFinder(app)
+        private val finder = AdbServiceFinder { _, _ -> emptyList() }
         private val portCache = object : PortCache {
             override fun load() = prefs.getInt("port", 0).takeIf { it > 0 }
             override fun save(port: Int) { prefs.edit().putInt("port", port).apply() }
@@ -155,10 +160,21 @@ class BuiltinShellManager(
             return ok
         }
 
-        override suspend fun findPairingPort(timeoutMs: Long): Int? = finder.findPorts(AdbServiceTypes.PAIRING, timeoutMs).firstOrNull()
+        /** No mDNS any more (see [scan]); the port comes from the pairing dialog (accessibility) or [pairingPortCandidates]. */
+        override suspend fun findPairingPort(timeoutMs: Long): Int? = null
+
+        /**
+         * m2.16: ports open on this phone that are not ours and not the already known connect port. The pairing window is a
+         * fresh listener in the ephemeral range; higher ports first (the most recently opened listener is usually higher).
+         */
+        override suspend fun pairingPortCandidates(budgetMs: Long): List<Int> {
+            val range = LocalPortScan.parseRange(runCatching { File(PORT_RANGE_FILE).readText() }.getOrNull())
+            val skip = OwnListeningPorts.snapshot() + listOfNotNull(tlsPort(), portCache.load())
+            return runCatching { NioPortScanner().openPorts(LOCALHOST, range, skip, budgetMs) }.getOrDefault(emptyList()).sortedDescending().take(MAX_PAIRING_CANDIDATES)
+        }
 
         override fun pair(port: Int, code: String) {
-            AdbPairing(AndroidAdb.tls(AndroidAdb.identity(app))).pair(LOCALHOST, port, code)
+            AdbPairing(AndroidAdb.tls(AndroidAdb.identity(app))).pair(LOCALHOST, port, code, timeoutMs = PAIR_TIMEOUT_MS)
         }
 
         override suspend fun launchHelper() {
@@ -210,6 +226,8 @@ class BuiltinShellManager(
         private const val TLS_PORT_PROPERTY = "service.adb.tls.port"
         private const val LOCALHOST = AdbConnectPort.LOCALHOST
         private const val PORT_RANGE_FILE = "/proc/sys/net/ipv4/ip_local_port_range"
+        private const val MAX_PAIRING_CANDIDATES = 12
+        private const val PAIR_TIMEOUT_MS = 8_000
         private const val HANDOFF_WAIT_MS = 15_000L
     }
 }

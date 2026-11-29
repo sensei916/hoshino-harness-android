@@ -47,14 +47,17 @@ sealed interface PairingNotice {
     data class Problem(val title: String) : PairingNotice
 
     companion object {
-        /** Only while the user is pairing. The input box appears once the pairing window was found. */
+        /**
+         * Only while the user is pairing. m2.16: the input box appears right away, whether or not the pairing window was
+         * found by mDNS — the user only types the code; the port is found (mDNS, else a scan of this phone's ports) after.
+         */
         fun of(status: BuiltinShellStatus, discovery: PairingDiscovery): PairingNotice? {
             val port = (discovery as? PairingDiscovery.Found)?.port
             return when (status) {
                 BuiltinShellStatus.Running -> Done
                 BuiltinShellStatus.Connecting -> Working
                 is BuiltinShellStatus.Failed -> if (status.reason.duringPairing) EnterCode(port, PairingCopy.retry(status.reason)) else Problem(PairingCopy.failure(status.reason))
-                BuiltinShellStatus.NotPaired, BuiltinShellStatus.WirelessDebuggingOff -> port?.let { EnterCode(it) }
+                BuiltinShellStatus.NotPaired, BuiltinShellStatus.WirelessDebuggingOff -> EnterCode(port)
                 BuiltinShellStatus.Unsupported -> Problem("这台手机的系统版本不支持（需要 Android 13+）")
             }
         }
@@ -255,7 +258,7 @@ object PairingNotifier {
                 val reply = PendingIntent.getBroadcast(context, 1, Intent(context, PairingCodeReceiver::class.java).apply { n.port?.let { putExtra(EXTRA_PORT, it) } }, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 val action = Notification.Action.Builder(null, "填配对码", reply).addRemoteInput(input).setAllowGeneratedReplies(false).setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) action.setAuthenticationRequired(false)
-                val text = n.error ?: "在这里填系统窗口上的 6 位配对码，不用离开配对窗口"
+                val text = n.error ?: "在「无线调试 → 使用配对码配对设备」弹出的窗口里看 6 位配对码，直接填在这里，不用离开那个窗口，其他的我来找"
                 b.setContentTitle("输入无线调试配对码").setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setOngoing(true)
                     .setOnlyAlertOnce(false).setTimeoutAfter(PairingCoordinator.WINDOW_MS).addAction(action.build())
                 if (n.port != null) b.setSubText("已找到配对窗口")
