@@ -141,6 +141,12 @@ object PhoneCapsule {
         private var snoozed = false
         private var doneShown = false
         private var lastNeedsYou = false
+        /** m2.12: step counter value when the current task began ([BallFace.stepsOfTask]); tuck (吸边半隐藏) state. */
+        private var stepBase = 0
+        private val tuckSetting = PhoneBallTuck.of(ctx)
+        private var tucked = false
+        private var touching = false
+        private var tuckAnim: android.animation.ValueAnimator? = null
         private val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
         private val dp = ctx.resources.displayMetrics.density
         private fun px(v: Int) = (v * dp).toInt()
@@ -158,7 +164,7 @@ object PhoneCapsule {
         private val dotParams = overlayParams(px(52), px(52)).apply {
             gravity = Gravity.TOP or Gravity.START
             val dm = ctx.resources.displayMetrics
-            x = if (prefs.getBoolean("left", false)) 0 else dm.widthPixels - px(52)
+            x = BallFace.dockX(prefs.getBoolean("left", false), dm.widthPixels, px(52), false)
             y = (prefs.getFloat("yRatio", 0.35f) * dm.heightPixels).toInt()
         }
 
@@ -324,6 +330,7 @@ object PhoneCapsule {
             // Collecting keeps DeviceState re-reading while "screen on but keyguard still up", so the ball comes back after unlock.
             scope.launch { device.locked.collect { refreshVisibility() } }
             scope.launch { PhoneConsent.of(ctx).state.collect { refreshVisibility() } }
+            scope.launch { tuckSetting.on.collect { on -> if (!on) setTucked(false) else scheduleFade() } }
             scope.launch { ballMode.mode.collect { m -> modeButton.text = "显示：${m.label}"; refreshVisibility() } }
             scope.launch { controller.state.collect { s -> if (s.status != PhoneTaskState.Status.Idle) lastPhoneAt = System.currentTimeMillis() else if (lastPhoneAt != null) lastPhoneAt = System.currentTimeMillis() } }
             // m2.9.2: rebind (and resize the window to the new aspect) whenever the display turns portrait ⇄ landscape.
@@ -373,7 +380,7 @@ object PhoneCapsule {
             // A task is "on" while the phone is driven, or the turn runs and the phone was touched recently (m2.11 smart mode).
             val on = needsYou || phoneActive || (running && lastPhoneAt?.let { now - it < BallPolicy.IDLE_GRACE_MS } == true)
             if (taskOn && !on) { finishedAt = now; snoozed = false }
-            if (!taskOn && on) finishedAt = null
+            if (!taskOn && on) { finishedAt = null; stepBase = s.stepCount }
             taskOn = on
             val d = BallPolicy.decide(BallPolicy.Input(ballMode.mode.value, phoneActive, needsYou, running, lastPhoneAt, finishedAt, snoozed, cardAdded, now))
             policyRecheck = d.recheckAt
@@ -385,8 +392,8 @@ object PhoneCapsule {
         private fun showDone(done: Boolean) {
             if (done == doneShown) return
             doneShown = done
-            ballLabel.text = if (done) "✓" else "H"
-            if (done) { ring.setStroke(px(3), GREEN); dot.alpha = 1f } else render(controller.state.value, approvals.value.size + questions.value.size + (if (PhoneTakeover.of(ctx).pending.value != null) 1 else 0), PhoneTakeover.of(ctx).pending.value, controller.manual.active.value != null)
+            updateFace(lastNeedsYou)
+            if (done) { ring.setStroke(px(3), GREEN); dot.alpha = 1f; setTucked(false) } else render(controller.state.value, approvals.value.size + questions.value.size + (if (PhoneTakeover.of(ctx).pending.value != null) 1 else 0), PhoneTakeover.of(ctx).pending.value, controller.manual.active.value != null)
         }
 
         /** 「本次任务隐藏」: tuck the ball away until this task ends; anything that needs the user still brings it back. */
@@ -434,6 +441,7 @@ object PhoneCapsule {
             // Only wake the ball when it starts needing you; re-flashing on every emission was the "blinking".
             if (needsYou && !lastNeedsYou) scheduleFade()
             lastNeedsYou = needsYou
+            updateFace(needsYou)
             model.taskActivity(s.status != PhoneTaskState.Status.Idle || turnRunning(), System.currentTimeMillis())
             title.text = when (s.status) {
                 PhoneTaskState.Status.Working -> "正在操作 " + (s.app ?: "")
@@ -467,6 +475,29 @@ object PhoneCapsule {
             } ?: questions.value.firstOrNull()?.let { q ->
                 actions.addView(label(q.text.take(300)))
                 if (q.options.isNotEmpty()) actions.addView(row(*q.options.take(4).map { o -> button(o.take(12)) { answer(q, o) } }.toTypedArray()))
+            }
+        }
+
+        /** m2.12: what the ball says — ✓ / ! / 🔒 / steps of this task / H ([BallFace]). */
+        private fun updateFace(needsYou: Boolean) {
+            val s = controller.state.value
+            val text = BallFace.label(doneShown, needsYou, s.status, BallFace.stepsOfTask(s.stepCount, stepBase))
+            if (ballLabel.text.toString() != text) { ballLabel.text = text; ballLabel.textSize = BallFace.textSp(text) }
+            dot.contentDescription = when (text) { "✓" -> "Hoshino 悬浮球：任务完成"; "!" -> "Hoshino 悬浮球：需要你处理"; "H" -> "Hoshino 悬浮球"; "🔒" -> "Hoshino 悬浮球：等待解锁"; else -> "Hoshino 悬浮球：已做 $text 步" }
+        }
+
+        /** m2.12 吸边半隐藏: slide half the ball past the remembered edge (or back), animated. */
+        private fun setTucked(on: Boolean, animate: Boolean = true) {
+            if (on == tucked) return
+            tucked = on
+            val dm = ctx.resources.displayMetrics
+            val target = BallFace.dockX(prefs.getBoolean("left", false), dm.widthPixels, px(52), on)
+            tuckAnim?.cancel(); tuckAnim = null
+            if (!dotAdded || !animate) { dotParams.x = target; if (dotAdded) runCatching { wm.updateViewLayout(dot, dotParams) }; return }
+            tuckAnim = android.animation.ValueAnimator.ofInt(dotParams.x, target).apply {
+                duration = 220
+                addUpdateListener { a -> dotParams.x = a.animatedValue as Int; if (dotAdded) runCatching { wm.updateViewLayout(dot, dotParams) } }
+                start()
             }
         }
 
@@ -879,7 +910,7 @@ object PhoneCapsule {
             applyPreviewSize(savedPreviewW(currentOrientation()))
             placePanel()
             runCatching { wm.addView(card, cardParams); cardAdded = true }
-            fadeJob?.cancel(); dot.alpha = 1f
+            fadeJob?.cancel(); dot.alpha = 1f; setTucked(false)
             bindPreview()
             tickJob?.cancel()
             tickJob = scope.launch { while (isActive) { tick(); delay(1_000) } }
@@ -1012,7 +1043,14 @@ object PhoneCapsule {
         private fun scheduleFade() {
             fadeJob?.cancel()
             dot.alpha = 1f
-            fadeJob = scope.launch { delay(FADE_AFTER_MS); if (!cardAdded) dot.animate().alpha(FADED).setDuration(300).start() }
+            setTucked(false)
+            fadeJob = scope.launch {
+                delay(FADE_AFTER_MS)
+                if (!cardAdded && !touching) {
+                    dot.animate().alpha(FADED).setDuration(300).start()
+                    if (BallFace.shouldTuck(tuckSetting.on.value, lastNeedsYou, cardAdded, touching, doneShown)) setTucked(true)
+                }
+            }
         }
 
         private fun breathe(on: Boolean) {
@@ -1038,13 +1076,14 @@ object PhoneCapsule {
                 if (talking) {
                     when (e.actionMasked) {
                         MotionEvent.ACTION_MOVE -> capsuleVoice.move(e.rawX, e.rawY)
-                        MotionEvent.ACTION_UP -> { talking = false; capsuleVoice.end(); taps.cancel(); scheduleFade() }
-                        MotionEvent.ACTION_CANCEL -> { talking = false; capsuleVoice.abort(); taps.cancel() }
+                        MotionEvent.ACTION_UP -> { touching = false; talking = false; capsuleVoice.end(); taps.cancel(); scheduleFade() }
+                        MotionEvent.ACTION_CANCEL -> { touching = false; talking = false; capsuleVoice.abort(); taps.cancel(); scheduleFade() }
                     }
                     return@setOnTouchListener true
                 }
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        touching = true; setTucked(false, animate = false)
                         pending?.cancel(); taps.down(now, e.rawX, e.rawY); downX = e.rawX; downY = e.rawY; startX = dotParams.x; startY = dotParams.y; dot.alpha = 1f; fadeJob?.cancel()
                         longPress?.cancel()
                         longPress = scope.launch {
@@ -1064,6 +1103,7 @@ object PhoneCapsule {
                         runCatching { wm.updateViewLayout(dot, dotParams) }
                     }
                     MotionEvent.ACTION_UP -> {
+                        touching = false
                         longPress?.cancel()
                         val wasDrag = taps.dragging
                         when (taps.up(now)) {
@@ -1077,7 +1117,7 @@ object PhoneCapsule {
                         }
                         if (wasDrag) snap() else scheduleFade()
                     }
-                    MotionEvent.ACTION_CANCEL -> { longPress?.cancel(); if (taps.dragging) snap(); taps.cancel() }
+                    MotionEvent.ACTION_CANCEL -> { touching = false; longPress?.cancel(); if (taps.dragging) snap() else scheduleFade(); taps.cancel() }
                 }
                 true
             }
@@ -1087,7 +1127,8 @@ object PhoneCapsule {
         private fun snap() {
             val dm = ctx.resources.displayMetrics
             val left = dotParams.x + px(26) < dm.widthPixels / 2
-            dotParams.x = if (left) 0 else dm.widthPixels - px(52)
+            tuckAnim?.cancel(); tucked = false
+            dotParams.x = BallFace.dockX(left, dm.widthPixels, px(52), false)
             dotParams.y = dotParams.y.coerceIn(0, dm.heightPixels - px(52))
             runCatching { wm.updateViewLayout(dot, dotParams) }
             prefs.edit().putBoolean("left", left).putFloat("yRatio", dotParams.y.toFloat() / dm.heightPixels).apply()
@@ -1113,6 +1154,7 @@ object PhoneCapsule {
         private fun toast(text: String) { Toast.makeText(ctx, text, Toast.LENGTH_SHORT).show() }
 
         fun dispose() {
+            tuckAnim?.cancel()
             capsuleVoice.abort()
             hideJob?.cancel()
             visibility.reset()

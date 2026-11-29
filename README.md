@@ -2,6 +2,11 @@
 
 开源原生 Android AI Agent：Kotlin Compose 界面 + 原版 DeepSeek Harness（DSH）/ Cordis 内核，本地运行，使用你自己的模型 API Key。MIT。
 
+## 版本记录（从 APK 还原源码后）
+- **0.2.1-m2.12**（vc221，2026-11-29）：悬浮球显示本次任务步数 / ✓ / ! / 🔒，淡出后吸边半隐藏（可关）。[说明](docs/m2.12-ball-face-tuck.md)
+- **0.2.1-m2.11**（vc220，2026-11-29）：悬浮球显示方式 智能 / 常驻 / 关闭，完成闪 ✓，本次任务隐藏，下拉快捷开关。[说明](docs/m2.11-ball-mode.md)
+- 以上两版用新签名，不能覆盖原证书版本安装。
+
 ## 最新版本：0.2.1-m2.9.5（2026-10-31）
 
 包名 `dev.hoshino.app`，versionCode 218，直接覆盖安装。[Release 说明](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/releases/tag/v0.2.1-m2.9.5)

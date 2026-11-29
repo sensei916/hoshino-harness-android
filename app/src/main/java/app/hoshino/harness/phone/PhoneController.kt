@@ -41,6 +41,8 @@ data class PhoneTaskState(
     val recent: List<String> = emptyList(),
     /** Why the user is needed / why it stopped. */
     val reason: String? = null,
+    /** m2.12: phone steps executed in this process (monotonic); the ball shows the delta since its task began. */
+    val stepCount: Int = 0,
 ) {
     enum class Status { Idle, Working, NeedsUser, Approval, TakenOver,
         /** m2.10: the phone is locked or dark; the action waits and continues by itself after unlock ([LockGate]). */
@@ -308,7 +310,7 @@ class PhoneController private constructor(private val context: Context) {
             }
             PhoneGuards.refuse(inner.last?.packageName, context.packageName, consent.allowSelf, locked(), step)?.let { return ActionOutcome(false, it) }
             val out = inner.perform(step, target)
-            _state.update { it.copy(recent = (it.recent + step.describe()).takeLast(3), app = inner.last?.packageName ?: it.app) }
+            _state.update { it.copy(recent = (it.recent + step.describe()).takeLast(3), app = inner.last?.packageName ?: it.app, stepCount = it.stepCount + 1) }
             consent.audit("action ${step.kind} pkg=${inner.last?.packageName ?: "?"} ok=${out.ok}")
             return out
         }
@@ -512,7 +514,7 @@ class PhoneController private constructor(private val context: Context) {
         _display.value?.release()
         _display.value = null
         PhoneLedger.restoreAll(context, services.shell.value)
-        _state.value = PhoneTaskState()
+        _state.value = PhoneTaskState(stepCount = _state.value.stepCount)
     }
 
     // ---------- manual takeover from the floating panel ----------

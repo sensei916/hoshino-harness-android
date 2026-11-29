@@ -529,5 +529,15 @@ fun BallModeRow() {
         Text("桌面悬浮球", style = app.hoshino.harness.ui.theme.HoshinoTheme.type.body, color = app.hoshino.harness.ui.theme.HoshinoTheme.colors.text)
         Text(mode.hint, style = app.hoshino.harness.ui.theme.HoshinoTheme.type.caption, color = app.hoshino.harness.ui.theme.HoshinoTheme.colors.text2, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
         Segmented(app.hoshino.harness.phone.BallMode.entries, mode, { it.label }, { setting.set(it) }, Modifier.fillMaxWidth())
+        // m2.12：淡出后缩进屏幕边只露半个球，不挡 App 的返回键/侧边按钮；需要你时自动完整弹出
+        val tuck = remember { app.hoshino.harness.phone.PhoneBallTuck.of(context) }
+        val tucked by tuck.on.collectAsStateWithLifecycle()
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("吸边半隐藏", style = app.hoshino.harness.ui.theme.HoshinoTheme.type.body, color = app.hoshino.harness.ui.theme.HoshinoTheme.colors.text)
+                Text("不碰它 3 秒后缩进屏幕边，只露半个；球上显示已做步数", style = app.hoshino.harness.ui.theme.HoshinoTheme.type.caption, color = app.hoshino.harness.ui.theme.HoshinoTheme.colors.text2)
+            }
+            HSwitch(tucked, { tuck.set(it) }, enabled = mode != app.hoshino.harness.phone.BallMode.Off)
+        }
     }
 }
