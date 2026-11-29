@@ -1,0 +1,349 @@
+package app.hoshino.harness.ui.tools
+
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.provider.Settings
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
+import app.hoshino.harness.phone.AppTweaks
+import app.hoshino.harness.phone.AutoFreeze
+import app.hoshino.harness.phone.TweaksRunner
+import app.hoshino.harness.ui.components.BtnStyle
+import app.hoshino.harness.ui.components.EmptyState
+import app.hoshino.harness.ui.components.GroupCard
+import app.hoshino.harness.ui.components.HButton
+import app.hoshino.harness.ui.components.HCheckbox
+import app.hoshino.harness.ui.components.HDialog
+import app.hoshino.harness.ui.components.HSheet
+import app.hoshino.harness.ui.components.HSwitch
+import app.hoshino.harness.ui.components.HTextField
+import app.hoshino.harness.ui.components.Hairline
+import app.hoshino.harness.ui.components.ListRow
+import app.hoshino.harness.ui.components.PageScaffold
+import app.hoshino.harness.ui.components.Pill
+import app.hoshino.harness.ui.components.SectionLabel
+import app.hoshino.harness.ui.components.Segmented
+import app.hoshino.harness.ui.components.Tag
+import app.hoshino.harness.ui.components.copyToClipboard
+import app.hoshino.harness.ui.theme.HIcons
+import app.hoshino.harness.ui.theme.HoshinoTheme
+import dev.hoshino.bridge.phone.shell.PhoneServices
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** One installed (or kept-after-uninstall) app as the toolbox shows it. */
+data class TweakApp(
+    val pkg: String, val label: String, val system: Boolean, val frozen: Boolean, val suspended: Boolean,
+    val installed: Boolean,
+)
+
+private enum class AppFilter(val label: String) { User("用户应用"), System("系统应用"), Frozen("已冻结"), Removed("已卸载"), Auto("自动冻结") }
+private enum class Tab(val label: String) { Apps("应用管理"), System("系统调节") }
+
+/**
+ * m2.14 玩机工具箱：冻结 / 解冻、挂起、禁止后台、强制停止、清缓存 / 数据、卸载与恢复系统应用、批量操作、
+ * 自动冻结列表（锁屏自动冻结、一键冻结、下拉快捷开关），以及动画速度、DPI、显示触摸点等系统调节。
+ * 全部走 shell 权限（Shizuku 或内置无线调试助手），不需要 root；关键系统组件一律拒绝。
+ */
+@Composable
+fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
+    val context = LocalContext.current
+    val c = HoshinoTheme.colors
+    val scope = rememberCoroutineScope()
+    val channel by PhoneServices.of(context).channel.collectAsState()
+    val auto = remember { AutoFreeze.of(context) }
+    val autoList by auto.list.collectAsState()
+    val autoScreenOff by auto.onScreenOff.collectAsState()
+    var tab by remember { mutableStateOf(Tab.Apps) }
+    var filter by remember { mutableStateOf(AppFilter.User) }
+    var query by remember { mutableStateOf("") }
+    var apps by remember { mutableStateOf<List<TweakApp>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var reload by remember { mutableStateOf(0) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var sheetApp by remember { mutableStateOf<TweakApp?>(null) }
+    var confirm by remember { mutableStateOf<Pair<AppTweaks.Action, List<TweakApp>>?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var importText by remember { mutableStateOf<String?>(null) }
+    val ready = channel.name != "None"
+    val launcher = remember { context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName }
+    val ime = remember { Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/') }
+
+    LaunchedEffect(reload) {
+        loading = true
+        apps = withContext(Dispatchers.IO) { loadApps(context) }
+        loading = false
+    }
+
+    fun runOn(action: AppTweaks.Action, targets: List<TweakApp>) {
+        scope.launch {
+            var ok = 0; val failed = mutableListOf<String>()
+            for (a in targets) {
+                when (val v = AppTweaks.check(action, a.pkg, context.packageName, a.system, launcher, ime)) {
+                    is AppTweaks.Verdict.Refused -> { failed += "${a.label}：${v.reason}"; continue }
+                    else -> Unit
+                }
+                val r = TweaksRunner.act(context, action, a.pkg)
+                if (r.ok) ok++ else failed += "${a.label}：${r.output.lines().lastOrNull { it.isNotBlank() }?.take(80) ?: "失败"}"
+            }
+            message = buildString {
+                if (ok > 0) append("${action.done} $ok 个")
+                if (failed.isNotEmpty()) { if (isNotEmpty()) append("；"); append("失败 ${failed.size} 个\n" + failed.take(5).joinToString("\n")) }
+            }
+            selected = emptySet(); reload++
+        }
+    }
+
+    fun request(action: AppTweaks.Action, targets: List<TweakApp>) {
+        val warn = targets.any { AppTweaks.check(action, it.pkg, context.packageName, it.system, launcher, ime) is AppTweaks.Verdict.Warn }
+        if (action.confirm != null || warn || targets.size > 1) confirm = action to targets else runOn(action, targets)
+    }
+
+    PageScaffold("玩机工具箱", onBack, subtitle = if (ready) "通道：${channel.name}（shell 权限，免 root）" else "系统通道未就绪", scrollable = false, actions = {
+        Box(Modifier.clickable { reload++ }.padding(12.dp)) { Text("刷新", color = c.accent, style = HoshinoTheme.type.caption) }
+    }) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Segmented(Tab.entries, tab, { it.label }, { tab = it }, Modifier.fillMaxWidth())
+        }
+        if (!ready) GroupCard(Modifier.padding(horizontal = 16.dp)) {
+            ListRow("需要先连上系统通道", subtitle = "玩机操作要用 Shizuku 或内置无线调试助手（只需配对一次，免 root）", icon = HIcons.Warning, showChevron = true, onClick = onSetup)
+        }
+        message?.let { m ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(m, style = HoshinoTheme.type.caption, color = c.text2, modifier = Modifier.weight(1f))
+                Text("知道了", color = c.accent, style = HoshinoTheme.type.caption, modifier = Modifier.clickable { message = null }.padding(8.dp))
+            }
+        }
+        when (tab) {
+            Tab.Apps -> {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AppFilter.entries.forEach { f ->
+                        val n = apps.count { matches(it, f, autoList) }
+                        Pill("${f.label} $n", selected = f == filter, onClick = { filter = f; selected = emptySet() })
+                    }
+                }
+                HTextField(query, { query = it }, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), placeholder = "搜索名称或包名", leading = HIcons.Search)
+                val shown = apps.filter { matches(it, filter, autoList) && (query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true)) }
+                if (selected.isNotEmpty()) {
+                    val targets = apps.filter { it.pkg in selected }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("已选 ${selected.size}", style = HoshinoTheme.type.caption, color = c.text2)
+                        HButton("冻结", { request(AppTweaks.Action.Freeze, targets) }, compact = true, enabled = ready)
+                        HButton("解冻", { request(AppTweaks.Action.Unfreeze, targets) }, compact = true, enabled = ready)
+                        HButton("禁止后台", { request(AppTweaks.Action.RestrictBackground, targets) }, compact = true, enabled = ready)
+                        HButton("强制停止", { request(AppTweaks.Action.ForceStop, targets) }, compact = true, enabled = ready)
+                        HButton("加入自动冻结", { targets.forEach { auto.toggle(it.pkg, true) }; message = "已加入自动冻结 ${targets.size} 个"; selected = emptySet() }, compact = true)
+                        HButton("取消选择", { selected = emptySet() }, style = BtnStyle.Ghost, compact = true)
+                    }
+                }
+                if (filter == AppFilter.Auto) {
+                    GroupCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        ListRow("锁屏后自动冻结", subtitle = "关屏时把列表里的应用全部冻结，打开时用「解冻并打开」", trailing = { HSwitch(autoScreenOff, { auto.setOnScreenOff(it) }) })
+                        Hairline()
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HButton("一键冻结全部", { scope.launch { val (ok, bad) = auto.freezeAll(); message = "冻结 $ok 个" + if (bad > 0) "，失败 $bad 个" else ""; reload++ } }, style = BtnStyle.Primary, compact = true, enabled = ready && autoList.isNotEmpty())
+                            HButton("导出列表", { copyToClipboard(context, auto.export()); message = "已复制 ${autoList.size} 个包名" }, compact = true)
+                            HButton("导入", { importText = "" }, compact = true)
+                        }
+                    }
+                }
+                if (loading) EmptyState("正在读取应用列表…")
+                else if (shown.isEmpty()) EmptyState(if (filter == AppFilter.Auto) "还没有自动冻结的应用：在列表里长按多选，或点开应用加入" else "没有符合的应用")
+                else LazyColumn(Modifier.fillMaxSize()) {
+                    items(shown, key = { it.pkg }) { a ->
+                        AppRow(a, a.pkg in selected, a.pkg in autoList, onClick = {
+                            if (selected.isNotEmpty()) selected = if (a.pkg in selected) selected - a.pkg else selected + a.pkg else sheetApp = a
+                        }, onLongClick = { selected = if (a.pkg in selected) selected - a.pkg else selected + a.pkg })
+                    }
+                }
+            }
+            Tab.System -> SystemTweaks(ready) { msg -> message = msg }
+        }
+    }
+
+    sheetApp?.let { a ->
+        HSheet(onDismiss = { sheetApp = null }, title = a.label) {
+            Text(a.pkg, style = HoshinoTheme.type.caption, color = c.text3, modifier = Modifier.padding(horizontal = 20.dp))
+            val verdictFreeze = AppTweaks.check(AppTweaks.Action.Freeze, a.pkg, context.packageName, a.system, launcher, ime)
+            if (verdictFreeze is AppTweaks.Verdict.Refused) Text(verdictFreeze.reason, style = HoshinoTheme.type.caption, color = c.warning, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                val actions = buildList {
+                    if (!a.installed) add(AppTweaks.Action.Reinstall)
+                    else {
+                        add(if (a.frozen) AppTweaks.Action.Unfreeze else AppTweaks.Action.Freeze)
+                        add(if (a.suspended) AppTweaks.Action.Unsuspend else AppTweaks.Action.Suspend)
+                        addAll(listOf(AppTweaks.Action.ForceStop, AppTweaks.Action.RestrictBackground, AppTweaks.Action.AllowBackground, AppTweaks.Action.RevokeNotifications, AppTweaks.Action.ClearCache, AppTweaks.Action.ClearData, AppTweaks.Action.UninstallKeep))
+                    }
+                }
+                if (a.installed) ListRow(if (a.frozen) "解冻并打开" else "打开", icon = HIcons.Play, onClick = {
+                    sheetApp = null
+                    scope.launch { AppTweaks.launchCommand(a.pkg)?.let { cmd -> val r = TweaksRunner.run(context, cmd); if (!r.ok) message = "打开失败：${r.output.take(80)}"; reload++ } }
+                })
+                ListRow(if (a.pkg in autoList) "移出自动冻结" else "加入自动冻结", icon = HIcons.Clock, onClick = { auto.toggle(a.pkg, a.pkg !in autoList); sheetApp = null })
+                ListRow("系统应用信息", icon = HIcons.Info, onClick = {
+                    sheetApp = null
+                    runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${a.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                })
+                Hairline()
+                actions.forEach { act ->
+                    val v = AppTweaks.check(act, a.pkg, context.packageName, a.system, launcher, ime)
+                    ListRow(act.label, titleColor = if (act.danger) c.danger else c.text, subtitle = (v as? AppTweaks.Verdict.Refused)?.reason,
+                        onClick = if (!ready || v is AppTweaks.Verdict.Refused) null else ({ sheetApp = null; request(act, listOf(a)) }))
+                }
+                Spacer(Modifier.size(16.dp))
+            }
+        }
+    }
+
+    confirm?.let { (action, targets) ->
+        val warns = targets.mapNotNull { (AppTweaks.check(action, it.pkg, context.packageName, it.system, launcher, ime) as? AppTweaks.Verdict.Warn)?.reason }.distinct()
+        HDialog("${action.label} ${targets.size} 个应用？", onDismiss = { confirm = null }, confirmText = action.label, danger = action.danger || warns.isNotEmpty(), onConfirm = { confirm = null; runOn(action, targets) }) {
+            Text(targets.take(8).joinToString("、") { it.label } + if (targets.size > 8) " 等" else "", style = HoshinoTheme.type.body, color = c.text)
+            (listOfNotNull(action.confirm) + warns).forEach { Text(it, style = HoshinoTheme.type.caption, color = c.warning, modifier = Modifier.padding(top = 6.dp)) }
+        }
+    }
+
+    importText?.let { t ->
+        HDialog("导入自动冻结列表", onDismiss = { importText = null }, confirmText = "导入", onConfirm = {
+            val pkgs = t.split(Regex("[\\s,;]+")).filter(AppTweaks::validPackage)
+            auto.replace(autoList + pkgs); message = "已导入 ${pkgs.size} 个"; importText = null
+        }) { HTextField(t, { importText = it }, placeholder = "每行一个包名", singleLine = false, minLines = 4, mono = true) }
+    }
+}
+
+private fun matches(a: TweakApp, f: AppFilter, auto: List<String>) = when (f) {
+    AppFilter.User -> a.installed && !a.system
+    AppFilter.System -> a.installed && a.system
+    AppFilter.Frozen -> a.installed && (a.frozen || a.suspended)
+    AppFilter.Removed -> !a.installed
+    AppFilter.Auto -> a.pkg in auto
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun AppRow(a: TweakApp, checked: Boolean, auto: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val c = HoshinoTheme.colors
+    Row(
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (checked) { HCheckbox(true, { onLongClick() }); Spacer(Modifier.width(8.dp)) }
+        val context = LocalContext.current
+        val icon by androidx.compose.runtime.produceState<ImageBitmap?>(null, a.pkg) { value = withContext(Dispatchers.IO) { loadIcon(context, a.pkg) } }
+        icon?.let { Image(it, null, Modifier.size(36.dp), alpha = if (a.frozen || a.suspended || !a.installed) 0.4f else 1f) }
+            ?: Box(Modifier.size(36.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(a.label, style = HoshinoTheme.type.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(a.pkg, style = HoshinoTheme.type.caption, color = c.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (a.frozen) Tag("已冻结", color = c.accent)
+            if (a.suspended) Tag("已挂起")
+            if (!a.installed) Tag("已卸载")
+            if (auto) Tag("自动")
+        }
+    }
+}
+
+
+@Composable
+private fun SystemTweaks(ready: Boolean, onMessage: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    fun run(label: String, cmd: String) = scope.launch { val r = TweaksRunner.run(context, cmd); onMessage(if (r.ok) "$label：已生效" else "$label：失败 ${r.output.take(80)}") }
+    var dpi by remember { mutableStateOf("") }
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        SectionLabel("动画速度")
+        GroupCard(Modifier.padding(horizontal = 16.dp)) {
+            Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("关闭" to 0f, "0.5×" to 0.5f, "默认" to 1f, "1.5×" to 1.5f).forEach { (l, s) -> HButton(l, { run("动画 $l", AppTweaks.animationScale(s)) }, compact = true, enabled = ready) }
+            }
+        }
+        SectionLabel("屏幕密度（DPI）")
+        GroupCard(Modifier.padding(horizontal = 16.dp)) {
+            Column(Modifier.padding(12.dp)) {
+                Text("当前 ${context.resources.displayMetrics.densityDpi} dpi。数字越小界面越小、显示越多。", style = HoshinoTheme.type.caption, color = HoshinoTheme.colors.text2)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HTextField(dpi, { dpi = it.filter(Char::isDigit).take(3) }, Modifier.weight(1f), placeholder = "例如 400")
+                    HButton("应用", { dpi.toIntOrNull()?.let { run("DPI $it", AppTweaks.density(it)) } }, compact = true, enabled = ready && dpi.toIntOrNull() != null)
+                    HButton("恢复默认", { run("DPI 恢复", AppTweaks.density(null)) }, compact = true, enabled = ready)
+                }
+            }
+        }
+        SectionLabel("开发与显示")
+        GroupCard(Modifier.padding(horizontal = 16.dp)) {
+            ListRow("显示触摸点", onClick = null, trailing = {
+                Row { HButton("开", { run("显示触摸点", AppTweaks.showTouches(true)) }, compact = true, enabled = ready); HButton("关", { run("显示触摸点", AppTweaks.showTouches(false)) }, style = BtnStyle.Ghost, compact = true, enabled = ready) }
+            })
+            Hairline()
+            ListRow("充电时保持亮屏", onClick = null, trailing = {
+                Row { HButton("开", { run("充电亮屏", AppTweaks.stayAwakeCharging(true)) }, compact = true, enabled = ready); HButton("关", { run("充电亮屏", AppTweaks.stayAwakeCharging(false)) }, style = BtnStyle.Ghost, compact = true, enabled = ready) }
+            })
+        }
+        Text("所有改动都记在本机审计日志里；需要恢复时点对应的「默认 / 关 / 恢复」。", style = HoshinoTheme.type.caption, color = HoshinoTheme.colors.text3, modifier = Modifier.padding(16.dp))
+    }
+}
+
+private fun loadApps(ctx: android.content.Context): List<TweakApp> {
+    val pm = ctx.packageManager
+    @Suppress("DEPRECATION")
+    val list = runCatching { pm.getInstalledApplications(PackageManager.MATCH_DISABLED_COMPONENTS or PackageManager.MATCH_UNINSTALLED_PACKAGES) }.getOrDefault(emptyList())
+    return list.map { ai ->
+        val installed = ai.flags and ApplicationInfo.FLAG_INSTALLED != 0
+        TweakApp(
+            pkg = ai.packageName,
+            label = runCatching { ai.loadLabel(pm).toString() }.getOrDefault(ai.packageName),
+            system = ai.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0,
+            frozen = !ai.enabled,
+            suspended = ai.flags and ApplicationInfo.FLAG_SUSPENDED != 0,
+            installed = installed,
+        )
+    }.sortedWith(compareBy({ !it.frozen }, { it.label.lowercase() }))
+}
+
+private val iconCache = android.util.LruCache<String, ImageBitmap>(256)
+
+private fun loadIcon(ctx: android.content.Context, pkg: String): ImageBitmap? {
+    iconCache.get(pkg)?.let { return it }
+    val px = (36 * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(24)
+    @Suppress("DEPRECATION")
+    val bmp = runCatching { ctx.packageManager.getApplicationInfo(pkg, PackageManager.MATCH_DISABLED_COMPONENTS or PackageManager.MATCH_UNINSTALLED_PACKAGES).loadIcon(ctx.packageManager).toBitmap(px, px).asImageBitmap() }.getOrNull()
+    if (bmp != null) iconCache.put(pkg, bmp)
+    return bmp
+}

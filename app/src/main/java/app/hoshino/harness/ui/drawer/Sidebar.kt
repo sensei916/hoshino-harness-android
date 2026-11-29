@@ -166,6 +166,7 @@ fun Sidebar(
                     SidebarNav(Routes.MCP,HIcons.Server,stringResource(R.string.nav_mcp)),
                     SidebarNav(Routes.SCHEDULES,HIcons.Clock,stringResource(R.string.nav_schedules)),
                     SidebarNav(Routes.GOALS,HIcons.Target,stringResource(R.string.nav_goals)),
+                    SidebarNav(Routes.TWEAKS,HIcons.Wrench,"玩机"),
                 ))+listOf(SidebarNav(Routes.M2,HIcons.Settings,"M2 配置"))
                 val columns=customization.raw.optInt("sidebarColumns",1).coerceIn(1,4)
                 if(columns==1)navItems.forEach{entry->NavEntry(entry.icon,entry.label){onNavigate(entry.route)}}

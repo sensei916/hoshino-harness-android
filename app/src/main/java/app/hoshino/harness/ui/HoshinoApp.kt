@@ -1,5 +1,6 @@
 package app.hoshino.harness.ui
 
+import app.hoshino.harness.ui.tools.TweaksScreen
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -124,6 +125,7 @@ fun HoshinoApp() {
             composable(Routes.PHONE) { PhoneCapabilitiesScreen(viewModel(), back) }
             composable(Routes.PHONE_SETUP) { PhoneSetupScreen(back) }
             composable(Routes.VIRTUAL_SCREEN) { VirtualScreenPage(back) }
+            composable(Routes.TWEAKS) { TweaksScreen(back) { go(Routes.PHONE_SETUP) } }
             composable(Routes.KERNEL) { KernelScreen(viewModel(), back) }
             composable(Routes.DATA) { DataPrivacyScreen(viewModel(), back) }
             composable(Routes.CREDENTIALS) { CredentialsScreen(viewModel(), back) }
