@@ -35,4 +35,35 @@ class AppTweaksTest {
         assertEquals("wm density 120", AppTweaks.density(10))
         assertEquals("wm density reset", AppTweaks.density(null))
     }
+
+    @Test fun autoFreezeFallsBackToSuspend() {
+        val steps = AppTweaks.freezeSteps(AppTweaks.FreezeMode.Auto, "com.ss.android.ugc.aweme")
+        assertEquals(listOf(AppTweaks.FreezeMode.Disable, AppTweaks.FreezeMode.Suspend), steps.map { it.mode })
+        assertTrue(steps[1].command.startsWith("pm suspend --user 0 com.ss.android.ugc.aweme"))
+        assertTrue(AppTweaks.freezeSteps(AppTweaks.FreezeMode.Auto, "bad;pkg").isEmpty())
+    }
+
+    @Test fun readBackDecidesSuccess() {
+        // HyperOS: disable-user "succeeds" but the app is still enabled.
+        assertTrue(!AppTweaks.took(AppTweaks.FreezeMode.Disable, enabled = true, suspended = false, installed = true))
+        assertTrue(AppTweaks.took(AppTweaks.FreezeMode.Suspend, enabled = true, suspended = true, installed = true))
+        assertTrue(AppTweaks.took(AppTweaks.FreezeMode.Hide, enabled = true, suspended = false, installed = false))
+    }
+
+    @Test fun unfreezeUndoesEveryMode() {
+        val c = AppTweaks.unfreezeCommand("com.a.b")
+        assertTrue(c.contains("pm enable") && c.contains("pm unsuspend") && c.contains("install-existing"))
+    }
+
+    @Test fun xiaomiRefusalExplained() =
+        assertTrue(AppTweaks.explain("java.lang.SecurityException: Shell cannot change component state for com.a.b to 3")!!.contains("USB 调试（安全设置）"))
+
+    @Test fun hyperOsSystemAppUsesInstallerHide() {
+        val steps = AppTweaks.freezeSteps(AppTweaks.FreezeMode.Auto, "com.miui.video", system = true, installerHide = "HIDE")
+        assertEquals(listOf(AppTweaks.FreezeMode.Disable, AppTweaks.FreezeMode.Hide, AppTweaks.FreezeMode.Suspend), steps.map { it.mode })
+        assertTrue(steps[1].command.endsWith("HIDE"))
+    }
+
+    @Test fun xiaomiCoreAppsRefused() =
+        assertTrue(AppTweaks.check(AppTweaks.Action.Freeze, "com.xiaomi.finddevice", own, true) is AppTweaks.Verdict.Refused)
 }

@@ -32,7 +32,7 @@ object AppTweaks {
         if (!validPackage(pkg)) return null
         return when (action) {
             Action.Freeze -> "pm disable-user --user $user $pkg"
-            Action.Unfreeze -> "pm enable --user $user $pkg"
+            Action.Unfreeze -> unfreezeCommand(pkg, user)
             Action.Suspend -> "pm suspend --user $user $pkg"
             Action.Unsuspend -> "pm unsuspend --user $user $pkg"
             Action.ForceStop -> "am force-stop --user $user $pkg"
@@ -46,9 +46,61 @@ object AppTweaks {
         }
     }
 
-    /** 冻结后再打开：先解冻，再从启动器拉起。 */
+    /** 冻结后再打开：先按任意方式解冻（禁用 / 挂起 / 隐藏都撤销），再从启动器拉起。 */
     fun launchCommand(pkg: String, user: Int = 0): String? =
-        if (!validPackage(pkg)) null else "pm enable --user $user $pkg >/dev/null; monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; echo ok"
+        if (!validPackage(pkg)) null else unfreezeCommand(pkg, user) + " >/dev/null; monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; echo ok"
+
+    /**
+     * m2.17 冻结方式。小米澎湃 OS（HyperOS 3/4）会拦截 shell 的 `pm disable-user`：有时报 SecurityException，有时
+     * 什么都不报但状态没变。所以冻结一律「执行 → 回读真实状态 → 没生效换下一种」。
+     */
+    enum class FreezeMode(val label: String, val hint: String) {
+        Auto("自动（推荐）", "普通应用用「禁用」；澎湃 OS 的系统应用走系统安装器接口「隐藏」（免 root，数据保留，解冻即恢复）；都不行才挂起"),
+        Disable("禁用", "图标消失、最彻底；澎湃 OS 不允许免 root 禁用系统应用"),
+        Suspend("挂起", "图标变灰、点开提示已暂停、不能后台运行"),
+        Hide("隐藏（保留数据）", "经系统安装器接口对当前用户卸载、保留数据，桌面和应用列表都消失，解冻即恢复；澎湃 OS 系统应用免 root 可用"),
+    }
+
+    /** One way to freeze, and how to tell it worked from the package state read back afterwards. */
+    data class FreezeStep(val mode: FreezeMode, val command: String)
+
+    /**
+     * [installerHide] is the command that hides through the PackageInstaller API (see core-bridge PackageOps): HyperOS
+     * refuses `pm disable-user` on system apps for shell and blocks `pm uninstall --user` for them in the CLI only.
+     */
+    fun freezeSteps(mode: FreezeMode, pkg: String, system: Boolean = false, installerHide: String? = null, user: Int = 0): List<FreezeStep> {
+        if (!validPackage(pkg)) return emptyList()
+        val disable = FreezeStep(FreezeMode.Disable, "pm disable-user --user $user $pkg")
+        val suspend = FreezeStep(FreezeMode.Suspend, "pm suspend --user $user $pkg && am force-stop --user $user $pkg")
+        val hideApi = installerHide?.let { FreezeStep(FreezeMode.Hide, "am force-stop --user $user $pkg ; $it") }
+        val hideCli = FreezeStep(FreezeMode.Hide, "am force-stop --user $user $pkg ; pm uninstall -k --user $user $pkg")
+        return when (mode) {
+            FreezeMode.Auto -> if (system) listOfNotNull(disable, hideApi, suspend) else listOf(disable, suspend)
+            FreezeMode.Disable -> listOf(disable)
+            FreezeMode.Suspend -> listOf(suspend)
+            FreezeMode.Hide -> listOfNotNull(hideApi, hideCli)
+        }
+    }
+
+    /** Undoes every freeze mode; each part is harmless when that mode was not used. */
+    fun unfreezeCommand(pkg: String, user: Int = 0): String =
+        "pm enable --user $user $pkg 2>/dev/null ; pm unsuspend --user $user $pkg 2>/dev/null ; cmd package install-existing --user $user $pkg 2>/dev/null ; echo done"
+
+    /** Whether the package state read back shows [mode] took effect. */
+    fun took(mode: FreezeMode, enabled: Boolean, suspended: Boolean, installed: Boolean): Boolean = when (mode) {
+        FreezeMode.Disable -> !enabled
+        FreezeMode.Suspend -> suspended
+        FreezeMode.Hide -> !installed
+        FreezeMode.Auto -> !enabled || suspended || !installed
+    }
+
+    /** A plain-language reason for a refused command, with the Xiaomi-specific fix when it is that. */
+    fun explain(output: String): String? = when {
+        output.contains("SecurityException") || output.contains("Permission Denial") || output.contains("not allowed") ->
+            "系统拒绝了（小米/澎湃 OS 常见）：开发者选项里打开「USB 调试（安全设置）」可放开，或在玩机 → 系统调节里把冻结方式改成「挂起」"
+        output.contains("Unknown package") || output.contains("not found") -> "找不到这个应用"
+        else -> null
+    }
 
     /**
      * Packages that would brick the phone or cut off Hoshino itself. Freezing / uninstalling / clearing them is refused;
@@ -63,6 +115,8 @@ object AppTweaks {
         "com.miui.securitycenter", "com.lbe.security.miui", "com.android.nfc", "com.android.bluetooth",
         "com.android.networkstack", "com.google.android.networkstack", "com.android.keychain", "com.xiaomi.xmsf",
         "com.android.externalstorage", "com.android.documentsui", "com.android.server.telecom", "com.android.se",
+        // HyperOS MIUI_CORE_APPS: the system itself refuses these, and hiding them can lock the phone.
+        "com.android.updater", "com.xiaomi.market", "com.xiaomi.finddevice", "com.xiaomi.account", "com.miui.guardprovider",
         "moe.shizuku.privileged.api",
     )
 

@@ -112,17 +112,19 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
 
     fun runOn(action: AppTweaks.Action, targets: List<TweakApp>) {
         scope.launch {
-            var ok = 0; val failed = mutableListOf<String>()
+            var ok = 0; val failed = mutableListOf<String>(); val notes = mutableSetOf<String>()
             for (a in targets) {
                 when (val v = AppTweaks.check(action, a.pkg, context.packageName, a.system, launcher, ime)) {
                     is AppTweaks.Verdict.Refused -> { failed += "${a.label}：${v.reason}"; continue }
                     else -> Unit
                 }
                 val r = TweaksRunner.act(context, action, a.pkg)
-                if (r.ok) ok++ else failed += "${a.label}：${r.output.lines().lastOrNull { it.isNotBlank() }?.take(80) ?: "失败"}"
+                if (r.ok) { ok++; if (r.output.contains("自动改用")) notes += r.output.substringAfter("（").removeSuffix("）") }
+                else failed += "${a.label}：${r.output.lines().lastOrNull { it.isNotBlank() }?.take(120) ?: "失败"}"
             }
             message = buildString {
                 if (ok > 0) append("${action.done} $ok 个")
+                notes.forEach { append("（$it）") }
                 if (failed.isNotEmpty()) { if (isNotEmpty()) append("；"); append("失败 ${failed.size} 个\n" + failed.take(5).joinToString("\n")) }
             }
             selected = emptySet(); reload++
@@ -205,7 +207,7 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
                 val actions = buildList {
                     if (!a.installed) add(AppTweaks.Action.Reinstall)
                     else {
-                        add(if (a.frozen) AppTweaks.Action.Unfreeze else AppTweaks.Action.Freeze)
+                        add(if (a.frozen || a.suspended) AppTweaks.Action.Unfreeze else AppTweaks.Action.Freeze)
                         add(if (a.suspended) AppTweaks.Action.Unsuspend else AppTweaks.Action.Suspend)
                         addAll(listOf(AppTweaks.Action.ForceStop, AppTweaks.Action.RestrictBackground, AppTweaks.Action.AllowBackground, AppTweaks.Action.RevokeNotifications, AppTweaks.Action.ClearCache, AppTweaks.Action.ClearData, AppTweaks.Action.UninstallKeep))
                     }
@@ -297,6 +299,15 @@ private fun SystemTweaks(ready: Boolean, onMessage: (String) -> Unit) {
                 trailing = { HSwitch(useRoot, { useRoot = it; app.hoshino.harness.phone.RootShell.setEnabled(context, it) }, enabled = rootAvailable) })
             Hairline()
             ListRow("让 AI 直接玩机", subtitle = "在对话里说「把抖音冻了」「关掉蓝牙打开勿扰」「哪些应用在后台偷跑」，AI 会调用同一套工具执行；清数据、卸载每次都会先问你。")
+        }
+        SectionLabel("冻结方式")
+        GroupCard(Modifier.padding(horizontal = 16.dp)) {
+            var mode by remember { mutableStateOf(TweaksRunner.freezeMode(context)) }
+            Column(Modifier.padding(12.dp)) {
+                Segmented(AppTweaks.FreezeMode.entries, mode, { it.label.substringBefore("（") }, { mode = it; TweaksRunner.setFreezeMode(context, it) }, Modifier.fillMaxWidth())
+                Text(mode.hint + "。每次冻结后都会回读应用状态，没生效会如实告诉你。", style = HoshinoTheme.type.caption, color = HoshinoTheme.colors.text2, modifier = Modifier.padding(top = 6.dp))
+                Text("小米 / 澎湃 OS：如果「禁用」总被拦，在 开发者选项 里打开「USB 调试（安全设置）」即可放开；不想开就用「挂起」。", style = HoshinoTheme.type.caption, color = HoshinoTheme.colors.text3, modifier = Modifier.padding(top = 4.dp))
+            }
         }
         SectionLabel("动画速度")
         GroupCard(Modifier.padding(horizontal = 16.dp)) {

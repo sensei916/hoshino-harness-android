@@ -39,11 +39,65 @@ object TweaksRunner {
     }
 
     suspend fun act(ctx: Context, action: AppTweaks.Action, pkg: String): Result {
+        if (action == AppTweaks.Action.Freeze) return freeze(ctx, pkg)
+        if (action == AppTweaks.Action.Unfreeze) return unfreeze(ctx, pkg)
         val cmd = AppTweaks.command(action, pkg) ?: return Result(false, "包名无效")
         return run(ctx, cmd)
     }
 
-    suspend fun disabledPackages(ctx: Context): Set<String> = run(ctx, "pm list packages -d").let { if (it.ok) AppTweaks.parsePackageList(it.output) else emptySet() }
+    data class State(val enabled: Boolean, val suspended: Boolean, val installed: Boolean)
+
+    @Suppress("DEPRECATION")
+    fun state(ctx: Context, pkg: String): State? = runCatching {
+        val ai = ctx.packageManager.getApplicationInfo(pkg, android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS or android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES)
+        State(ai.enabled, ai.flags and android.content.pm.ApplicationInfo.FLAG_SUSPENDED != 0, ai.flags and android.content.pm.ApplicationInfo.FLAG_INSTALLED != 0)
+    }.getOrNull()
+
+    private suspend fun settle(ctx: Context, pkg: String, check: (State) -> Boolean): State? {
+        var s: State? = null
+        repeat(6) { s = state(ctx, pkg); if (s?.let(check) == true) return s; kotlinx.coroutines.delay(250) }
+        return s
+    }
+
+    fun freezeMode(ctx: Context): AppTweaks.FreezeMode =
+        ctx.getSharedPreferences("tweaks", Context.MODE_PRIVATE).getString("freezeMode", null)?.let { n -> AppTweaks.FreezeMode.entries.firstOrNull { it.name == n } } ?: AppTweaks.FreezeMode.Auto
+    fun setFreezeMode(ctx: Context, m: AppTweaks.FreezeMode) = ctx.getSharedPreferences("tweaks", Context.MODE_PRIVATE).edit().putString("freezeMode", m.name).apply()
+
+    /**
+     * m2.17: freeze with read-back. Each step of the chosen mode runs, then the real package state is read; the first
+     * step that actually took wins. HyperOS often refuses `pm disable-user` silently, so the exit code alone is not trusted.
+     */
+    suspend fun freeze(ctx: Context, pkg: String): Result {
+        val info = runCatching { @Suppress("DEPRECATION") ctx.packageManager.getApplicationInfo(pkg, android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS) }.getOrNull()
+        val system = info?.let { it.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0 } ?: false
+        val hideCmd = dev.hoshino.bridge.phone.shell.PackageOps.command(ctx.applicationInfo.sourceDir, pkg)
+        val steps = AppTweaks.freezeSteps(freezeMode(ctx), pkg, system, hideCmd)
+        if (steps.isEmpty()) return Result(false, "包名无效")
+        val reasons = mutableListOf<String>()
+        for (step in steps) {
+            val r = run(ctx, step.command)
+            val s = settle(ctx, pkg) { AppTweaks.took(step.mode, it.enabled, it.suspended, it.installed) }
+            if (s != null && AppTweaks.took(step.mode, s.enabled, s.suspended, s.installed)) {
+                ctx.getSharedPreferences("tweaks", Context.MODE_PRIVATE).edit().putString("mode:$pkg", step.mode.name).apply()
+                return Result(true, "已${step.mode.label}" + if (reasons.isNotEmpty()) "（系统不让禁用，已自动改用${step.mode.label}）" else "")
+            }
+            reasons += dev.hoshino.bridge.phone.shell.PackageOps.parse(r.output)?.let { (code, msg) -> "安装器接口返回 $code $msg".trim() }
+                ?: AppTweaks.explain(r.output) ?: "${step.mode.label}没有生效"
+        }
+        return Result(false, reasons.distinct().joinToString("；"))
+    }
+
+    suspend fun unfreeze(ctx: Context, pkg: String): Result {
+        if (!AppTweaks.validPackage(pkg)) return Result(false, "包名无效")
+        val r = run(ctx, AppTweaks.unfreezeCommand(pkg))
+        val s = settle(ctx, pkg) { it.enabled && !it.suspended && it.installed }
+        val ok = s != null && s.enabled && !s.suspended && s.installed
+        if (ok) ctx.getSharedPreferences("tweaks", Context.MODE_PRIVATE).edit().remove("mode:$pkg").apply()
+        return Result(ok, if (ok) "已解冻" else AppTweaks.explain(r.output) ?: "解冻没有生效")
+    }
+
+    /** HyperOS 4 returns nothing to shell for `pm list packages -d`; `cmd package list` still works. */
+    suspend fun disabledPackages(ctx: Context): Set<String> = run(ctx, "cmd package list packages -d").let { if (it.ok) AppTweaks.parsePackageList(it.output) else emptySet() }
 }
 
 /**
@@ -65,10 +119,10 @@ class AutoFreeze private constructor(private val ctx: Context) {
 
     /** Freezes every listed app that is not frozen yet. Returns (frozen, failed). */
     suspend fun freezeAll(): Pair<Int, Int> {
-        val already = TweaksRunner.disabledPackages(ctx)
+        val already = emptySet<String>()
         var ok = 0; var bad = 0
         for (p in _list.value) {
-            if (p in already) continue
+            if (p in already || TweaksRunner.state(ctx, p)?.let { !it.enabled || it.suspended || !it.installed } == true) continue
             if (AppTweaks.check(AppTweaks.Action.Freeze, p, ctx.packageName, isSystem = false) is AppTweaks.Verdict.Refused) { bad++; continue }
             if (TweaksRunner.act(ctx, AppTweaks.Action.Freeze, p).ok) ok++ else bad++
         }

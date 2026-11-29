@@ -125,6 +125,7 @@ object AgentTweaks {
                 }
             }
             r.put("ok", outcome.ok)
+            if (outcome.ok && outcome.output.startsWith("已")) r.put("note", outcome.output)
             if (!outcome.ok) r.put("error", outcome.output.lines().lastOrNull { it.isNotBlank() }?.take(200) ?: "失败")
             results.put(r)
         }
