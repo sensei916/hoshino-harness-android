@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -185,6 +186,7 @@ fun ChatScreen(
             SessionAction.Fork -> vm.fork(s.id)
             SessionAction.Export -> vm.export(s.id, app.hoshino.harness.core.SessionExportFormat.Markdown)
             SessionAction.ExportJson -> vm.export(s.id, app.hoshino.harness.core.SessionExportFormat.Json)
+            SessionAction.ExportReplay -> vm.export(s.id, app.hoshino.harness.core.SessionExportFormat.Replay)
             SessionAction.Pin -> vm.setPinned(s.id, true)
             SessionAction.Unpin -> vm.setPinned(s.id, false)
             SessionAction.Archive -> vm.setArchived(s.id, true)
@@ -222,15 +224,14 @@ fun ChatScreen(
         vm.send(text) { accepted -> if(accepted && input.text.trim()==text)input=TextFieldValue("") }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        drawerContent = {
-            ModalDrawerSheet(
-                drawerShape = RectangleShape,
-                drawerContainerColor = c.bg,
-                drawerTonalElevation = 0.dp,
-                windowInsets = WindowInsets(0, 0, 0, 0),
-            ) {
+    // m2.13 横屏 / 平板 / 折叠屏展开：屏宽 ≥ 840dp 时侧栏常驻在左边（菜单键收起 / 展开），内容居中；窄屏照旧抽屉。
+    val wideScreen = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= WIDE_SCREEN_DP
+    var sidePinned by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    AdaptiveDrawer(
+        permanent = wideScreen && sidePinned,
+        drawer = drawer,
+        sheetColor = c.bg,
+        side = {
                 DiySlot("sidebar",onNavigate={navigate(it)},onPrompt={input=TextFieldValue(it)}) { Sidebar(
                     customization = custom,
                     onSearchSessions = vm::searchSessions,
@@ -247,13 +248,12 @@ fun ChatScreen(
                     onToggleTheme = onToggleTheme,
                 )
                 }
-            }
         },
     ) {
         Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding()) {
             // ---------------- 顶栏
             DiySlot("topbar",onNavigate={navigate(it)},onPrompt={input=TextFieldValue(it)}) { Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconBtn(HIcons.Menu, stringResource(R.string.cd_sidebar), { scope.launch { drawer.open() } })
+                IconBtn(HIcons.Menu, stringResource(R.string.cd_sidebar), { if (wideScreen) sidePinned = !sidePinned else scope.launch { drawer.open() } })
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(current?.title ?: stringResource(R.string.new_session), style = HoshinoTheme.type.bodyMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -284,6 +284,7 @@ fun ChatScreen(
                             MenuEntry(stringResource(R.string.menu_rename), HIcons.Edit) { s?.let { renameTarget = it } },
                             MenuEntry(stringResource(R.string.menu_fork), HIcons.Fork) { s?.let { vm.fork(it.id) } },
                             MenuEntry(stringResource(R.string.menu_export), HIcons.Download) { s?.let { vm.export(it.id) } },
+                            MenuEntry("分享回放网页（离线 HTML）", HIcons.Download) { s?.let { vm.export(it.id, app.hoshino.harness.core.SessionExportFormat.Replay) } },
                             MenuEntry(stringResource(R.string.menu_trajectory), HIcons.Layers) { navigate(Routes.TRAJECTORY) },
                             MenuEntry(stringResource(R.string.menu_context), HIcons.Gauge) { showContext = true },
                             MenuEntry(stringResource(R.string.menu_stats), HIcons.Chart) { showStats = true },
@@ -592,7 +593,10 @@ fun MessageList(state: app.hoshino.harness.core.SessionState, actions: MessageAc
         androidx.compose.runtime.CompositionLocalProvider(LocalChatSessionId provides sessionId) {
             LazyColumn(state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize()) {
                 item(key = "bottom-spacer", contentType = "spacer") { Spacer(Modifier.height(8.dp)) }
-                items(rows, key = { it.key }, contentType = { it.contentType }) { row -> ChatRowView(row, actions, processDisplay) }
+                items(rows, key = { it.key }, contentType = { it.contentType }) { row ->
+                    // 宽屏时消息列居中、最宽 820dp（手机竖屏不受影响）。
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = 820.dp).fillMaxWidth()) { ChatRowView(row, actions, processDisplay) } }
+                }
                 item(key = "top-spacer", contentType = "spacer") { Spacer(Modifier.height(12.dp)) }
             }
         }
@@ -641,4 +645,35 @@ private fun ChatRowView(row: ChatRow, actions: MessageActions, process: ProcessD
         is ChatRow.ItemRow -> ChatItemView(row.item, actions)
         is ChatRow.FilesRow -> DeliveredFiles(row.files)
     }
+}
+
+
+/** 屏宽达到这个值（dp）时侧栏常驻：横屏手机、平板、折叠屏展开。 */
+const val WIDE_SCREEN_DP = 840
+
+@Composable
+private fun AdaptiveDrawer(
+    permanent: Boolean,
+    drawer: androidx.compose.material3.DrawerState,
+    sheetColor: androidx.compose.ui.graphics.Color,
+    side: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (permanent) {
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.width(320.dp).fillMaxHeight().background(sheetColor)) { side() }
+            app.hoshino.harness.ui.components.VHairline()
+            Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+        }
+    } else ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerShape = RectangleShape,
+                drawerContainerColor = sheetColor,
+                drawerTonalElevation = 0.dp,
+                windowInsets = WindowInsets(0, 0, 0, 0),
+            ) { side() }
+        },
+    ) { content() }
 }

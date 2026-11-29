@@ -4,6 +4,8 @@ package app.hoshino.harness.core
 enum class SessionExportFormat(val key: String, val label: String, val mime: String) {
     Markdown("markdown", "Markdown", "text/markdown"),
     Json("json", "JSON", "application/json"),
+    /** m2.13：离线回放网页（单个 HTML，浏览器打开逐条回放；由 JSON 日志在本机转换，不经任何服务器）。 */
+    Replay("replay", "回放网页", "text/html"),
 }
 
 /** 一次导出的结果：保存到「下载/Hoshino」的显示路径，以及一份可直接分享的本地副本。 */

@@ -615,15 +615,23 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     override suspend fun exportSession(sessionId:String):String=exportSessionFile(sessionId,SessionExportFormat.Markdown).displayPath
     /** 导出：插件读 dsh 会话日志写成 Markdown/JSON，这里去掉已知密钥后存到「下载/Hoshino」，并留一份缓存副本供分享。 */
     override suspend fun exportSessionFile(sessionId:String,format:SessionExportFormat):ExportedSession{
-        val result=m2Control("session-export",JSONObject().put("sessionId",sessionId).put("format",format.key))
+        val replay=format==SessionExportFormat.Replay
+        val result=m2Control("session-export",JSONObject().put("sessionId",sessionId).put("format",if(replay)"json" else format.key))
         val rel=result.getString("file");require(SessionExportPaths.safeRelative(rel)){"导出文件路径无效"}
-        val name=SessionExportPaths.safeName(result.optString("name"),"session-${sessionId.take(8)}.${if(format==SessionExportFormat.Json)"json" else "md"}")
+        val ext=when(format){SessionExportFormat.Json->"json";SessionExportFormat.Replay->"html";else->"md"}
+        val name=SessionExportPaths.safeName(result.optString("name").let{if(replay)it.replace(Regex("\\.json$"),".html") else it},"session-${sessionId.take(8)}.$ext")
         return withContext(Dispatchers.IO){
             val source=java.io.File(context.filesDir,"hoshino/$rel")
             val dir=java.io.File(context.cacheDir,"share/exports").apply{mkdirs()}
             dir.listFiles()?.sortedByDescending{it.lastModified()}?.drop(10)?.forEach{it.delete()}
             val copy=java.io.File(dir,name)
-            try{source.bufferedReader().use{input->copy.bufferedWriter().use{out->input.lineSequence().forEach{line->out.write(vault.redact(line));out.write("\n")}}}}finally{source.delete()}
+            try{
+                if(replay){
+                    // 先按行去密钥（与 JSON 导出同一套 redact），再在本机转成回放网页。
+                    val redacted=source.bufferedReader().use{input->input.lineSequence().joinToString("\n"){vault.redact(it)}}
+                    copy.writeText(SessionReplay.html(redacted))
+                } else source.bufferedReader().use{input->copy.bufferedWriter().use{out->input.lineSequence().forEach{line->out.write(vault.redact(line));out.write("\n")}}}
+            }finally{source.delete()}
             m2.save(copy,name)
             ExportedSession(name,"下载/Hoshino/$name",copy,format)
         }

@@ -66,7 +66,7 @@ import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoShapes
 import app.hoshino.harness.ui.theme.HoshinoTheme
 
-enum class SessionAction { Rename, Fork, Export, ExportJson, Pin, Unpin, Archive, Unarchive, Delete }
+enum class SessionAction { Rename, Fork, Export, ExportJson, ExportReplay, Pin, Unpin, Archive, Unarchive, Delete }
 private data class SidebarNav(val route:String,val icon:ImageVector?,val label:String)
 
 enum class SessionSort(val label: String) { Updated("按更新时间"), Created("按创建时间"), Title("按标题") }
@@ -298,6 +298,7 @@ fun Sidebar(
                 if (s.archived) null else if (s.pinned) MenuEntry("取消置顶", HIcons.Flag) { onSessionAction(s, SessionAction.Unpin) }
                 else MenuEntry("置顶", HIcons.Flag) { onSessionAction(s, SessionAction.Pin) },
                 MenuEntry("重命名", HIcons.Edit) { onSessionAction(s, SessionAction.Rename) },
+                MenuEntry("分享回放网页（离线 HTML）", HIcons.Download) { onSessionAction(s, SessionAction.ExportReplay) },
                 MenuEntry("导出为 Markdown", HIcons.Download) { onSessionAction(s, SessionAction.Export) },
                 MenuEntry("导出为 JSON", HIcons.Braces) { onSessionAction(s, SessionAction.ExportJson) },
                 MenuEntry("分叉会话", HIcons.Fork) { onSessionAction(s, SessionAction.Fork) },
