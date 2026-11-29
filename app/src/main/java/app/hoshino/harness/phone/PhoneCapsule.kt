@@ -172,8 +172,32 @@ object PhoneCapsule {
         private val pad = px(10)
         private val title = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 14f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         private val elapsed = TextView(ctx).apply { setTextColor(Color.parseColor("#B3FFFFFF")); textSize = 12f; setPadding(px(6), 0, px(6), 0); maxLines = 1 }
+        /** m2.19: Mika-style mini chat card. */
+        private val chatLog = MiniChatLog()
+        @Volatile private var capsuleSid: String? = null
+        private fun currentSid(): String? = capsuleSid ?: controller.state.value.sessionId ?: Hoshino.client.preferredSessionId
+        private val newChatButton = TextView(ctx).apply {
+            text = "新对话"; setTextColor(Color.parseColor("#FF6EA8FF")); textSize = 13f; gravity = Gravity.CENTER; setPadding(px(8), 0, px(8), 0)
+            setOnClickListener { newChat() }
+        }
+        private val chatList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, px(4), 0, px(4)) }
+        private val chatEmpty = TextView(ctx).apply { text = "想让 Hoshino 做什么？在下面说一句就行"; setTextColor(Color.GRAY); textSize = 13f; gravity = Gravity.CENTER; setPadding(0, px(24), 0, px(24)) }
+        private val chatScroll = android.widget.ScrollView(ctx).apply { isClickable = true; addView(chatList, ViewGroup.LayoutParams(-1, -2)) }
+        private val sendScreenButton = TextView(ctx).apply {
+            text = "▣"; setTextColor(Color.WHITE); textSize = 18f; gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#33FFFFFF")) }
+            contentDescription = "把此刻屏幕发给 AI"
+            setOnClickListener { sendScreen() }
+        }
+        private val backToApp = TextView(ctx).apply {
+            text = "回到 Hoshino"; setTextColor(Color.parseColor("#FF6EA8FF")); textSize = 13f; gravity = Gravity.CENTER; setPadding(0, px(6), 0, px(2))
+            setOnClickListener {
+                ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.let { i -> i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK); runCatching { ctx.startActivity(i) } }
+                collapse()
+            }
+        }
         private val minimizeButton = TextView(ctx).apply {
-            text = "—"; setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER
+            text = "×"; setTextColor(Color.WHITE); textSize = 18f; gravity = Gravity.CENTER
             contentDescription = "最小化为悬浮球"
             setOnClickListener { collapse() }
         }
@@ -181,7 +205,7 @@ object PhoneCapsule {
         private val header = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             minimumHeight = px(HEADER_DP)
-            addView(title, LinearLayout.LayoutParams(0, -2, 1f)); addView(elapsed)
+            addView(title, LinearLayout.LayoutParams(0, -2, 1f)); addView(elapsed); addView(newChatButton)
             addView(minimizeButton, LinearLayout.LayoutParams(px(36), px(36)))
             contentDescription = "拖动移动面板；单击打开控制面板；双击收回悬浮球"
         }
@@ -217,6 +241,8 @@ object PhoneCapsule {
         private val input = editText("插话 / 回答（发给当前任务）").apply { imeOptions = EditorInfo.IME_ACTION_SEND }
         private val steerRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(sendScreenButton, LinearLayout.LayoutParams(px(36), px(36)).apply { rightMargin = px(6) })
             addView(input, LinearLayout.LayoutParams(0, -2, 1f)); addView(button("发送") { submit() })
         }
         private val takeInput = editText("输入到后台屏的文字").apply { imeOptions = EditorInfo.IME_ACTION_DONE }
@@ -240,10 +266,9 @@ object PhoneCapsule {
             orientation = LinearLayout.VERTICAL; visibility = View.GONE
             addView(fpsLabel)
             addView(steps)
-            addView(steerRow)
             addView(row(*orientationButtons.values.toTypedArray()))
             addView(row(button("帧率 −") { stepFps(-FpsMath.STEP) }, fpsValue, button("帧率 +") { stepFps(FpsMath.STEP) }))
-            addView(row(button("缩放复位") { resetZoom() }, button("发此刻屏幕") { sendScreen() }))
+            addView(row(button("缩放复位") { resetZoom() }))
             addView(row(button("本次任务隐藏") { snooze() }, modeButton))
         }
         private val moreButton: Button = button("更多") { toggleMore() }
@@ -266,8 +291,48 @@ object PhoneCapsule {
             background = GradientDrawable().apply { cornerRadius = px(16).toFloat(); setColor(Color.parseColor("#F2202027")) }
             addView(header)
             addView(previewBox, LinearLayout.LayoutParams(px(DEFAULT_PREVIEW_DP), px(DEFAULT_PREVIEW_DP) * 2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = px(4) })
+            addView(chatScroll, LinearLayout.LayoutParams(px(DEFAULT_PREVIEW_DP) + px(60), px(DEFAULT_PREVIEW_DP) + px(40)))
             addView(actions)
             addView(controls)
+            addView(steerRow)
+            addView(backToApp)
+        }
+
+        /** m2.19: with a virtual screen running the middle shows its picture; otherwise the conversation. Input stays at the bottom. */
+        private fun applyChatMode() {
+            val vd = controller.display.value != null
+            previewBox.visibility = if (vd) View.VISIBLE else View.GONE
+            chatScroll.visibility = if (vd) View.GONE else View.VISIBLE
+            if (!vd) renderChat()
+        }
+
+        private fun renderChat() {
+            chatList.removeAllViews()
+            val lines = chatLog.lines(currentSid())
+            if (lines.isEmpty()) { chatList.addView(chatEmpty); return }
+            for (l in lines) {
+                val bubble = TextView(ctx).apply {
+                    text = l.text.take(600); textSize = 14f
+                    setTextColor(if (l.user) Color.WHITE else Color.parseColor("#EEFFFFFF"))
+                    setPadding(px(10), px(6), px(10), px(6))
+                    background = GradientDrawable().apply { cornerRadius = px(12).toFloat(); setColor(if (l.user) Color.parseColor("#FF1F7AFF") else Color.parseColor("#26FFFFFF")) }
+                }
+                chatList.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply {
+                    gravity = if (l.user) Gravity.END else Gravity.START
+                    topMargin = px(4); if (l.user) leftMargin = px(36) else rightMargin = px(36)
+                })
+            }
+            chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+        }
+
+        private fun newChat() {
+            val base = currentSid()?.let { sid -> Hoshino.client.sessions.value.firstOrNull { it.id == sid } } ?: Hoshino.client.sessions.value.firstOrNull()
+                ?: return toast("先在 Hoshino 里开一个对话")
+            scope.launch(Dispatchers.IO) {
+                runCatching { Hoshino.client.createSession(base.workspaceId, base.presetId, base.tier) }
+                    .onSuccess { s -> withContext(Dispatchers.Main) { capsuleSid = s.id; renderChat(); toast("已开新对话") } }
+                    .onFailure { withContext(Dispatchers.Main) { toast("没开成：" + (it.message ?: "")) } }
+            }
         }
         private val cardParams = overlayParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -354,6 +419,7 @@ object PhoneCapsule {
                 controller.display.collect { d ->
                     shapeJob?.cancel()
                     bindPreview()
+                    applyChatMode()
                     shapeJob = d?.let { disp -> scope.launch { disp.shape.collect { shapeChanged(disp) } } }
                 }
             }
@@ -362,6 +428,7 @@ object PhoneCapsule {
         fun foreground(pkg: String?) { if (pkg != null) foreground.value = pkg; refreshVisibility() }
 
         private fun onEvent(e: HarnessEvent) {
+            if (chatLog.onEvent(e) && cardAdded && e.sessionId == currentSid() && controller.display.value == null) card.post { renderChat() }
             when (e) {
                 is HarnessEvent.ApprovalRequested -> approvals.value = approvals.value + Approval(e.sessionId, e.id, e.title, e.command, e.oneShot)
                 is HarnessEvent.ApprovalResolved -> approvals.value = approvals.value.filterNot { it.id == e.id }
@@ -924,6 +991,7 @@ object PhoneCapsule {
             controls.visibility = if (withControls) View.VISIBLE else View.GONE
             applyPreviewSize(savedPreviewW(currentOrientation()))
             placePanel()
+            applyChatMode()
             runCatching { wm.addView(card, cardParams); cardAdded = true }
             fadeJob?.cancel(); dot.alpha = 1f; setTucked(false)
             bindPreview()
@@ -981,7 +1049,7 @@ object PhoneCapsule {
          */
         private fun deliver(text: String, voice: Boolean) {
             questions.value.firstOrNull()?.let { answer(it, text); if (voice) toast("已回答：" + text.take(20)); return }
-            val sid = controller.state.value.sessionId ?: Hoshino.client.preferredSessionId ?: return toast("先在 Hoshino 里开一个对话")
+            val sid = currentSid() ?: return toast("先在 Hoshino 里开一个对话")
             scope.launch(Dispatchers.IO) {
                 val running = Hoshino.client.sessions.value.firstOrNull { it.id == sid }?.running == true
                 if (voice && running && dev.hoshino.bridge.voice.VoiceRouting.isStop(text)) {
