@@ -97,7 +97,39 @@ class AndroidPhoneScreen(
         }
     }
 
+    /** m2.18: the app the agent last opened on its display (for [SharedAppGuard]). */
+    @Volatile private var agentPkg: String? = null
+
+    /** m2.18: if the user pulled the agent's app onto the main screen, wait until they leave it, then take it back. */
+    private suspend fun yieldToUser(): ActionOutcome? {
+        val s = shell() ?: return null
+        val pkg = agentPkg ?: return null
+        if (display == null) return null
+        var waiting = false
+        var taskId = -1
+        val start = now()
+        while (true) {
+            val agentTop = runCatching { s.topPackage(displayId) }.getOrNull()
+            val mainTop = runCatching { s.topPackage(Display.DEFAULT_DISPLAY) }.getOrNull()
+            when (SharedAppGuard.verdict(pkg, agentTop, mainTop, waiting)) {
+                SharedAppGuard.Verdict.Fine -> return null
+                SharedAppGuard.Verdict.UserHasIt -> {
+                    if (!waiting) { waiting = true; PhoneLedger.restore(context, s, pkg) }
+                    taskId = runCatching { s.topTaskId(Display.DEFAULT_DISPLAY) }.getOrDefault(taskId)
+                    if (now() - start > SharedAppGuard.MAX_WAIT_MS) return ActionOutcome(false, "user_using_app: the user has been using $pkg on the main screen for ${SharedAppGuard.MAX_WAIT_MS / 1000}s; Hoshino yielded and did not act. Wait (phone wait) and try again, or tell the user")
+                }
+                SharedAppGuard.Verdict.UserLeft -> {
+                    val moved = taskId >= 0 && runCatching { s.moveTask(taskId, displayId) }.getOrDefault(false)
+                    PhoneLedger.mute(context, s, pkg)
+                    return if (moved) null else ActionOutcome(false, "app_left_agent_display: the user used $pkg on the main screen and its task could not be moved back; open_app $pkg again")
+                }
+            }
+            delay(SharedAppGuard.POLL_MS)
+        }
+    }
+
     override suspend fun perform(step: PhoneStep, target: UiElement?): ActionOutcome = withContext(Dispatchers.Default) {
+        if (step.kind != StepKind.open_app && step.kind != StepKind.wait) yieldToUser()?.let { return@withContext it }
         val node = target?.ref?.let { nodes[it] }?.takeIf { runCatching { it.refresh() }.getOrDefault(false) }
         when (step.kind) {
             StepKind.tap -> outcome(click(node, point(step, target)), "tap")
@@ -523,7 +555,7 @@ class AndroidPhoneScreen(
             0 -> { code = runCatching { s.startApp(displayId, pkg) }.getOrDefault(3); note = "cold not supported by this helper; started warm (restart the helper to update it)" }
         }
         return when (code) {
-            0 -> placeOnAgent(s, pkg, mainBefore) ?: run { PhoneLedger.mute(context, s, pkg); awaitUsable(s, pkg, started, note) }
+            0 -> placeOnAgent(s, pkg, mainBefore) ?: run { agentPkg = pkg; PhoneLedger.mute(context, s, pkg); awaitUsable(s, pkg, started, note) }
             1 -> ActionOutcome(false, "in_use: the user is using $pkg on the main screen; ask before taking it over")
             2 -> ActionOutcome(false, "no launcher entry for $pkg")
             // m2.9.3: the system refused the start (both the binder call and `am start --display` as the shell uid).

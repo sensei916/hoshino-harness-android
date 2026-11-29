@@ -235,15 +235,30 @@ object PhoneCapsule {
         private val orientationButtons = OrientationMode.entries.associateWith { m -> button(m.label) { controller.setOrientationMode(m) } }
         private val fpsValue = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER }
         /** The control panel (single tap on the ball / title bar): stop, take over / hand back, fps, orientation, zoom reset. */
-        private val controls = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL; visibility = View.GONE; isClickable = true
+        /** m2.18: everything but the three main buttons lives here, folded by default (Mika-style: 停止 / 接管 / 更多). */
+        private val moreBox = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; visibility = View.GONE
             addView(fpsLabel)
-            addView(current); addView(steps); addView(reason)
+            addView(steps)
+            addView(steerRow)
             addView(row(*orientationButtons.values.toTypedArray()))
             addView(row(button("帧率 −") { stepFps(-FpsMath.STEP) }, fpsValue, button("帧率 +") { stepFps(FpsMath.STEP) }))
-            addView(row(button("停止") { stopTask() }, takeButton, button("缩放复位") { resetZoom() }))
-            addView(takeoverBar); addView(steerRow)
-            addView(row(button("发此刻屏幕") { sendScreen() }, button("本次任务隐藏") { snooze() }, modeButton))
+            addView(row(button("缩放复位") { resetZoom() }, button("发此刻屏幕") { sendScreen() }))
+            addView(row(button("本次任务隐藏") { snooze() }, modeButton))
+        }
+        private val moreButton: Button = button("更多") { toggleMore() }
+        private fun toggleMore() {
+            val open = moreBox.visibility != View.VISIBLE
+            moreBox.visibility = if (open) View.VISIBLE else View.GONE
+            moreButton.text = if (open) "收起" else "更多"
+            card.post { clampPanel() }
+        }
+        private val controls = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; visibility = View.GONE; isClickable = true
+            addView(current); addView(reason)
+            addView(row(button("停止") { stopTask() }, takeButton, moreButton))
+            addView(takeoverBar)
+            addView(moreBox)
         }
         private val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL

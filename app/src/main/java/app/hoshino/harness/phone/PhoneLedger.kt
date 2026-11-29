@@ -28,8 +28,32 @@ object PhoneLedger {
         if (p.contains("mute:$pkg")) return
         val current = runCatching { shell.runCommand("appops get $pkg PLAY_AUDIO").getString("output").orEmpty() }.getOrDefault("")
         val mode = parseMode(current) ?: "default"
-        p.edit().putString("mute:$pkg", mode).commit()
+        // m2.18: also refuse it audio focus, so an app on the agent display can never pause the video the user is watching,
+        // and the user's video never sends it a focus loss that pauses or reloads the agent's screen.
+        val focus = parseMode(runCatching { shell.runCommand("appops get $pkg TAKE_AUDIO_FOCUS").getString("output").orEmpty() }.getOrDefault(""), "TAKE_AUDIO_FOCUS") ?: "default"
+        p.edit().putString("mute:$pkg", mode).putString("focus:$pkg", focus).commit()
         runCatching { shell.runCommand("appops set $pkg PLAY_AUDIO ignore") }
+        runCatching { shell.runCommand("appops set $pkg TAKE_AUDIO_FOCUS ignore") }
+        keepAlive(shell, pkg)
+    }
+
+    /**
+     * m2.18: the user switching apps on the main screen makes HyperOS/MIUI trim "background" processes, and an app on a
+     * virtual display looks like one. Short-lived exemptions only (nothing to restore): Doze temp-whitelist for 30 min
+     * and "not inactive" for app standby.
+     */
+    fun keepAlive(shell: IHoshinoPhoneShell, pkg: String) {
+        runCatching { shell.runCommand("cmd deviceidle tempwhitelist -d 1800000 $pkg >/dev/null 2>&1; am set-inactive $pkg false >/dev/null 2>&1") }
+    }
+
+    /** m2.18: gives one app its sound and audio focus back (the user took it onto the main screen mid-task). */
+    fun restore(context: Context, shell: IHoshinoPhoneShell, pkg: String) {
+        val p = prefs(context)
+        val mode = p.getString("mute:$pkg", null)?.takeIf { it in MODES } ?: return
+        val focus = p.getString("focus:$pkg", null)?.takeIf { it in MODES } ?: "default"
+        val ok = runCatching { shell.runCommand("appops set $pkg PLAY_AUDIO $mode").getInt("exitCode", -1) == 0 }.getOrDefault(false)
+        runCatching { shell.runCommand("appops set $pkg TAKE_AUDIO_FOCUS $focus") }
+        if (ok) p.edit().remove("mute:$pkg").remove("focus:$pkg").commit()
     }
 
     /** Gives every muted app its original audio mode back. Returns the packages restored. */
@@ -43,7 +67,9 @@ object PhoneLedger {
             val pkg = k.removePrefix("mute:")
             val mode = (v as? String)?.takeIf { it in MODES } ?: "default"
             val ok = runCatching { shell.runCommand("appops set $pkg PLAY_AUDIO $mode").getInt("exitCode", -1) == 0 }.getOrDefault(false)
-            if (ok) { edit.remove(k); done += pkg }
+            val focus = (p.getString("focus:$pkg", null))?.takeIf { it in MODES } ?: "default"
+            runCatching { shell.runCommand("appops set $pkg TAKE_AUDIO_FOCUS $focus") }
+            if (ok) { edit.remove(k); edit.remove("focus:$pkg"); done += pkg }
         }
         edit.commit()
         return done
@@ -52,8 +78,8 @@ object PhoneLedger {
     fun mutedPackages(context: Context): List<String> = prefs(context).all.keys.filter { it.startsWith("mute:") }.map { it.removePrefix("mute:") }
 
     /** `appops get` prints e.g. "PLAY_AUDIO: ignore; time=..." or "No operations." */
-    fun parseMode(output: String): String? {
-        val line = output.lineSequence().firstOrNull { it.trim().startsWith("PLAY_AUDIO") } ?: return null
+    fun parseMode(output: String, op: String = "PLAY_AUDIO"): String? {
+        val line = output.lineSequence().firstOrNull { it.trim().startsWith(op) } ?: return null
         val mode = line.substringAfter(':').substringBefore(';').trim().lowercase()
         return mode.takeIf { it in MODES }
     }
