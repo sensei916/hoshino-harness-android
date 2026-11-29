@@ -6,7 +6,7 @@ target=root/'app/src/main/assets/harness-source.zip';target.parent.mkdir(parents
 included=[]
 with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED) as archive:
  for name in paths:
-  if not name or name.startswith(('.research/','docs/m0-memory/','docs/verification/','.codex-attachments/')):continue
+  if not name or name=='.hoshino-source-manifest.json' or name.startswith(('.research/','docs/m0-memory/','docs/verification/','.codex-attachments/')):continue
   p=root/name
   if not p.is_file() or p.is_symlink() or p.stat().st_size>1024*1024:continue
   if name.endswith(('.apk','.keystore','.jks','.txz','.tgz','.zip')) or p.name=='local.properties':continue
