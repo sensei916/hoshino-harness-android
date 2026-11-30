@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon 背景：近黑 #121214 + 极淡的斜向细网格（参考 m2.22 图标方向） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FF121214" android:pathData="M0,0 L108,0 L108,108 L0,108 Z" />
+    <path android:strokeColor="#0DFFFFFF" android:strokeWidth="0.3" android:pathData="M-108,0 L0,108 M-108,108 L0,0 M-99,0 L9,108 M-99,108 L9,0 M-90,0 L18,108 M-90,108 L18,0 M-81,0 L27,108 M-81,108 L27,0 M-72,0 L36,108 M-72,108 L36,0 M-63,0 L45,108 M-63,108 L45,0 M-54,0 L54,108 M-54,108 L54,0 M-45,0 L63,108 M-45,108 L63,0 M-36,0 L72,108 M-36,108 L72,0 M-27,0 L81,108 M-27,108 L81,0 M-18,0 L90,108 M-18,108 L90,0 M-9,0 L99,108 M-9,108 L99,0 M0,0 L108,108 M0,108 L108,0 M9,0 L117,108 M9,108 L117,0 M18,0 L126,108 M18,108 L126,0 M27,0 L135,108 M27,108 L135,0 M36,0 L144,108 M36,108 L144,0 M45,0 L153,108 M45,108 L153,0 M54,0 L162,108 M54,108 L162,0 M63,0 L171,108 M63,108 L171,0 M72,0 L180,108 M72,108 L180,0 M81,0 L189,108 M81,108 L189,0 M90,0 L198,108 M90,108 L198,0 M99,0 L207,108 M99,108 L207,0 M108,0 L216,108 M108,108 L216,0" />
+</vector>

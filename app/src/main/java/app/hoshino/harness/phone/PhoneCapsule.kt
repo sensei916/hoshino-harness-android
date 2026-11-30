@@ -155,24 +155,33 @@ object PhoneCapsule {
             val ui = ctx.getSharedPreferences("hoshino-ui", Context.MODE_PRIVATE)
             val night = (ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
             val dark = when (ui.getString("theme", "System")) { "Dark" -> true; "Light" -> false; else -> night }
-            CapsuleStyle.of(dark, ui.getString("motion", "standard"))
+            // 系统「移除动画」（动画时长缩放 = 0）时一律按「关闭」处理，与应用内一致。
+            val systemOff = runCatching { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
+            CapsuleStyle.of(dark, if (systemOff) "off" else ui.getString("motion", "standard"))
         }
         private val springy = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
 
         // ---------- ball ----------
-        private val ring = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#F21B1B22")); setStroke(px(3), GREY) }
-        private val ballLabel = TextView(ctx).apply { text = "H"; setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER }
-        private val badge = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 11f; gravity = Gravity.CENTER }
+        // m2.22 极简悬浮球（Mika 式）：贴边的灰色半透明小胶囊 + 一个字形；无描边、无光晕、无渐变。
+        // 状态只用一颗 5dp 小点表示（工作中 = 强调色，需要你 = 橙），空闲时没有任何装饰。
+        private val ring = GradientDrawable().apply { cornerRadius = px(BALL_W / 2).toFloat(); setColor(st.ball) }
+        private val ballLabel = TextView(ctx).apply { text = "H"; setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER; typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) }
+        private val badge = View(ctx).apply { visibility = View.GONE }
+        private fun indicator(color: Int?) {
+            if (color == null) { badge.visibility = View.GONE; return }
+            badge.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+            badge.visibility = View.VISIBLE
+        }
         private val dot = FrameLayout(ctx).apply {
             background = ring
             addView(ballLabel, FrameLayout.LayoutParams(-1, -1))
-            addView(badge, FrameLayout.LayoutParams(px(18), px(18), Gravity.END or Gravity.TOP))
+            addView(badge, FrameLayout.LayoutParams(px(5), px(5), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM).apply { bottomMargin = px(7) })
             contentDescription = "Hoshino 悬浮球"
         }
-        private val dotParams = overlayParams(px(52), px(52)).apply {
+        private val dotParams = overlayParams(px(BALL_W), px(BALL_H)).apply {
             gravity = Gravity.TOP or Gravity.START
             val dm = ctx.resources.displayMetrics
-            x = BallFace.dockX(prefs.getBoolean("left", false), dm.widthPixels, px(52), false)
+            x = BallFace.dockX(prefs.getBoolean("left", false), dm.widthPixels, px(BALL_W), false)
             y = (prefs.getFloat("yRatio", 0.35f) * dm.heightPixels).toInt()
         }
 
@@ -189,11 +198,15 @@ object PhoneCapsule {
             setOnClickListener { newChat() }
         }
         private val chatList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, px(4), 0, px(4)) }
-        private val chatEmpty = TextView(ctx).apply { text = "想让 Hoshino 做什么？在下面说一句就行"; setTextColor(st.ink3); textSize = 13f; gravity = Gravity.CENTER; setPadding(0, px(24), 0, px(24)) }
-        private val chatScroll = android.widget.ScrollView(ctx).apply { isClickable = true; addView(chatList, ViewGroup.LayoutParams(-1, -2)) }
-        private val sendScreenButton = TextView(ctx).apply {
-            text = "▣"; setTextColor(st.ink2); textSize = 18f; gravity = Gravity.CENTER
+        private val chatEmpty = TextView(ctx).apply { text = "在下面说一句，Hoshino 帮你在手机上办"; setTextColor(st.ink3); textSize = 13f; gravity = Gravity.CENTER; setPadding(0, px(24), 0, px(24)) }
+        private val chatScroll = android.widget.ScrollView(ctx).apply { isClickable = true; isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(chatList, ViewGroup.LayoutParams(-1, -2)) }
+        // m2.22：圆形浅灰底 + 线框「屏幕」小图形（细描边圆角框 + 中点），不用字符图标。
+        private val sendScreenButton = FrameLayout(ctx).apply {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(st.fill) }
+            addView(View(ctx).apply { background = GradientDrawable().apply { cornerRadius = px(4).toFloat(); setStroke(Math.max(2, px(1) * 3 / 2), st.ink2) } },
+                FrameLayout.LayoutParams(px(17), px(14), Gravity.CENTER))
+            addView(View(ctx).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(st.ink2) } },
+                FrameLayout.LayoutParams(px(4), px(4), Gravity.CENTER))
             contentDescription = "把此刻屏幕发给 AI"
             setOnClickListener { sendScreen() }
         }
@@ -205,14 +218,21 @@ object PhoneCapsule {
             }
         }
         private val minimizeButton = TextView(ctx).apply {
-            text = "×"; setTextColor(st.ink2); textSize = 20f; gravity = Gravity.CENTER
+            text = "✕"; setTextColor(st.ink3); textSize = 15f; gravity = Gravity.CENTER
             contentDescription = "最小化为悬浮球"
             setOnClickListener { collapse() }
+        }
+        private val logo = FrameLayout(ctx).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (st.dark) 0xFF2C2C2E.toInt() else 0xFF1D1D1F.toInt()) }
+            addView(ImageView(ctx).apply { setImageResource(app.hoshino.harness.R.drawable.ic_hoshino_mark_mono); imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE) },
+                FrameLayout.LayoutParams(px(17), px(17), Gravity.CENTER))
         }
         /** Title bar: drag = move, single tap = control panel, double tap = minimize (m2.9.2, [TapClassifier]). */
         private val header = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             minimumHeight = px(HEADER_DP)
+            // m2.22（Mika 式）：圆形深色底 logo + 单行标题 + 蓝字「新对话」+ 细 ✕。
+            addView(logo, LinearLayout.LayoutParams(px(26), px(26)).apply { rightMargin = px(10) })
             addView(title, LinearLayout.LayoutParams(0, -2, 1f)); addView(elapsed); addView(newChatButton)
             addView(minimizeButton, LinearLayout.LayoutParams(px(36), px(36)))
             contentDescription = "拖动移动面板；单击打开控制面板；双击收回悬浮球"
@@ -227,13 +247,26 @@ object PhoneCapsule {
         private val resizeHandle = FrameLayout(ctx).apply {
             addView(TextView(ctx).apply {
                 text = "⤡"; setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER
-                background = GradientDrawable().apply { cornerRadius = px(8).toFloat(); setColor(Color.parseColor("#CC2F5BEA")); setStroke(px(1), Color.WHITE) }
+                background = GradientDrawable().apply { cornerRadius = px(8).toFloat(); setColor(Color.parseColor("#CC0071E3")); setStroke(px(1), Color.WHITE) }
             }, FrameLayout.LayoutParams(px(28), px(28), Gravity.END or Gravity.BOTTOM).apply { rightMargin = px(4); bottomMargin = px(4) })
             contentDescription = "拖动调整预览大小（也可双指捏合）"
             elevation = px(4).toFloat()
         }
-        private val previewBox = FrameLayout(ctx).apply {
-            setBackgroundColor(Color.BLACK)
+        private val previewBox = object : FrameLayout(ctx) {
+            // 软件绘制路径不认 clipToOutline，这里再按同一圆角裁一次子视图（硬件路径两者叠加，结果相同）。
+            private val clip = android.graphics.Path()
+            override fun dispatchDraw(canvas: android.graphics.Canvas) {
+                val r = px(SCREEN_CORNER_DP).toFloat()
+                clip.reset(); clip.addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, android.graphics.Path.Direction.CW)
+                val save = canvas.save(); canvas.clipPath(clip); super.dispatchDraw(canvas); canvas.restoreToCount(save)
+            }
+        }.apply {
+            background = GradientDrawable().apply { cornerRadius = px(SCREEN_CORNER_DP).toFloat(); setColor(Color.BLACK) }
+            // m2.22：虚拟屏画面圆角。画面是 TextureView（非 SurfaceView），clipToOutline 对它和后备 ImageView 都真实生效。
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, px(SCREEN_CORNER_DP).toFloat()) }
+            }
+            clipToOutline = true
             addView(placeholder, FrameLayout.LayoutParams(-1, -1))
             addView(liveView, FrameLayout.LayoutParams(-1, -1))
             addView(fallbackView, FrameLayout.LayoutParams(-1, -1))
@@ -246,12 +279,13 @@ object PhoneCapsule {
         private val reason = TextView(ctx).apply { setTextColor(Color.parseColor("#FFFFB74D")); textSize = 13f }
         // Clickable so taps on their text are not taken as taps on the panel border (which toggle the control panel).
         private val actions = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; isClickable = true }
-        private val input = editText("插话 / 回答（发给当前任务）").apply { imeOptions = EditorInfo.IME_ACTION_SEND }
+        private val input = editText("想让 Hoshino 做什么？").apply { imeOptions = EditorInfo.IME_ACTION_SEND; maxLines = 1; isSingleLine = true }
         private val steerRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(sendScreenButton, LinearLayout.LayoutParams(px(36), px(36)).apply { rightMargin = px(6) })
-            addView(input, LinearLayout.LayoutParams(0, -2, 1f)); addView(button("发送") { submit() })
+            // 极简：没有「发送」按钮，键盘发送键提交（与 Mika 一致）。
+            addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         }
         private val takeInput = editText("输入到后台屏的文字").apply { imeOptions = EditorInfo.IME_ACTION_DONE }
         private val takeoverHint = label("你在操作：直接在画面上点按 / 长按 / 滑动，AI 已暂停").apply { setTextColor(ORANGE) }
@@ -296,7 +330,7 @@ object PhoneCapsule {
         private val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(14), px(8), px(14), px(12))
-            background = GradientDrawable().apply { cornerRadius = px(st.cornerDp).toFloat(); setColor(st.card); setStroke(Math.max(1, px(1) / 2), st.stroke) }
+            background = GradientDrawable().apply { cornerRadius = px(st.cornerDp).toFloat(); setColor(st.card); if (st.dark) setStroke(Math.max(1, px(1) / 2), st.stroke) }
             addView(header)
             addView(previewBox, LinearLayout.LayoutParams(px(DEFAULT_PREVIEW_DP), px(DEFAULT_PREVIEW_DP) * 2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = px(4) })
             addView(chatScroll, LinearLayout.LayoutParams(px(DEFAULT_PREVIEW_DP) + px(60), px(DEFAULT_PREVIEW_DP) + px(40)))
@@ -311,7 +345,7 @@ object PhoneCapsule {
             val vd = controller.display.value != null
             previewBox.visibility = if (vd) View.VISIBLE else View.GONE
             chatScroll.visibility = if (vd) View.GONE else View.VISIBLE
-            if (!vd) renderChat()
+            if (!vd) { elapsed.visibility = View.GONE; renderChat() }
         }
 
         private var renderedLines = 0
@@ -328,9 +362,15 @@ object PhoneCapsule {
                     setPadding(px(if (l.user || st.answer != 0) 14 else 2), px(9), px(14), px(9))
                     background = GradientDrawable().apply { cornerRadii = st.bubbleRadii(l.user, dp); setColor(if (l.user) st.accent else st.answer) }
                 }
+                l.status?.let { stText ->
+                    // AI 这条上方的小灰字状态（没办成 / 已停止）。
+                    chatList.addView(TextView(ctx).apply { text = stText; textSize = 12f; setTextColor(st.ink3); setPadding(px(2), 0, 0, 0) },
+                        LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(10) })
+                }
+                if (l.text.isBlank()) continue
                 chatList.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply {
                     gravity = if (l.user) Gravity.END else Gravity.START
-                    topMargin = px(6); if (l.user) leftMargin = px(40) else rightMargin = px(24)
+                    topMargin = if (l.status != null) px(2) else px(8); if (l.user) leftMargin = px(40) else rightMargin = px(24)
                 })
                 // 新出现的那几条淡入上移（动效强度「关闭」时不动）。
                 if (i >= renderedLines && renderedLines > 0 && st.motion > 0f) {
@@ -492,7 +532,7 @@ object PhoneCapsule {
             if (done == doneShown) return
             doneShown = done
             updateFace(lastNeedsYou)
-            if (done) { ring.setStroke(px(3), GREEN); dot.alpha = 1f; setTucked(false) } else render(controller.state.value, approvals.value.size + questions.value.size + (if (PhoneTakeover.of(ctx).pending.value != null) 1 else 0), PhoneTakeover.of(ctx).pending.value, controller.manual.active.value != null)
+            if (done) { indicator(GREEN); dot.alpha = 1f; setTucked(false) } else render(controller.state.value, approvals.value.size + questions.value.size + (if (PhoneTakeover.of(ctx).pending.value != null) 1 else 0), PhoneTakeover.of(ctx).pending.value, controller.manual.active.value != null)
         }
 
         /** 「本次任务隐藏」: tuck the ball away until this task ends; anything that needs the user still brings it back. */
@@ -533,9 +573,7 @@ object PhoneCapsule {
             val needsYou = count > 0 || s.status == PhoneTaskState.Status.NeedsUser || s.status == PhoneTaskState.Status.Approval || takeover != null
             // 说着话时它换成「你来处理」：这段话直接丢掉（不憋着发出去），麦克风放开
             if (takeover != null && capsuleVoice.active) capsuleVoice.abort("这一步要你来处理，刚才的话没有发出去")
-            ring.setStroke(px(3), when { needsYou || manual || s.status == PhoneTaskState.Status.WaitingUnlock -> ORANGE; s.status == PhoneTaskState.Status.Working -> GREEN; else -> GREY })
-            badge.text = if (count > 0) count.toString() else ""
-            badge.background = if (count > 0) GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(ORANGE) } else null
+            indicator(when { needsYou || manual || s.status == PhoneTaskState.Status.WaitingUnlock -> ORANGE; s.status == PhoneTaskState.Status.Working -> st.accent; else -> null })
             breathe(needsYou)
             // Only wake the ball when it starts needing you; re-flashing on every emission was the "blinking".
             if (needsYou && !lastNeedsYou) scheduleFade()
@@ -590,7 +628,7 @@ object PhoneCapsule {
             if (on == tucked) return
             tucked = on
             val dm = ctx.resources.displayMetrics
-            val target = BallFace.dockX(prefs.getBoolean("left", false), dm.widthPixels, px(52), on)
+            val target = BallFace.dockX(prefs.getBoolean("left", false), dm.widthPixels, px(BALL_W), on)
             tuckAnim?.cancel(); tuckAnim = null
             if (!dotAdded || !animate) { dotParams.x = target; if (dotAdded) runCatching { wm.updateViewLayout(dot, dotParams) }; return }
             tuckAnim = android.animation.ValueAnimator.ofInt(dotParams.x, target).apply {
@@ -1009,14 +1047,17 @@ object PhoneCapsule {
             applyPreviewSize(savedPreviewW(currentOrientation()))
             placePanel()
             applyChatMode()
+            // 收起动画还没播完又展开：先把还挂着的卡片立即摘掉。
+            card.animate().cancel()
+            if (card.isAttachedToWindow) runCatching { wm.removeViewImmediate(card) }
             runCatching { wm.addView(card, cardParams); cardAdded = true }
-            // m2.21：卡片从悬浮球处弹出（缩放 0.92→1 + 淡入，减速回弹曲线）。
+            // m2.22：卡片从悬浮球的位置「长」出来——以球心为缩放原点，0.3→1 + 淡入，弹簧式减速曲线（低弹跳）。
             if (st.motion > 0f) {
-                card.alpha = 0f; card.scaleX = 0.92f; card.scaleY = 0.92f
-                card.pivotX = if (dotParams.x < ctx.resources.displayMetrics.widthPixels / 2) 0f else card.width.toFloat().coerceAtLeast(px(240).toFloat())
-                card.pivotY = 0f
-                card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration((280 * st.motion).toLong()).setInterpolator(springy).start()
-            }
+                card.alpha = 0f; card.scaleX = 0.3f; card.scaleY = 0.3f
+                card.pivotX = (dotParams.x + px(BALL_W) / 2 - cardParams.x).toFloat()
+                card.pivotY = (dotParams.y + px(BALL_H) / 2 - cardParams.y).toFloat()
+                card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration((380 * st.motion).toLong()).setInterpolator(springy).start()
+            } else { card.alpha = 1f; card.scaleX = 1f; card.scaleY = 1f }
             fadeJob?.cancel(); dot.alpha = 1f; setTucked(false)
             bindPreview()
             tickJob?.cancel()
@@ -1042,7 +1083,17 @@ object PhoneCapsule {
             focusable(false)
             tickJob?.cancel(); tickJob = null
             unbindPreview()
-            if (cardAdded) { runCatching { wm.removeView(card) }; cardAdded = false }
+            if (cardAdded) {
+                cardAdded = false
+                // m2.22：收回到球的位置（缩小 + 淡出，加速曲线），播完才真正移除窗口。
+                if (st.motion > 0f && card.isAttachedToWindow) {
+                    card.pivotX = (dotParams.x + px(BALL_W) / 2 - cardParams.x).toFloat()
+                    card.pivotY = (dotParams.y + px(BALL_H) / 2 - cardParams.y).toFloat()
+                    card.animate().alpha(0f).scaleX(0.3f).scaleY(0.3f).setDuration((220 * st.motion).toLong())
+                        .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
+                        .withEndAction { if (!cardAdded) runCatching { wm.removeView(card) }; card.alpha = 1f; card.scaleX = 1f; card.scaleY = 1f }.start()
+                } else runCatching { wm.removeView(card) }
+            }
             model.takeoverChanged(controller.manual.active.value != null)
             if (model.mode == BallPanelModel.Mode.Panel) model.collapse()
             scheduleFade()
@@ -1163,7 +1214,7 @@ object PhoneCapsule {
         private fun breathe(on: Boolean) {
             if (on == (breath != null)) return
             breath?.cancel(); breath = null
-            if (on) breath = scope.launch { while (true) { dot.animate().scaleX(1.08f).scaleY(1.08f).setDuration(700).start(); delay(700); dot.animate().scaleX(1f).scaleY(1f).setDuration(700).start(); delay(700) } }
+            // m2.22：不再呼吸缩放；「需要你」只靠橙色小点。
         }
 
         /**
@@ -1233,10 +1284,19 @@ object PhoneCapsule {
         /** Snap to the nearest side; remember side and height ratio (survives rotation and restarts). */
         private fun snap() {
             val dm = ctx.resources.displayMetrics
-            val left = dotParams.x + px(26) < dm.widthPixels / 2
+            val left = dotParams.x + px(BALL_W / 2) < dm.widthPixels / 2
             tuckAnim?.cancel(); tucked = false
-            dotParams.x = BallFace.dockX(left, dm.widthPixels, px(52), false)
-            dotParams.y = dotParams.y.coerceIn(0, dm.heightPixels - px(52))
+            // 吸边用弹簧式曲线滑过去（低弹跳），不是瞬移。
+            val toX = BallFace.dockX(left, dm.widthPixels, px(BALL_W), false)
+            dotParams.y = dotParams.y.coerceIn(0, dm.heightPixels - px(BALL_H))
+            if (st.motion > 0f) {
+                tuckAnim = android.animation.ValueAnimator.ofInt(dotParams.x, toX).apply {
+                    duration = (320 * st.motion).toLong(); interpolator = springy
+                    addUpdateListener { v -> dotParams.x = v.animatedValue as Int; runCatching { wm.updateViewLayout(dot, dotParams) } }
+                    start()
+                }
+            }
+            dotParams.x = if (st.motion > 0f) dotParams.x else toX
             runCatching { wm.updateViewLayout(dot, dotParams) }
             prefs.edit().putBoolean("left", left).putFloat("yRatio", dotParams.y.toFloat() / dm.heightPixels).apply()
             scheduleFade()
@@ -1282,6 +1342,11 @@ object PhoneCapsule {
             const val FADE_AFTER_MS = 3_000L
             const val FADED = 0.4f
             const val DEFAULT_PREVIEW_DP = 180
+            /** m2.22 悬浮球尺寸：竖向小胶囊。 */
+            const val BALL_W = 38
+            const val BALL_H = 46
+            /** 虚拟屏画面圆角。 */
+            const val SCREEN_CORNER_DP = 18
             const val DEFAULT_LANDSCAPE_DP = 320
             /** Smallest picture: about the size of the ball (52 dp) plus a little, so it can be shrunk almost away. */
             const val MIN_PREVIEW_DP = 64
@@ -1292,7 +1357,7 @@ object PhoneCapsule {
             const val CONTROLS_DP = 300
             const val SCREEN_MARGIN_DP = 8
             /** Below this picture width the title bar drops the elapsed time. */
-            const val COMPACT_DP = 150
+            const val COMPACT_DP = 220
             const val PASTE_SETTLE_MS = 300L
         }
     }

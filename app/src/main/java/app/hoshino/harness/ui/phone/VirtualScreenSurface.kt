@@ -24,6 +24,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -99,7 +101,8 @@ fun VirtualScreenSurface(
 
     Box(
         modifier
-            .clipToBounds()
+            // m2.22：虚拟屏画面圆角。画面是 TextureView（不是 SurfaceView），走视图层级合成，Compose 的圆角裁剪对它真实生效。
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
             .background(Color(0xFF0B0B0E))
             .onSizeChanged { size = it }
             .pointerInput(display) {

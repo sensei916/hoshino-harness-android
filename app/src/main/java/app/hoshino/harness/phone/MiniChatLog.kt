@@ -7,7 +7,8 @@ import app.hoshino.harness.core.HarnessEvent
  * 由 HarnessEvent 流驱动：UserMessage 一条，AssistantDelta 按 id 累加。
  */
 class MiniChatLog(private val cap: Int = 30) {
-    data class Line(val id: String, val user: Boolean, val text: String)
+    /** [status]：AI 这条上方的小灰字（Mika 式「没办成」「已停止」），null = 正常回复。 */
+    data class Line(val id: String, val user: Boolean, val text: String, val status: String? = null)
 
     private val bySession = HashMap<String, MutableList<Line>>()
 
@@ -25,6 +26,18 @@ class MiniChatLog(private val cap: Int = 30) {
                 val i = list.indexOfLast { it.id == e.id && !it.user }
                 if (i >= 0) list[i] = list[i].copy(text = list[i].text + e.delta) else list += Line(e.id, false, e.delta)
             }
+            // m2.22：请求失败（内核发出的 error: 提示）→ 一条「没办成」+ 原因；用户停止 → 「已停止」。
+            is HarnessEvent.Notice -> {
+                if (!e.id.startsWith("error:") || list.any { it.id == e.id }) return false
+                val reason = e.text.substringAfter("：", e.text).trim()
+                list += Line(e.id, false, reason, status = "没办成")
+            }
+            is HarnessEvent.TurnFinished -> {
+                if (!e.cancelled) return false
+                val i = list.indexOfLast { true }
+                if (i >= 0 && !list[i].user) { if (list[i].status != null) return false; list[i] = list[i].copy(status = "已停止") }
+                else list += Line("stop:${e.turnId}", false, "", status = "已停止")
+            }
             else -> return false
         }
         while (list.size > cap) list.removeAt(0)
@@ -33,5 +46,5 @@ class MiniChatLog(private val cap: Int = 30) {
 
     @Synchronized
     fun lines(sessionId: String?, last: Int = 8): List<Line> =
-        sessionId?.let { bySession[it] }?.filter { it.text.isNotBlank() }?.takeLast(last)?.map { it.copy(text = it.text.trim()) } ?: emptyList()
+        sessionId?.let { bySession[it] }?.filter { it.text.isNotBlank() || it.status != null }?.takeLast(last)?.map { it.copy(text = it.text.trim()) } ?: emptyList()
 }

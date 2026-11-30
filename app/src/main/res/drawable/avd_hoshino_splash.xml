@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 启动页动画图标：竖杆静止，四角星旋转放大出现（约 700ms） -->
+<!-- 启动页动画图标（API 31+）：竖杆静止，四块星片旋转放大合拢（约 700ms） -->
 <animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt">
     <aapt:attr name="android:drawable">
@@ -8,20 +8,48 @@
             android:height="288dp"
             android:viewportWidth="288"
             android:viewportHeight="288">
-            <group
-                android:scaleX="3"
-                android:scaleY="3"
-                android:translateX="72"
-                android:translateY="72">
-                <path android:fillColor="@color/hh_text" android:pathData="M12.5,7 A3.5,3.5 0 0 1 16,10.5 L16,37.5 A3.5,3.5 0 0 1 12.5,41 A3.5,3.5 0 0 1 9,37.5 L9,10.5 A3.5,3.5 0 0 1 12.5,7 Z" />
-                <path android:fillColor="@color/hh_text" android:pathData="M35.5,7 A3.5,3.5 0 0 1 39,10.5 L39,37.5 A3.5,3.5 0 0 1 35.5,41 A3.5,3.5 0 0 1 32,37.5 L32,10.5 A3.5,3.5 0 0 1 35.5,7 Z" />
-                <group
-                    android:name="star"
-                    android:pivotX="24"
-                    android:pivotY="24"
-                    android:scaleX="0"
-                    android:scaleY="0">
-                    <path android:fillColor="@color/hh_accent" android:pathData="M24,11.5 Q25.3,22.7 35,24 Q25.3,25.3 24,36.5 Q22.7,25.3 13,24 Q22.7,22.7 24,11.5 Z" />
+            <group android:scaleX="3" android:scaleY="3" android:translateX="72" android:translateY="72">
+                <group android:translateY="0.7">
+                    <path android:fillColor="#38000000" android:pathData="M10.90,7.0 L13.10,7.0 Q15.50,7.0 15.50,9.40 L15.50,38.60 Q15.50,41.0 13.10,41.0 L10.90,41.0 Q8.50,41.0 8.50,38.60 L8.50,9.40 Q8.50,7.0 10.90,7.0 Z" />
+                    <path android:fillColor="#38000000" android:pathData="M34.90,7.0 L37.10,7.0 Q39.50,7.0 39.50,9.40 L39.50,38.60 Q39.50,41.0 37.10,41.0 L34.90,41.0 Q32.50,41.0 32.50,38.60 L32.50,9.40 Q32.50,7.0 34.90,7.0 Z" />
+                </group>
+                <path android:pathData="M10.90,7.0 L13.10,7.0 Q15.50,7.0 15.50,9.40 L15.50,38.60 Q15.50,41.0 13.10,41.0 L10.90,41.0 Q8.50,41.0 8.50,38.60 L8.50,9.40 Q8.50,7.0 10.90,7.0 Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient android:type="linear" android:startX="8.0" android:startY="7.0" android:endX="40.0" android:endY="41.0" android:startColor="#FF6CC6FF" android:endColor="#FF0A6CF0" />
+                    </aapt:attr>
+                </path>
+                <path android:pathData="M34.90,7.0 L37.10,7.0 Q39.50,7.0 39.50,9.40 L39.50,38.60 Q39.50,41.0 37.10,41.0 L34.90,41.0 Q32.50,41.0 32.50,38.60 L32.50,9.40 Q32.50,7.0 34.90,7.0 Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient android:type="linear" android:startX="8.0" android:startY="7.0" android:endX="40.0" android:endY="41.0" android:startColor="#FF6CC6FF" android:endColor="#FF0A6CF0" />
+                    </aapt:attr>
+                </path>
+                <group android:name="star" android:pivotX="24" android:pivotY="24" android:scaleX="0" android:scaleY="0">
+                    <group android:translateY="0.7">
+                        <path android:fillColor="#38000000" android:pathData="M24.55,23.45 L24.55,10.95 Q27.55,20.45 30.95,23.45 Z" />
+                        <path android:fillColor="#38000000" android:pathData="M24.55,24.55 L24.55,37.05 Q27.55,27.55 30.95,24.55 Z" />
+                        <path android:fillColor="#38000000" android:pathData="M23.45,24.55 L23.45,37.05 Q20.45,27.55 17.05,24.55 Z" />
+                        <path android:fillColor="#38000000" android:pathData="M23.45,23.45 L23.45,10.95 Q20.45,20.45 17.05,23.45 Z" />
+                    </group>
+                    <path android:pathData="M24.55,23.45 L24.55,10.95 Q27.55,20.45 30.95,23.45 Z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient android:type="linear" android:startX="8.0" android:startY="7.0" android:endX="40.0" android:endY="41.0" android:startColor="#FF6CC6FF" android:endColor="#FF0A6CF0" />
+                        </aapt:attr>
+                    </path>
+                    <path android:pathData="M24.55,24.55 L24.55,37.05 Q27.55,27.55 30.95,24.55 Z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient android:type="linear" android:startX="8.0" android:startY="7.0" android:endX="40.0" android:endY="41.0" android:startColor="#FF6CC6FF" android:endColor="#FF0A6CF0" />
+                        </aapt:attr>
+                    </path>
+                    <path android:pathData="M23.45,24.55 L23.45,37.05 Q20.45,27.55 17.05,24.55 Z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient android:type="linear" android:startX="8.0" android:startY="7.0" android:endX="40.0" android:endY="41.0" android:startColor="#FF6CC6FF" android:endColor="#FF0A6CF0" />
+                        </aapt:attr>
+                    </path>
+                    <path android:pathData="M23.45,23.45 L23.45,10.95 Q20.45,20.45 17.05,23.45 Z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient android:type="linear" android:startX="8.0" android:startY="7.0" android:endX="40.0" android:endY="41.0" android:startColor="#FF6CC6FF" android:endColor="#FF0A6CF0" />
+                        </aapt:attr>
+                    </path>
                 </group>
             </group>
         </vector>
@@ -29,29 +57,9 @@
     <target android:name="star">
         <aapt:attr name="android:animation">
             <set android:ordering="together">
-                <objectAnimator
-                    android:duration="560"
-                    android:startOffset="120"
-                    android:interpolator="@android:interpolator/overshoot"
-                    android:propertyName="scaleX"
-                    android:valueFrom="0"
-                    android:valueTo="1"
-                    android:valueType="floatType" />
-                <objectAnimator
-                    android:duration="560"
-                    android:startOffset="120"
-                    android:interpolator="@android:interpolator/overshoot"
-                    android:propertyName="scaleY"
-                    android:valueFrom="0"
-                    android:valueTo="1"
-                    android:valueType="floatType" />
-                <objectAnimator
-                    android:duration="680"
-                    android:interpolator="@android:interpolator/fast_out_slow_in"
-                    android:propertyName="rotation"
-                    android:valueFrom="-90"
-                    android:valueTo="0"
-                    android:valueType="floatType" />
+                <objectAnimator android:duration="560" android:startOffset="120" android:interpolator="@android:interpolator/overshoot" android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+                <objectAnimator android:duration="560" android:startOffset="120" android:interpolator="@android:interpolator/overshoot" android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+                <objectAnimator android:duration="680" android:interpolator="@android:interpolator/fast_out_slow_in" android:propertyName="rotation" android:valueFrom="-90" android:valueTo="0" android:valueType="floatType" />
             </set>
         </aapt:attr>
     </target>

@@ -4,7 +4,7 @@ android {
     compileSdk { version = release(37) { minorApiLevel = 0 } }
     defaultConfig {
         applicationId = "dev.hoshino.app"; minSdk = 29; targetSdk = 37
-        versionCode = 231; versionName = "0.2.1-m2.22"
+        versionCode = 232; versionName = "0.2.1-m2.23"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // 仪器测试默认针对 debug；真机手机基准（tools/phone-bench）要量不可调试的 fast 包：-Phoshino.testBuildType=fast。
@@ -46,6 +46,17 @@ android {
     packaging { jniLibs { useLegacyPackaging = true }; resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+    // 前端预览截图（Robolectric 原生图形 + Roborazzi，JVM 上渲染真实 Compose 页面，不依赖内核/模拟器）：
+    // ./gradlew -x verifyKernelAssets :app:testArm64DebugUnitTest --tests 'app.hoshino.harness.preview.UiPreviewScreenshots' -Phoshino.previewOut=<目录>
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            test.maxHeapSize = "2g"
+            (project.findProperty("hoshino.previewOut") as String?)?.let { test.systemProperty("hoshino.previewOut", it) }
+            // Robolectric 运行时下载 android-all 等大包的 Maven 仓库（Maven Central 对大文件有限流时可换镜像）。
+            (project.findProperty("hoshino.robolectricRepo") as String?)?.let { test.systemProperty("robolectric.dependency.repo.url", it) }
+        }
+    }
 }
 dependencies {
     implementation(project(":core-bridge"))
@@ -67,6 +78,12 @@ dependencies {
     // 本地单测需要真实的 org.json（android.jar 里是桩）；仅测试依赖，公有领域许可。
     testImplementation("org.json:json:20250517")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    // 预览截图测试（仅测试依赖，Apache-2.0 / MIT）。
+    testImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.80.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.80.0")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test:runner:1.6.2")

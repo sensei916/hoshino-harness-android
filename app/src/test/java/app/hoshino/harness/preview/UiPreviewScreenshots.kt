@@ -1,0 +1,403 @@
+package app.hoshino.harness.preview
+
+import android.app.Application
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import app.hoshino.harness.R
+import app.hoshino.harness.ui.tools.TweaksScreen
+import app.hoshino.harness.ui.settings.AppearanceScreen
+import app.hoshino.harness.ui.AppViewModel
+import app.hoshino.harness.ui.phone.VirtualScreenPage
+import app.hoshino.harness.phone.MiniChatLog
+import app.hoshino.harness.phone.PhoneAccessibilityService
+import app.hoshino.harness.core.Attachment
+import app.hoshino.harness.core.ContextUsage
+import app.hoshino.harness.core.DshHarnessClient
+import app.hoshino.harness.core.FakeHarnessClient
+import app.hoshino.harness.core.HarnessClient
+import app.hoshino.harness.core.HarnessEvent
+import app.hoshino.harness.core.Hoshino
+import app.hoshino.harness.core.PermissionTier
+import app.hoshino.harness.core.ToolKind
+import app.hoshino.harness.core.ToolStatus
+import app.hoshino.harness.core.Usage
+import app.hoshino.harness.ui.chat.ChatScreen
+import app.hoshino.harness.ui.chat.ChatViewModel
+import app.hoshino.harness.ui.settings.KernelScreen
+import app.hoshino.harness.ui.settings.SettingsHomeScreen
+import app.hoshino.harness.ui.ConfigViewModel
+import app.hoshino.harness.ui.theme.HoshinoTheme
+import app.hoshino.harness.ui.theme.ThemeMode
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import app.hoshino.harness.core.ModelInfo
+import app.hoshino.harness.core.ModelRef
+import app.hoshino.harness.core.Provider
+import app.hoshino.harness.core.ProviderProtocol
+import app.hoshino.harness.core.ReasoningEffort
+import app.hoshino.harness.ui.chat.ModelPickerSheet
+import dev.hoshino.bridge.KernelStartLevel
+import dev.hoshino.bridge.StartupReport
+import dev.hoshino.bridge.StartupTimeline
+import java.io.File
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.runBlocking
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** 预览专用 Application：不拉内核、不启动手机服务，只把 Hoshino 单例指到本地假内核。 */
+class PreviewApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Hoshino.applicationContext = applicationContext
+        Hoshino.client = PreviewClient()
+    }
+}
+
+/** 假内核（FakeHarnessClient 的会话/设置），事件流换成可由测试直接推送的脚本，渲染固定的演示对话。 */
+class PreviewClient(private val base: FakeHarnessClient = FakeHarnessClient()) : HarnessClient by base {
+    val bus = MutableSharedFlow<HarnessEvent>(replay = 512, extraBufferCapacity = 512)
+    override val events: SharedFlow<HarnessEvent> get() = bus
+}
+
+/**
+ * m2.22 前端预览图：在 JVM（Robolectric 原生图形）上渲染真实页面，浅色 + 深色，1080×2400 @420dpi。
+ * 只在传入 -Phoshino.previewOut=<目录> 时运行写图；平时作为普通单测跳过输出（仍会渲染一遍，等同冒烟测试）。
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = PreviewApplication::class, sdk = [36], qualifiers = "w411dp-h914dp-port-420dpi")
+class UiPreviewScreenshots {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val out: File = File(System.getProperty("hoshino.previewOut") ?: "build/outputs/ui-previews").also { it.mkdirs() }
+    private val app get() = ApplicationProvider.getApplicationContext<Application>()
+
+    @Before fun setUp() {
+        System.setProperty("roborazzi.test.record", "true")
+        Hoshino.resetStore()
+    }
+
+    private fun theme(dark: Boolean) {
+        RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+        app.getSharedPreferences("hoshino-ui", Context.MODE_PRIVATE).edit().putString("theme", if (dark) "Dark" else "Light").putString("motion", "standard").commit()
+    }
+
+    private fun page(dark: Boolean, content: @Composable () -> Unit) {
+        compose.setContent {
+            HoshinoTheme(mode = if (dark) ThemeMode.Dark else ThemeMode.Light) {
+                Box(Modifier.fillMaxSize().background(HoshinoTheme.colors.bg)) { content() }
+            }
+        }
+        settle()
+    }
+
+    private fun settle(ms: Long = 900) {
+        Thread.sleep(ms) // 假内核的连接状态与会话归约跑在 Dispatchers.Default 上
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitForIdle()
+    }
+
+    private fun shot(name: String, dark: Boolean) {
+        compose.onRoot().captureRoboImage(File(out, "$name-${if (dark) "dark" else "light"}.png").path)
+    }
+
+    private val client get() = Hoshino.client as PreviewClient
+
+    private fun demoSessions(): String = runBlocking {
+        val titles = listOf("整理相册里的发票照片", "每天 8 点读一遍新闻摘要", "帮我在 12306 查周五的票", "把会议纪要发到工作群", "比较三款降噪耳机")
+        titles.reversed().forEach { t -> val s = client.createSession("ws-default", "standard", PermissionTier.WorkspaceWrite); client.renameSession(s.id, t) }
+        val s = client.createSession("ws-default", "standard", PermissionTier.WorkspaceWrite)
+        client.renameSession(s.id, "明天天气和早上的闹钟")
+        s.id
+    }
+
+    private fun demoConversation(sid: String) = runBlocking {
+        val bus = client.bus
+        val t0 = System.currentTimeMillis() - 42_000
+        bus.emit(HarnessEvent.TurnStarted(sid, "turn-1", t0))
+        bus.emit(HarnessEvent.UserMessage(sid, "u1", "帮我看看明天上海的天气，顺便把早上 7 点的闹钟打开", emptyList<Attachment>()))
+        bus.emit(HarnessEvent.ThinkingDelta(sid, "th1", "先查明天上海的天气预报，再打开「时钟」找到 7:00 的闹钟并开启。"))
+        bus.emit(HarnessEvent.ThinkingDone(sid, "th1", 2_400))
+        bus.emit(HarnessEvent.ToolCallStarted(sid, "tool1", "web_search", "明天 上海 天气", "{\"query\":\"明天 上海 天气\"}", ToolKind.Generic))
+        bus.emit(HarnessEvent.ToolCallOutput(sid, "tool1", "上海 明天：多云转小雨，12–17°C，东北风 3 级，降水概率 60%"))
+        bus.emit(HarnessEvent.ToolCallFinished(sid, "tool1", ToolStatus.Success))
+        bus.emit(HarnessEvent.ToolCallStarted(sid, "tool2", "phone", "打开「时钟」· 开启 07:00 闹钟", "{\"action\":\"tap\",\"target\":\"07:00 闹钟开关\"}", ToolKind.Generic))
+        bus.emit(HarnessEvent.ToolCallOutput(sid, "tool2", "已点击 07:00 闹钟开关，状态：开启"))
+        bus.emit(HarnessEvent.ToolCallFinished(sid, "tool2", ToolStatus.Success))
+        bus.emit(HarnessEvent.AssistantDelta(sid, "a1", "明天上海**多云转小雨**，12–17°C，下午降水概率 60%，出门记得带伞。\n\n- 07:00 的闹钟已经打开\n- 工作日重复，铃声保持「晨光」\n\n要不要再加一个 6:45 的提前提醒？"))
+        bus.emit(HarnessEvent.AssistantDone(sid, "a1"))
+        bus.emit(HarnessEvent.UsageReported(sid, "turn-1", Usage(9_800, 820, 5_200, 640, 18_400)))
+        bus.emit(HarnessEvent.TurnFinished(sid, "turn-1", cancelled = false))
+        bus.emit(HarnessEvent.TurnStarted(sid, "turn-2"))
+        bus.emit(HarnessEvent.UserMessage(sid, "u2", "好的，加一个 6:45 的", emptyList<Attachment>()))
+        bus.emit(HarnessEvent.ToolCallStarted(sid, "tool3", "phone", "新建闹钟 06:45 · 工作日", "{\"action\":\"alarm\",\"time\":\"06:45\"}", ToolKind.Generic))
+        bus.emit(HarnessEvent.ToolCallFinished(sid, "tool3", ToolStatus.Success))
+        bus.emit(HarnessEvent.AssistantDelta(sid, "a2", "已添加 **6:45** 的工作日闹钟，备注「提前提醒」。明早会先响 6:45，再响 7:00。"))
+        bus.emit(HarnessEvent.AssistantDone(sid, "a2"))
+        bus.emit(HarnessEvent.ContextUsageChanged(sid, ContextUsage(usedTokens = 23_500, limitTokens = 128_000, breakdown = listOf("系统提示" to 3_200, "工具定义" to 5_400, "消息" to 11_000, "文件与结果" to 3_900))))
+        bus.emit(HarnessEvent.TurnFinished(sid, "turn-2", cancelled = false))
+    }
+
+    private fun chat(vm: ChatViewModel, dark: Boolean) = page(dark) { ChatScreen(vm = vm, isDark = dark, onToggleTheme = {}, onNavigate = {}) }
+
+    // ---------- 1 对话页空状态 ----------
+    @Test fun chatEmptyLight() = chatEmpty(false)
+    @Test fun chatEmptyDark() = chatEmpty(true)
+    private fun chatEmpty(dark: Boolean) {
+        theme(dark); demoSessions()
+        val vm = ChatViewModel(); vm.newSession()
+        chat(vm, dark); shot("01-chat-empty", dark)
+    }
+
+    // ---------- 2 对话页有消息 ----------
+    @Test fun chatMessagesLight() = chatMessages(false)
+    @Test fun chatMessagesDark() = chatMessages(true)
+    private fun chatMessages(dark: Boolean) {
+        theme(dark); val sid = demoSessions(); demoConversation(sid)
+        Thread.sleep(500)
+        val vm = ChatViewModel(); vm.openSession(sid)
+        chat(vm, dark)
+        // 展开第一轮的「过程」，露出思考与工具卡。
+        val groups = compose.onAllNodesWithText("▸ 过程", substring = true, useUnmergedTree = true)
+        val top = groups.fetchSemanticsNodes().withIndex().minByOrNull { it.value.boundsInRoot.top }!!.index
+        groups[top].performClick()
+        settle(300); shot("02-chat-messages", dark)
+    }
+
+    // ---------- 3 侧栏 / 会话列表 ----------
+    @Test fun sidebarLight() = sidebar(false)
+    @Test fun sidebarDark() = sidebar(true)
+    private fun sidebar(dark: Boolean) {
+        theme(dark); val sid = demoSessions(); demoConversation(sid)
+        Thread.sleep(500)
+        val vm = ChatViewModel(); vm.openSession(sid)
+        chat(vm, dark)
+        compose.onNodeWithContentDescription(app.getString(R.string.cd_sidebar)).performClick()
+        settle(300); shot("03-sidebar", dark)
+    }
+
+    // ---------- 4 设置主页（品牌卡） ----------
+    @Test fun settingsLight() = settings(false)
+    @Test fun settingsDark() = settings(true)
+    private fun settings(dark: Boolean) {
+        theme(dark)
+        page(dark) { SettingsHomeScreen(ConfigViewModel(), {}, {}) }
+        shot("04-settings-home", dark)
+    }
+
+    // ---------- 5 设置 → 内核 → 启动与常驻（需要真实 DshHarnessClient；不启动内核，只读一份演示启动报告） ----------
+    @Test fun kernelLight() = kernel(false)
+    @Test fun kernelDark() = kernel(true)
+    private fun kernel(dark: Boolean) {
+        theme(dark)
+        val start = System.currentTimeMillis() - 60_000
+        val tl = StartupTimeline(start, KernelStartLevel.Fast).apply {
+            var t = start
+            for ((stage, ms) in listOf("rootfs" to 38L, "cleanup" to 12L, "spawned" to 64L, "node" to 210L, "preload" to 180L, "ready" to 520L, "connected" to 46L, "synced" to 90L)) { t += ms; mark(stage, t) }
+            compileCache = "on"; outcome = "ready"
+        }
+        StartupReport.write(File(app.filesDir, "hoshino/runtime"), tl)
+        val previous = Hoshino.client
+        Hoshino.client = DshHarnessClient(app)
+        try {
+            page(dark) { KernelScreen(ConfigViewModel(), {}) }
+            shot("05-kernel-startup", dark)
+        } finally { Hoshino.client = previous }
+    }
+
+    // ---------- 7 模型选择面板（ModelPickerSheet：推理等级 Segmented + 供应商/模型列表；ModalBottomSheet 是独立窗口，整屏截图） ----------
+    @Test fun modelPickerLight() = modelPicker(false)
+    @Test fun modelPickerDark() = modelPicker(true)
+    private fun modelPicker(dark: Boolean) {
+        theme(dark)
+        fun m(id: String, name: String, ctx: Int, reasoning: Boolean = true) = ModelInfo(id, name, ctx, 32_000, vision = true, reasoning = reasoning, defaultEffort = ReasoningEffort.Medium)
+        val providers = listOf(
+            Provider("anthropic", "Anthropic", "anthropic", ProviderProtocol.Anthropic, "https://api.anthropic.com", "sk-***", emptyList(), true,
+                listOf(m("claude-sonnet-4-5", "Claude Sonnet 4.5", 200_000), m("claude-haiku-4-5", "Claude Haiku 4.5", 200_000))),
+            Provider("deepseek", "DeepSeek", "deepseek", ProviderProtocol.OpenAICompatible, "https://api.deepseek.com", "sk-***", emptyList(), true,
+                listOf(m("deepseek-chat", "DeepSeek V3.2", 128_000, reasoning = false), m("deepseek-reasoner", "DeepSeek R1", 128_000))),
+        )
+        page(dark) {
+            ModelPickerSheet(providers, ModelRef("anthropic", "claude-sonnet-4-5"), ReasoningEffort.Medium, {}, {}, {}, {})
+        }
+        settle(500)
+        captureScreenRoboImage(File(out, "07-model-picker-${if (dark) "dark" else "light"}.png").path)
+    }
+
+    // ---------- 6 悬浮球迷你对话卡 / 8 悬浮球（View 系统，经反射取 PhoneCapsule.Host 的视图离屏绘制） ----------
+    private class Capsule(val hostClass: Class<*>, val host: Any) {
+        fun field(name: String): Any? = hostClass.getDeclaredField(name).apply { isAccessible = true }.get(host)
+        fun call(name: String) { hostClass.getDeclaredMethod(name).apply { isAccessible = true }.invoke(host) }
+    }
+
+    private fun capsuleHost(): Capsule {
+        val service = Robolectric.buildService(PhoneAccessibilityService::class.java).create().get()
+        val hostClass = Class.forName("app.hoshino.harness.phone.PhoneCapsule\$Host")
+        val ctor = hostClass.getDeclaredConstructor(PhoneAccessibilityService::class.java).apply { isAccessible = true }
+        return Capsule(hostClass, ctor.newInstance(service))
+    }
+
+    /** 手机尺寸画布：浅/深灰底示意下层桌面，[place] 把视图放进去；按真机一样 measure/layout/draw 写 PNG。 */
+    private fun drawPhone(name: String, dark: Boolean, after: () -> Unit = {}, place: (FrameLayout) -> Unit) {
+        val dm = app.resources.displayMetrics
+        val frame = FrameLayout(app).apply { setBackgroundColor(if (dark) 0xFF2A2A30.toInt() else 0xFFD9DCE3.toInt()) }
+        place(frame)
+        frame.measure(View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.EXACTLY))
+        frame.layout(0, 0, dm.widthPixels, dm.heightPixels)
+        after()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(3, java.util.concurrent.TimeUnit.SECONDS)
+        frame.measure(View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.EXACTLY))
+        frame.layout(0, 0, dm.widthPixels, dm.heightPixels)
+        val bmp = Bitmap.createBitmap(dm.widthPixels, dm.heightPixels, Bitmap.Config.ARGB_8888)
+        frame.draw(Canvas(bmp))
+        File(out, "$name-${if (dark) "dark" else "light"}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun detach(v: View) { (v.parent as? android.view.ViewGroup)?.removeView(v) }
+
+    @Test fun capsuleLight() = capsule(false)
+    @Test fun capsuleDark() = capsule(true)
+    private fun capsule(dark: Boolean) {
+        theme(dark)
+        val sid = "capsule-demo"
+        val h = capsuleHost()
+        h.hostClass.getDeclaredField("capsuleSid").apply { isAccessible = true }.set(h.host, sid)
+        val log = h.field("chatLog") as MiniChatLog
+        listOf(
+            HarnessEvent.UserMessage(sid, "u1", "打开汽水音乐，静音看 30 条广告领金币", emptyList()),
+            HarnessEvent.Notice(sid, "error:1", "请求未完成：连接模型服务失败，重试后仍然不通。请检查网络和 Base URL。"),
+            HarnessEvent.UserMessage(sid, "u2", "帮我把微信今天的群文件存到「下载」，只要 PDF", emptyList()),
+            HarnessEvent.AssistantDelta(sid, "a2", "好了，季度报告.pdf 已保存到 下载/微信，跳过了 2 张图片。"),
+        ).forEach { log.onEvent(it) }
+        (h.field("title") as TextView).text = "接着「汽水音乐看广告领金币」"
+        h.call("applyChatMode")
+        val card = h.field("card") as View
+        drawPhone("06-capsule-mini-chat", dark, after = { (h.field("chatScroll") as android.widget.ScrollView).fullScroll(View.FOCUS_DOWN) }) { f -> detach(card); f.addView(card, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER)) }
+    }
+
+    // 有虚拟屏画面时：中间换成画面（TextureView / 后备 ImageView），外框圆角裁剪。
+    @Test fun capsuleScreenLight() = capsuleScreen(false)
+    @Test fun capsuleScreenDark() = capsuleScreen(true)
+    private fun capsuleScreen(dark: Boolean) {
+        theme(dark)
+        val h = capsuleHost()
+        (h.field("title") as TextView).text = "正在操作 微信"
+        (h.field("elapsed") as TextView).apply { text = "0:42"; visibility = View.GONE } // 默认 180dp 宽画面 < COMPACT_DP，标题栏不显示计时
+        val previewBox = h.field("previewBox") as View
+        val chatScroll = h.field("chatScroll") as View
+        previewBox.visibility = View.VISIBLE; chatScroll.visibility = View.GONE
+        (h.field("placeholder") as View).visibility = View.GONE
+        // 演示画面：一张模拟 App 界面的位图，放进后备 ImageView（与零拷贝 TextureView 同一个圆角容器）。
+        val dm = app.resources.displayMetrics
+        val shot = Bitmap.createBitmap(540, 1200, Bitmap.Config.ARGB_8888).also { b ->
+            val cv = Canvas(b); val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            cv.drawColor(0xFFEDEDED.toInt())
+            p.color = 0xFF07C160.toInt(); cv.drawRect(0f, 0f, 540f, 150f, p)
+            for (i in 0 until 9) { p.color = 0xFFFFFFFF.toInt(); cv.drawRect(0f, 170f + i * 112f, 540f, 270f + i * 112f, p); p.color = 0xFFB9C3CF.toInt(); cv.drawRoundRect(24f, 186f + i * 112f, 92f, 254f + i * 112f, 10f, 10f, p); p.color = 0xFF9AA0A6.toInt(); cv.drawRect(112f, 200f + i * 112f, 420f, 220f + i * 112f, p) }
+        }
+        (h.field("fallbackView") as android.widget.ImageView).apply { visibility = View.VISIBLE; scaleType = android.widget.ImageView.ScaleType.FIT_XY; setImageBitmap(shot) }
+        val card = h.field("card") as View
+        drawPhone("06b-capsule-virtual-screen", dark) { f -> detach(card); f.addView(card, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER)) }
+    }
+
+    // ---------- 8 悬浮球：右侧贴边（半收起）+ 左侧展开态带「工作中」小点 ----------
+    @Test fun ballLight() = ball(false)
+    @Test fun ballDark() = ball(true)
+    private fun ball(dark: Boolean) {
+        theme(dark)
+        val a = capsuleHost(); val b = capsuleHost()
+        val dotA = a.field("dot") as View
+        val dotB = b.field("dot") as View
+        a.hostClass.getDeclaredMethod("indicator", Int::class.javaObjectType).apply { isAccessible = true }.invoke(a.host, 0xFF0A84FF.toInt())
+        val dm = app.resources.displayMetrics
+        val w = (38 * dm.density).toInt(); val hgt = (46 * dm.density).toInt()
+        drawPhone("08-floating-ball", dark) { f ->
+            detach(dotA); detach(dotB)
+            f.addView(dotB, FrameLayout.LayoutParams(w, hgt).apply { leftMargin = dm.widthPixels - w / 2; topMargin = (dm.heightPixels * 0.35f).toInt() })
+            f.addView(dotA, FrameLayout.LayoutParams(w, hgt).apply { leftMargin = 0; topMargin = (dm.heightPixels * 0.55f).toInt() })
+        }
+    }
+
+    // ---------- 9 启动图标：真实 adaptive icon（背景网格 + 渐变前景，圆角方形遮罩）与 Android 13 单色主题图标 ----------
+    @Test fun launcherIcon() {
+        val size = 512
+        val icon = app.getDrawable(R.mipmap.ic_launcher) as android.graphics.drawable.AdaptiveIconDrawable
+        fun save(name: String, draw: (Canvas) -> Unit) {
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888); draw(Canvas(bmp))
+            File(out, name).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        // 圆角方形（squircle 近似）遮罩：直接画背景 + 前景层，再用圆角矩形裁剪，避免依赖设备的遮罩形状。
+        save("09-launcher-icon.png") { cv ->
+            val path = android.graphics.Path().apply { addRoundRect(0f, 0f, size.toFloat(), size.toFloat(), size * 0.225f, size * 0.225f, android.graphics.Path.Direction.CW) }
+            cv.clipPath(path)
+            val inset = -size / 4 // adaptive 层是 108dp，可见区 72dp：四周各外扩 1/4
+            icon.background.setBounds(inset, inset, size - inset, size - inset); icon.background.draw(cv)
+            icon.foreground.setBounds(inset, inset, size - inset, size - inset); icon.foreground.draw(cv)
+        }
+        save("09b-launcher-icon-monochrome.png") { cv ->
+            cv.drawColor(0xFF3A3F4A.toInt())
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD6E3FF.toInt() }
+            cv.drawCircle(size / 2f, size / 2f, size * 0.45f, paint)
+            val mono = icon.monochrome!!.mutate(); mono.setTint(0xFF1B3A6B.toInt())
+            val inset = -size / 4 + (size * 0.05f).toInt()
+            mono.setBounds(inset, inset, size - inset, size - inset); mono.draw(cv)
+        }
+    }
+
+    // ---------- 10 分段控件回归：玩机页顶部 Tab + 冻结方式、外观（动效强度） ----------
+    @Test fun tweaksLight() = tweaks(false)
+    @Test fun tweaksDark() = tweaks(true)
+    private fun tweaks(dark: Boolean) {
+        theme(dark)
+        page(dark) { TweaksScreen({}, {}) }
+        shot("10-tweaks-tabs", dark)
+        compose.onNodeWithText("系统调节").performClick(); settle(300)
+        runCatching { compose.onNodeWithText("冻结方式").performScrollTo() }
+        settle(300); shot("10b-tweaks-freeze-mode", dark)
+    }
+
+    @Test fun appearanceLight() = appearance(false)
+    @Test fun appearanceDark() = appearance(true)
+    private fun appearance(dark: Boolean) {
+        theme(dark)
+        page(dark) { AppearanceScreen(androidx.lifecycle.viewmodel.compose.viewModel<AppViewModel>(), {}) }
+        shot("11-settings-appearance", dark)
+    }
+
+    @Test fun virtualScreenLight() = virtualScreen(false)
+    @Test fun virtualScreenDark() = virtualScreen(true)
+    private fun virtualScreen(dark: Boolean) {
+        theme(dark)
+        page(dark) { VirtualScreenPage({}) }
+        runCatching { compose.onNodeWithText("画面设置").performClick(); settle(300) }
+        shot("12-virtual-screen-page", dark)
+    }
+}

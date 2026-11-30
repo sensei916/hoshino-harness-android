@@ -100,7 +100,7 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
         // m2.21：顶部品牌卡（apple.com 账户卡式）：大图标 + 名称 + 版本 + 内核状态。
         HCard(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), onClick = { onNavigate(Routes.ABOUT) }, contentPadding = PaddingValues(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(56.dp).clip(HoshinoShapes.card).background(HoshinoTheme.colors.accentSoft), contentAlignment = Alignment.Center) { HoshinoMark(36.dp) }
+                Box(Modifier.size(56.dp).clip(HoshinoShapes.card).background(if (HoshinoTheme.colors.isDark) HoshinoTheme.colors.surface2 else androidx.compose.ui.graphics.Color(0xFFF2F2F7)), contentAlignment = Alignment.Center) { HoshinoMark(36.dp) }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Hoshino Harness", style = HoshinoTheme.type.title, color = HoshinoTheme.colors.text)
@@ -113,6 +113,7 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
         SectionLabel("通用")
         GroupCard {
             ListRow("M2 · 自由配置", icon = HIcons.Sparkle, subtitle = "审批、模式、提示词、DSL、源码更新", showChevron = true, onClick = { onNavigate(Routes.M2) })
+            Hairline()
             ListRow(stringResource(R.string.settings_appearance), icon = HIcons.Palette, subtitle = "主题、字号、语言", showChevron = true, onClick = { onNavigate(Routes.APPEARANCE) })
             Hairline()
             ListRow(stringResource(R.string.settings_models), icon = HIcons.Cpu, value = "${providers.size} 个供应商", showChevron = true, onClick = { onNavigate(Routes.MODELS) })

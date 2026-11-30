@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import app.hoshino.harness.ui.theme.appear
+import app.hoshino.harness.ui.theme.containerEnter
 import app.hoshino.harness.ui.components.cardSurface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -522,16 +523,16 @@ private fun Hero(
             val glow = if (motion.enabled) rememberInfiniteTransition(label = "hero-glow").animateFloat(0.85f, 1.12f, infiniteRepeatable(tween(2800, easing = app.hoshino.harness.ui.theme.HoshinoMotion.Standard), RepeatMode.Reverse), label = "glow") else null
             Box(
                 Modifier.fillMaxSize().graphicsLayer { val g = glow?.value ?: 1f; scaleX = g; scaleY = g }
-                    .background(Brush.radialGradient(listOf(c.accent.copy(alpha = if (c.isDark) 0.32f else 0.18f), Color(0xFFBF5AF2).copy(alpha = 0.08f), Color.Transparent)), CircleShape),
+                    .background(Brush.radialGradient(listOf(c.accent.copy(alpha = if (c.isDark) 0.14f else 0.08f), Color.Transparent)), CircleShape),
             )
-            Box(Modifier.size(68.dp).shadow(if (c.isDark) 0.dp else 12.dp, RoundedCornerShape(20.dp), ambientColor = c.accent.copy(alpha = 0.25f), spotColor = c.accent.copy(alpha = 0.25f)).clip(RoundedCornerShape(20.dp)).background(c.surface), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(68.dp).shadow(if (c.isDark) 0.dp else 8.dp, RoundedCornerShape(20.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.10f)).clip(RoundedCornerShape(20.dp)).background(c.surface), contentAlignment = Alignment.Center) {
                 HoshinoMark(44.dp)
             }
         }
         Spacer(Modifier.height(18.dp))
         Text(
             greeting,
-            style = HoshinoTheme.type.largeTitle.copy(brush = Brush.linearGradient(listOf(c.accent, Color(0xFF8E5CF7), Color(0xFFE5508A)))),
+            style = HoshinoTheme.type.largeTitle, color = c.text,
             textAlign = TextAlign.Center,
             modifier = Modifier.appear(1).semantics { heading() },
         )
@@ -660,7 +661,8 @@ fun MessageList(state: app.hoshino.harness.core.SessionState, actions: MessageAc
     val atBottom by remember { derivedStateOf { listState.firstVisibleItemIndex <= 1 } }
     val initialKeys = remember(sessionId) { rows.mapTo(HashSet()) { it.key } }
 
-    Box(modifier) {
+    // m2.22：换会话时整块消息区做一次「容器展开」（graphicsLayer，不重组列表）。
+    Box(modifier.then(Modifier.containerEnter(sessionId))) {
         androidx.compose.runtime.CompositionLocalProvider(LocalChatSessionId provides sessionId) {
             LazyColumn(state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize()) {
                 item(key = "bottom-spacer", contentType = "spacer") { Spacer(Modifier.height(8.dp)) }

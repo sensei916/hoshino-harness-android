@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -99,23 +100,37 @@ import java.util.Locale
 
 // ---------------------------------------------------------------- 品牌
 
-private const val STAR_PATH = "M24 11.5Q25.3 22.7 35 24Q25.3 25.3 24 36.5Q22.7 25.3 13 24Q22.7 22.7 24 11.5Z"
+/** m2.22 标志路径（48 坐标系，与 brand/gen_icon_m2_22.py 生成的启动图标同一组）：两根圆角竖杆 + 四分块星。 */
+private val MARK_PATHS = listOf(
+    "M10.90,7.0 L13.10,7.0 Q15.50,7.0 15.50,9.40 L15.50,38.60 Q15.50,41.0 13.10,41.0 L10.90,41.0 Q8.50,41.0 8.50,38.60 L8.50,9.40 Q8.50,7.0 10.90,7.0 Z",
+    "M34.90,7.0 L37.10,7.0 Q39.50,7.0 39.50,9.40 L39.50,38.60 Q39.50,41.0 37.10,41.0 L34.90,41.0 Q32.50,41.0 32.50,38.60 L32.50,9.40 Q32.50,7.0 34.90,7.0 Z",
+    "M24.55,23.45 L24.55,10.95 Q27.55,20.45 30.95,23.45 Z",
+    "M24.55,24.55 L24.55,37.05 Q27.55,27.55 30.95,24.55 Z",
+    "M23.45,24.55 L23.45,37.05 Q20.45,27.55 17.05,24.55 Z",
+    "M23.45,23.45 L23.45,10.95 Q20.45,20.45 17.05,23.45 Z",
+)
+private val MarkGradient = listOf(Color(0xFF6CC6FF), Color(0xFF0A6CF0))
 
-/** H 字母标：两根圆头竖杆 + 四角星（viewBox 48）。 */
+/**
+ * H 字母标（m2.22）：圆角竖杆 + 四分块星，块间留缝，统一浅天蓝→系统蓝渐变（与启动图标一致）。
+ * 传入 [barColor]/[starColor] 时改用纯色（单色场景，如水印）。
+ */
 @Composable
 fun HoshinoMark(
     size: Dp,
     modifier: Modifier = Modifier,
-    barColor: Color = HoshinoTheme.colors.text,
-    starColor: Color = HoshinoTheme.colors.accent,
+    barColor: Color? = null,
+    starColor: Color? = null,
 ) {
-    val star = remember { PathParser().parsePathString(STAR_PATH).toPath() }
+    val parts = remember { MARK_PATHS.map { PathParser().parsePathString(it).toPath() } }
     Canvas(modifier.size(size)) {
         val s = this.size.width / 48f
         scale(s, s, pivot = Offset.Zero) {
-            drawRoundRect(barColor, topLeft = Offset(9f, 7f), size = Size(7f, 34f), cornerRadius = CornerRadius(3.5f, 3.5f))
-            drawRoundRect(barColor, topLeft = Offset(32f, 7f), size = Size(7f, 34f), cornerRadius = CornerRadius(3.5f, 3.5f))
-            drawPath(star, starColor)
+            val brush = androidx.compose.ui.graphics.Brush.linearGradient(MarkGradient, start = Offset(8f, 7f), end = Offset(40f, 41f))
+            parts.forEachIndexed { i, path ->
+                val solid = if (i < 2) barColor else starColor
+                if (solid != null) drawPath(path, solid) else drawPath(path, brush)
+            }
         }
     }
 }
@@ -164,7 +179,7 @@ fun Modifier.hairlineCard(
  * 阴影只画一次（graphicsLayer 的 shadow），不随滚动重组。
  */
 fun Modifier.cardSurface(c: app.hoshino.harness.ui.theme.HoshinoColors, shape: androidx.compose.ui.graphics.Shape = HoshinoShapes.card, elevated: Boolean = true): Modifier =
-    (if (elevated && c.shadow.alpha > 0f) this.shadow(8.dp, shape, clip = false, ambientColor = c.shadow.copy(alpha = 0.10f), spotColor = c.shadow.copy(alpha = 0.10f)) else this)
+    (if (elevated && c.shadow.alpha > 0f) this.shadow(6.dp, shape, clip = false, ambientColor = c.shadow.copy(alpha = 0.06f), spotColor = c.shadow.copy(alpha = 0.06f)) else this)
         .clip(shape).background(c.surface).border(androidx.compose.ui.unit.Dp.Hairline, c.edge, shape)
 
 @Composable
@@ -424,8 +439,8 @@ fun <T> Segmented(
         val w = maxWidth / n
         val x by animateDpAsState(w * index, HoshinoMotion.spring(motion, stiffness = Spring.StiffnessMedium), label = "seg")
         if (options.isNotEmpty()) Box(
-            Modifier.offset(x = x).width(w).heightIn(min = 34.dp).matchParentSizeHeight()
-                .shadow(if (c.isDark) 0.dp else 2.dp, RoundedThumb, clip = false, ambientColor = Color.Black.copy(alpha = 0.12f), spotColor = Color.Black.copy(alpha = 0.12f))
+            Modifier.matchParentSize().wrapContentWidth(Alignment.Start).offset(x = x).width(w)
+                .shadow(if (c.isDark) 0.dp else 1.5.dp, RoundedThumb, clip = false, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
                 .clip(RoundedThumb).background(if (c.isDark) c.surface2 else c.surface),
         )
         Row {
@@ -452,8 +467,8 @@ fun <T> Segmented(
     }
 }
 
-/** 滑块高度跟随整行（行高由文字决定，至少 34）。 */
-private fun Modifier.matchParentSizeHeight(): Modifier = this.fillMaxHeight()
+// 滑块用 matchParentSize：在 Row 测量完后跟随整行高度。之前用 fillMaxHeight 会在 BottomSheet 等
+// 不限高的父布局里撑满整屏（m2.21 回归：模型选择面板推理等级占满全屏、标题顶进状态栏）。
 
 private val RoundedSmall = androidx.compose.foundation.shape.RoundedCornerShape(11.dp)
 private val RoundedThumb = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
@@ -545,19 +560,17 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing: @Composa
     }
 }
 
-/** 列表图标块配色（苹果「设置」的彩色方块，取淡底 + 实色图标，避免一片花）。按标题稳定取色。 */
-private val TileTints = listOf(
-    Color(0xFF0A84FF), Color(0xFF5E5CE6), Color(0xFFBF5AF2), Color(0xFFFF375F), Color(0xFFFF9F0A),
-    Color(0xFF30B0C7), Color(0xFF34C759), Color(0xFF64D2FF), Color(0xFFFF6B3D), Color(0xFF8E8E93),
-)
+/**
+ * 列表图标块配色：m2.22 起收敛为单一强调色（不再按标题取彩虹色，避免花哨）。保留函数签名，插件/DIY 调用不受影响。
+ */
+fun tileTint(@Suppress("UNUSED_PARAMETER") key: String): Color = Color.Unspecified // IconTile 解析为当前主题强调色
 
-fun tileTint(key: String): Color = TileTints[(key.hashCode() and 0x7fffffff) % TileTints.size]
-
-/** 列表行左侧的图标块（30dp，圆角 9）。 */
+/** 列表行左侧的图标块（30dp，圆角 9）：中性浅灰底 + 图标色（强调色 / 灰 / 危险红），不再用彩色淡底。 */
 @Composable
 fun IconTile(icon: ImageVector, tint: Color, modifier: Modifier = Modifier, size: Dp = 30.dp) {
-    Box(modifier.size(size).clip(HoshinoShapes.tile).background(tint.copy(alpha = if (HoshinoTheme.colors.isDark) 0.22f else 0.13f)), contentAlignment = Alignment.Center) {
-        Icon(icon, null, Modifier.size(size * 0.6f), tint = tint)
+    val c = HoshinoTheme.colors
+    Box(modifier.size(size).clip(HoshinoShapes.tile).background(if (c.isDark) c.surface2 else Color(0xFFF2F2F7)), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(size * 0.6f), tint = if (tint == Color.Unspecified) c.accent else tint)
     }
 }
 
@@ -692,7 +705,7 @@ fun EmptyState(title: String, modifier: Modifier = Modifier, subtitle: String? =
             Box(
                 Modifier.size(76.dp).graphicsLayer { translationY = (float?.value ?: 0f) * 3.dp.toPx() }
                     .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(c.accent.copy(alpha = if (c.isDark) 0.30f else 0.16f), c.accent.copy(alpha = if (c.isDark) 0.10f else 0.05f)))),
+                    .background(if (c.isDark) c.surface2 else Color(0xFFF2F2F7)),
                 contentAlignment = Alignment.Center,
             ) {
                 HIcon(icon, size = 32.dp, tint = c.accent)
@@ -729,7 +742,8 @@ fun HSheet(
             Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 38.dp, height = 5.dp).clip(HoshinoShapes.pill).background(c.text3.copy(alpha = 0.45f)))
         },
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+        // m2.22：面板内容在弹层上滑时再淡入上移一小段（错峰感），只动 graphicsLayer。
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp).appear(distance = 10.dp)) {
             if (title != null) {
                 Text(title, style = HoshinoTheme.type.headline, color = c.text, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).semantics { heading() })
             }

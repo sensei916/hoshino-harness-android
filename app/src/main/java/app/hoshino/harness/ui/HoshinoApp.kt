@@ -98,10 +98,11 @@ fun HoshinoApp() {
             navController = nav,
             startDestination = Routes.CHAT,
             modifier = Modifier.fillMaxSize().background(HoshinoTheme.colors.bg),
-            enterTransition = { if (!motion.enabled) EnterTransition.None else slideInHorizontally(tween(dur, easing = ease)) { it } },
-            exitTransition = { if (!motion.enabled) ExitTransition.None else slideOutHorizontally(tween(dur, easing = ease)) { -it / 4 } + fadeOut(tween(dur), targetAlpha = 0.6f) },
-            popEnterTransition = { if (!motion.enabled) EnterTransition.None else slideInHorizontally(tween(dur, easing = ease)) { -it / 4 } + fadeIn(tween(dur), initialAlpha = 0.6f) },
-            popExitTransition = { if (!motion.enabled) ExitTransition.None else slideOutHorizontally(tween(dur, easing = ease)) { it } },
+            // m2.22：推入推出改为统一弹簧（低弹跳、中高刚度），旧页 1/4 视差 + 压暗，返回反向；淡入淡出仍用 Apple 式减速曲线。
+            enterTransition = { if (!motion.enabled) EnterTransition.None else slideInHorizontally(HoshinoMotion.pageSpring(motion)) { it } },
+            exitTransition = { if (!motion.enabled) ExitTransition.None else slideOutHorizontally(HoshinoMotion.pageSpring(motion)) { -it / 4 } + fadeOut(tween(dur, easing = ease), targetAlpha = 0.6f) },
+            popEnterTransition = { if (!motion.enabled) EnterTransition.None else slideInHorizontally(HoshinoMotion.pageSpring(motion)) { -it / 4 } + fadeIn(tween(dur, easing = ease), initialAlpha = 0.6f) },
+            popExitTransition = { if (!motion.enabled) ExitTransition.None else slideOutHorizontally(HoshinoMotion.pageSpring(motion)) { it } },
         ) {
             composable(Routes.CHAT) {
                 ChatScreen(

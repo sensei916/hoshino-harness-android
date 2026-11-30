@@ -67,6 +67,18 @@ object HoshinoMotion {
 
     fun ms(level: MotionLevel, base: Int): Int = (base * level.durationScale).toInt()
 
+    /** m2.22 统一弹簧：低弹跳（阻尼 0.86–0.92）、中高刚度——页面/容器用 [PAGE_STIFFNESS]，控件用 [CONTROL_STIFFNESS]。 */
+    const val PAGE_STIFFNESS = 520f
+    const val CONTROL_STIFFNESS = 900f
+    const val PAGE_DAMPING = 0.92f
+
+    /** 页面推入推出用的弹簧（偏移量是 IntOffset，按动效档缩放：丰富稍软、简洁更硬）。关闭档直接 snap。 */
+    fun <T> pageSpring(level: MotionLevel): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        if (!level.enabled) snap() else spring(
+            dampingRatio = if (level == MotionLevel.Rich) 0.86f else PAGE_DAMPING,
+            stiffness = when (level) { MotionLevel.Subtle -> 800f; MotionLevel.Rich -> 420f; else -> PAGE_STIFFNESS },
+        )
+
     /** 弹簧：阻尼 0.8 左右，带一点点回弹但不晃（iOS 默认弹簧的手感）。 */
     fun <T> spring(level: MotionLevel, stiffness: Float = Spring.StiffnessMediumLow, damping: Float = 0.82f): androidx.compose.animation.core.FiniteAnimationSpec<T> =
         if (!level.enabled) snap() else spring(dampingRatio = if (level == MotionLevel.Rich) damping - 0.08f else damping, stiffness = stiffness)
@@ -85,6 +97,24 @@ fun Modifier.pressScale(interaction: MutableInteractionSource, scaleOverride: Fl
     val target = if (pressed) scaleOverride ?: level.pressScale else 1f
     val s by animateFloatAsState(target, HoshinoMotion.spring(level, stiffness = Spring.StiffnessMedium, damping = 0.7f), label = "press")
     graphicsLayer { scaleX = s; scaleY = s }
+}
+
+/**
+ * 容器换内容（侧栏点开另一个会话 → 对话页）：轻缩放 0.97→1 + 淡入 + 自左向右 12dp 的位移，像从侧栏里「展开」出来。
+ * [key] 变化时重播；只动 graphicsLayer，消息列表本身不重组。
+ */
+fun Modifier.containerEnter(key: Any?): Modifier = composed {
+    val level = LocalMotion.current
+    if (!level.enabled) return@composed this
+    val p = remember(key) { Animatable(0f) }
+    LaunchedEffect(key) { p.animateTo(1f, HoshinoMotion.pageSpring(level)) }
+    graphicsLayer {
+        val v = p.value.coerceIn(0f, 1.02f)
+        alpha = v.coerceAtMost(1f)
+        val sc = 0.97f + 0.03f * v; scaleX = sc; scaleY = sc
+        translationX = (1f - v) * 12.dp.toPx() * level.distanceScale
+        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+    }
 }
 
 /**

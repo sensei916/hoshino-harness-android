@@ -51,7 +51,7 @@ data class HoshinoColors(
     /** 浅填充：次按钮、分段控件底、输入框底（Mika fill）。 */
     val fill: Color = if (isDark) Color(0x14FFFFFF) else Color(0x0A000000),
     /** 卡片细描边（比 line 更淡；深色下卡片只靠它）。 */
-    val edge: Color = if (isDark) Color(0x14FFFFFF) else Color(0x0F000000),
+    val edge: Color = if (isDark) Color(0x12FFFFFF) else Color(0x0B000000),
     /** 卡片/悬浮元素的阴影色；深色下透明（只用描边）。 */
     val shadow: Color = if (isDark) Color.Transparent else Color(0xFF000000),
     /** 助手回答气泡底（Mika answer）。 */
@@ -65,33 +65,33 @@ val LightHoshinoColors = HoshinoColors(
     bg = Color(0xFFF5F5F7),
     surface = Color(0xFFFFFFFF),
     surface2 = Color(0xFFEFEFF2),
-    line = Color(0xFFE3E3E8),
+    line = Color(0xFFE8E8ED),
     text = Color(0xFF1D1D1F),
     text2 = Color(0xFF6E6E73),
     text3 = Color(0xFF9E9EA4),
     accent = Color(0xFF0071E3),
-    accentSoft = Color(0x170071E3),
+    accentSoft = Color(0x120071E3),
     onAccent = Color(0xFFFFFFFF),
     success = Color(0xFF248A3D),
-    warning = Color(0xFFB86E00),
-    danger = Color(0xFFE5483D),
+    warning = Color(0xFFB25000),
+    danger = Color(0xFFD70015),
     isDark = false,
 )
 
 val DarkHoshinoColors = HoshinoColors(
-    bg = Color(0xFF000000),
+    bg = Color(0xFF0B0B0C),
     surface = Color(0xFF1C1C1E),
     surface2 = Color(0xFF2C2C2E),
-    line = Color(0xFF38383A),
+    line = Color(0xFF2C2C2E),
     text = Color(0xFFF5F5F7),
     text2 = Color(0xFFA1A1A6),
-    text3 = Color(0xFF6E6E73),
-    accent = Color(0xFF2997FF),
-    accentSoft = Color(0x292997FF),
+    text3 = Color(0xFF7C7C80),
+    accent = Color(0xFF0A84FF),
+    accentSoft = Color(0x240A84FF),
     onAccent = Color(0xFFFFFFFF),
     success = Color(0xFF30D158),
-    warning = Color(0xFFFFB340),
-    danger = Color(0xFFFF6961),
+    warning = Color(0xFFFF9F0A),
+    danger = Color(0xFFFF453A),
     isDark = true,
 )
 

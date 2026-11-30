@@ -134,8 +134,8 @@ fun PhonePip(modifier: Modifier = Modifier, onExpand: () -> Unit = {}) {
             Modifier
                 .offset { IntOffset(win.x, win.y) }
                 .size(with(density) { win.w.toDp() }, with(density) { (win.pictureH + headerPx).toDp() })
-                .clip(RoundedCornerShape(12.dp))
-                .border(2.dp, borderColor, RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(18.dp))
+                .border(1.dp, borderColor, RoundedCornerShape(18.dp))
                 .background(Color(0xFF111114)),
         ) {
             // Title strip: drag to move; ⤢ = full page; × = close.

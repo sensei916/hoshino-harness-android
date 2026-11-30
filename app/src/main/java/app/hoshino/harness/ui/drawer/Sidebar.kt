@@ -1,6 +1,7 @@
 package app.hoshino.harness.ui.drawer
 
 import app.hoshino.harness.ui.theme.pressScale
+import app.hoshino.harness.ui.theme.appear
 import androidx.compose.ui.draw.shadow
 import app.hoshino.harness.R
 import androidx.compose.ui.res.stringResource
@@ -157,7 +158,7 @@ fun Sidebar(
                 Row(
                     Modifier.padding(horizontal = 12.dp).fillMaxWidth().heightIn(min = 48.dp)
                         .pressScale(newInteraction)
-                        .shadow(if (c.isDark) 0.dp else 10.dp, HoshinoShapes.card, ambientColor = c.accent.copy(alpha = 0.3f), spotColor = c.accent.copy(alpha = 0.3f))
+                        .shadow(if (c.isDark) 0.dp else 4.dp, HoshinoShapes.card, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.08f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.10f))
                         .clip(HoshinoShapes.card)
                         .background(c.accent).clickable(newInteraction, androidx.compose.foundation.LocalIndication.current, role = androidx.compose.ui.semantics.Role.Button, onClick = onNewSession).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -237,7 +238,7 @@ fun Sidebar(
                     }
                 }
                 items(pinned, key = { "p-${it.id}" }) { s ->
-                    SessionRow(s, s.id == currentId, onClick = { rowClick(s) }, onLongClick = { rowLongClick(s) }, selecting = selection.active, checked = s.id in selection.ids, onSwipeDelete = { onDeleteSessions(listOf(s)) })
+                    SessionRow(s, s.id == currentId, onClick = { rowClick(s) }, onLongClick = { rowLongClick(s) }, selecting = selection.active, checked = s.id in selection.ids, onSwipeDelete = { onDeleteSessions(listOf(s)) }, stagger = pinned.indexOf(s))
                     hits[s.id]?.snippet?.takeIf{it.isNotBlank()}?.let{Text(it,style=t.caption,color=c.text3,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(horizontal=20.dp,vertical=4.dp))}
                 }
             }
@@ -259,7 +260,7 @@ fun Sidebar(
                     }
                     if (ws.id !in collapsed || needle.isNotBlank()) {
                         items(list, key = { it.id }) { s ->
-                            SessionRow(s, s.id == currentId, onClick = { rowClick(s) }, onLongClick = { rowLongClick(s) }, selecting = selection.active, checked = s.id in selection.ids, onSwipeDelete = { onDeleteSessions(listOf(s)) })
+                            SessionRow(s, s.id == currentId, onClick = { rowClick(s) }, onLongClick = { rowLongClick(s) }, selecting = selection.active, checked = s.id in selection.ids, onSwipeDelete = { onDeleteSessions(listOf(s)) }, stagger = list.indexOf(s))
                             hits[s.id]?.snippet?.takeIf{it.isNotBlank()}?.let{Text(it,style=t.caption,color=c.text3,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(horizontal=20.dp,vertical=4.dp))}
                         }
                     }
@@ -279,7 +280,7 @@ fun Sidebar(
                 }
                 if (showArchived || needle.isNotBlank()) {
                     items(archived, key = { "a-${it.id}" }) { s ->
-                        SessionRow(s, s.id == currentId, onClick = { rowClick(s) }, onLongClick = { rowLongClick(s) }, selecting = selection.active, checked = s.id in selection.ids, onSwipeDelete = { onDeleteSessions(listOf(s)) })
+                        SessionRow(s, s.id == currentId, onClick = { rowClick(s) }, onLongClick = { rowLongClick(s) }, selecting = selection.active, checked = s.id in selection.ids, onSwipeDelete = { onDeleteSessions(listOf(s)) }, stagger = archived.indexOf(s))
                         hits[s.id]?.snippet?.takeIf{it.isNotBlank()}?.let{Text(it,style=t.caption,color=c.text3,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(horizontal=20.dp,vertical=4.dp))}
                     }
                 }
@@ -365,6 +366,20 @@ private fun SessionRow(
     selecting: Boolean = false,
     checked: Boolean = false,
     onSwipeDelete: (() -> Unit)? = null,
+    /** m2.22：首次出现时按序号错峰淡入（每行 +45ms，最多 8 行），只动 graphicsLayer。 */
+    stagger: Int = 0,
+) = Box(Modifier.appear(stagger.coerceAtLeast(0), distance = 8.dp, key = "row-${s.id}")) { SessionRowInner(s, selected, onClick, onLongClick, selecting, checked, onSwipeDelete) }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SessionRowInner(
+    s: SessionInfo,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    selecting: Boolean,
+    checked: Boolean,
+    onSwipeDelete: (() -> Unit)?,
 ) {
     val c = HoshinoTheme.colors
     if (onSwipeDelete == null || selecting) { SessionRowContent(s, selected, onClick, onLongClick, selecting, checked); return }
@@ -376,7 +391,8 @@ private fun SessionRow(
         state = state,
         enableDismissFromStartToEnd = false,
         backgroundContent = {
-            Row(Modifier.fillMaxSize().padding(horizontal = 8.dp).clip(HoshinoShapes.small).background(c.danger.copy(alpha = (0.35f + state.progress * 0.65f).coerceIn(0f, 1f))).padding(end = 18.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            // 只在真正左滑时画红色删除底：静止时也画（哪怕 35% 透明）会从当前会话的半透明强调底、圆角缝里透出红色。
+            if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) Row(Modifier.fillMaxSize().padding(horizontal = 8.dp).clip(HoshinoShapes.small).background(c.danger.copy(alpha = (0.35f + state.progress * 0.65f).coerceIn(0f, 1f))).padding(end = 18.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 HIcon(HIcons.Trash, size = 18.dp, tint = c.onAccent)
                 Spacer(Modifier.width(6.dp))
                 Text("删除", style = HoshinoTheme.type.caption, color = c.onAccent)

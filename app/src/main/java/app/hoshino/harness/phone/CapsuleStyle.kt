@@ -18,6 +18,8 @@ data class CapsuleStyle(
     val fill: Int,
     /** 动效时长倍率（0 = 关闭）。 */
     val motion: Float,
+    /** m2.22 悬浮球底色：灰色半透明（深浅色同一种，压在任何壁纸上都克制）。 */
+    val ball: Int = 0x8C767680.toInt(),
 ) {
     val cornerDp: Int get() = 24
     val bubbleDp: Int get() = 18
@@ -35,15 +37,15 @@ data class CapsuleStyle(
 
         fun of(dark: Boolean, motion: String?): CapsuleStyle = CapsuleStyle(
             dark = dark,
-            card = argb(if (dark) 0xFA1C1C1EL else 0xFAF7F7F8L),
-            stroke = argb(if (dark) 0x1FFFFFFFL else 0x14000000L),
+            card = argb(if (dark) 0xFF161618L else 0xFFFFFFFFL),
+            stroke = argb(if (dark) 0x14FFFFFFL else 0x00000000L),
             ink = argb(if (dark) 0xFFF5F5F7L else 0xFF1D1D1FL),
             ink2 = argb(if (dark) 0xFFA1A1A6L else 0xFF6E6E73L),
             ink3 = argb(if (dark) 0xFF6E6E73L else 0xFF9E9EA4L),
-            accent = argb(if (dark) 0xFF2997FFL else 0xFF0A7CFFL),
+            accent = argb(if (dark) 0xFF0A84FFL else 0xFF0071E3L),
             onAccent = argb(0xFFFFFFFFL),
-            answer = argb(if (dark) 0x14FFFFFFL else 0x00000000L),
-            fill = argb(if (dark) 0x1FFFFFFFL else 0x0F000000L),
+            answer = argb(0x00000000L),
+            fill = argb(if (dark) 0xFF2C2C2EL else 0xFFF2F2F7L),
             motion = when (motion?.lowercase()) { "off" -> 0f; "subtle" -> 0.7f; "rich" -> 1.15f; else -> 1f },
         )
     }

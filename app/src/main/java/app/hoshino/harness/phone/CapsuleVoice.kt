@@ -109,7 +109,7 @@ class CapsuleVoice(
                 text.text = (s.stable + s.tail).ifEmpty { "请说…" }
                 hint.visibility = if (s.hint != null) View.VISIBLE else View.GONE
                 hint.text = s.hint?.let(VoiceCopy::hint).orEmpty()
-                highlight(editTarget, s.target == HoldToTalk.Target.Edit, "#CC2F5BEA")
+                highlight(editTarget, s.target == HoldToTalk.Target.Edit, "#CC0071E3")
                 highlight(cancelTarget, s.target == HoldToTalk.Target.Cancel, "#CCD93636")
             }
             is HoldToTalk.State.Converting -> {
