@@ -42,4 +42,17 @@ export function apply(ctx:Context):void {
 
   tool('phone_setting','Change a phone system setting without root. setting: wifi/bluetooth/mobile_data/airplane/location/nfc/hotspot/battery_saver/auto_brightness/rotation/show_touches/stay_awake_charging value on|off; dnd value off|priority|alarms|silence; dark_mode value on|off|auto; brightness 0-100 (percent); volume_media/volume_ring/volume_alarm 0-100 (percent); screen_timeout seconds; density dpi number or "reset"; animation 0|0.5|1|1.5; refresh_rate 60|90|120|max|reset (if the device supports it); lock_screen (no value) turns the screen off.',
     {setting:{type:'string',enum:[...SETTINGS],required:true},value:{type:'string'}},'setting');
+
+  const kcall=(op:string)=>async(args:Data,exec:any)=>out(await ctx.androidBridge.call('app-knowledge',{op,sessionId:exec.agent?.id??'',...args},exec.signal));
+  const ktool=(name:string,description:string,parameters:Data,op:string)=>ctx.tools.register(defineTool({
+    name,description,parameters:parameters as any,
+    output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
+    execute:kcall(op) as any,
+  }));
+  ktool('phone_app_note_get','App knowledge base (self-learned). BEFORE operating an app on the phone, call this with the app name to read what worked and what failed last time (shortcuts, exact button names, login/captcha pitfalls) and follow it instead of exploring. Empty app lists apps that have notes. Read-only.',
+    {app:{type:'string'}},'app_notes_get');
+  ktool('phone_app_note_save','After finishing or failing a task in an app, save ONE short reusable lesson (<=300 chars) for next time: kind howto (a path that worked, e.g. "搜索框在首页顶部，点后输入直接回车") or pitfall (what failed / what to avoid). Do not store personal data, passwords or message content.',
+    {app:{type:'string',required:true},kind:{type:'string',enum:['howto','pitfall'],required:true},text:{type:'string',required:true}},'app_notes_save');
+  ktool('phone_app_note_forget','Delete notes of an app: those containing `match`, or all of the app\'s notes if match is empty. Use when a note is outdated or the user asks to forget.',
+    {app:{type:'string',required:true},match:{type:'string'}},'app_notes_forget');
 }
