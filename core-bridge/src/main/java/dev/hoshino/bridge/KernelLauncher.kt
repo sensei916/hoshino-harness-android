@@ -11,7 +11,9 @@ import org.json.JSONObject
 import java.io.File
 
 interface KernelLauncher {
-    suspend fun launch(context: Context, bootstrap: JSONObject, onExit: (Int) -> Unit, onDiagnostic: (String) -> Unit): Process
+    /** [level] 选择 m2.22 加速档位（默认旧版参数，保持老调用方行为）；[timeline] 记录各阶段时刻。 */
+    suspend fun launch(context: Context, bootstrap: JSONObject, onExit: (Int) -> Unit, onDiagnostic: (String) -> Unit,
+                       level: KernelStartLevel = KernelStartLevel.Legacy, timeline: StartupTimeline? = null): Process
     fun stop()
 }
 
@@ -19,14 +21,19 @@ interface KernelLauncher {
 class ProotKernelLauncher : KernelLauncher {
     private var process: Process? = null
     private var unwatchDns: (() -> Unit)? = null
-    override suspend fun launch(context: Context, bootstrap: JSONObject, onExit: (Int) -> Unit, onDiagnostic: (String) -> Unit): Process {
+    override suspend fun launch(context: Context, bootstrap: JSONObject, onExit: (Int) -> Unit, onDiagnostic: (String) -> Unit,
+                                level: KernelStartLevel, timeline: StartupTimeline?): Process {
         val owner=currentCoroutineContext()[Job]
         return withContext(Dispatchers.IO) {
         val abi = android.os.Build.SUPPORTED_ABIS.first { it == "arm64-v8a" || it == "x86_64" }
         val root = File(context.filesDir, "alpine-$abi")
         val fingerprint = context.assets.open("kernel/manifest.json").bufferedReader().use { JSONObject(it.readText()).getString(abi) }
         val marker = File(root, ".hoshino-runtime")
+        val runtimeDir = File(context.filesDir, "hoshino/runtime")
+        // m2.22：rootfs 按版本戳跳过（manifest 指纹没变就不解压、不校验文件），只有换内核时才解压并清掉旧的编译缓存。
         if (!marker.isFile || marker.readText() != fingerprint) {
+            timeline?.extracted = true
+            runCatching { File(context.filesDir, "hoshino/cache/node-compile").deleteRecursively() }
             onDiagnostic("host: extracting rootfs")
             val staging = File(context.filesDir, "alpine-$abi.installing")
             val stagedMarker=File(staging, marker.name)
@@ -39,13 +46,15 @@ class ProotKernelLauncher : KernelLauncher {
             java.nio.file.Files.move(staging.toPath(), root.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
             onDiagnostic("host: rootfs extracted")
         }
+        timeline?.mark("rootfs", System.currentTimeMillis())
         val lib = context.applicationInfo.nativeLibraryDir
         val workspace = File(context.filesDir, "workspace").apply { mkdirs() }
         val home = File(context.filesDir, "dsh-home").apply { mkdirs() }
         val hoshino = File(context.filesDir,"hoshino").apply { mkdirs() }
-        runCatching{val record=File(hoshino,"runtime-process.json");if(record.isFile){val saved=JSONObject(record.readText());val pid=saved.getInt("pid");require(pid>1);val proc=File("/proc/$pid");if(proc.isDirectory){val command=File(proc,"cmdline").readText();val stat=File(proc,"stat").readText();val ticks=stat.substring(stat.lastIndexOf(')')+2).split(' ')[19];if(ticks==saved.getString("startTicks")&&command.contains("/opt/hoshino/node-host/dist/node-host/src/main.js")){android.os.Process.killProcess(pid);Thread.sleep(300)}}}}
+        runCatching{val record=File(hoshino,"runtime-process.json");if(record.isFile){val saved=JSONObject(record.readText());val pid=saved.getInt("pid");require(pid>1);val proc=File("/proc/$pid");if(proc.isDirectory){val command=File(proc,"cmdline").readText();val stat=File(proc,"stat").readText();val ticks=stat.substring(stat.lastIndexOf(')')+2).split(' ')[19];if(ticks==saved.getString("startTicks")&&command.contains("/opt/hoshino/node-host/dist/node-host/src/main.js")){android.os.Process.killProcess(pid);waitForPidExit(pid,1000)}}}}
         // An orphaned node from a killed launch keeps the flock on session.lock ("is already owned by an active write handle").
-        runCatching{val n=KernelRecovery.reapOrphanKernels();if(n>0){onDiagnostic("host: reaped $n orphan kernel(s)");Thread.sleep(300)}}
+        runCatching{val n=KernelRecovery.reapOrphanKernels();if(n>0){onDiagnostic("host: reaped $n orphan kernel(s)");Thread.sleep(150)}}
+        timeline?.mark("cleanup", System.currentTimeMillis())
         val source=File(hoshino,"source").apply{mkdirs()}
         if(source.listFiles().isNullOrEmpty())runCatching{
             java.util.zip.ZipInputStream(context.assets.open("harness-source.zip")).use{zip->
@@ -60,19 +69,31 @@ class ProotKernelLauncher : KernelLauncher {
         KernelNetwork.writeResolvConf(resolv, KernelNetwork.systemDns(context))
         unwatchDns?.invoke(); unwatchDns = KernelNetwork.watchDns(context.applicationContext, resolv)
         val proxyEnv = KernelNetwork.kernelProxyEnvironment(context)
+        // m2.22 预加载：每次启动重写（内容不变就不写），写不成就不加 --import，绝不因此起不来。
+        File(runtimeDir, "node-boot.json").delete()
+        val preloadReady = level != KernelStartLevel.Legacy && runCatching {
+            runtimeDir.mkdirs(); val preload = File(runtimeDir, "hoshino-preload.mjs")
+            if (!preload.isFile || preload.readText() != KernelLaunchPlan.PRELOAD_SOURCE) preload.writeText(KernelLaunchPlan.PRELOAD_SOURCE)
+            File(context.filesDir, "hoshino/cache/node-compile").mkdirs(); true
+        }.getOrDefault(false)
         val args = listOf("$lib/libproot.so", "-0", "--link2symlink", "-r", root.path,
             "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "${workspace.path}:/workspace", "-b", "${workspace.path}:/root/workspace", "-b", "${home.path}:/home/hoshino", "-b", "${hoshino.path}:/root/.hoshino",
             "-b", "${resolv.path}:/etc/resolv.conf",
             "-w", "/root/workspace", "/usr/bin/env", "HOME=/root", "PATH=/root/.hoshino/tools/python/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "DSH_TELEMETRY_DISABLED=1",
-            "LD_PRELOAD=/opt/hoshino/libandroid-compat.so") + proxyEnv.map { (k, v) -> "$k=$v" } +
-            listOf("/usr/bin/node", "--max-old-space-size=" + KernelRecovery.nodeHeapMiB(totalRam(context))) + KernelNetwork.NODE_NETWORK_FLAGS + listOf("/opt/hoshino/node-host/dist/node-host/src/main.js")
+            "LD_PRELOAD=/opt/hoshino/libandroid-compat.so") + proxyEnv.map { (k, v) -> "$k=$v" } + KernelLaunchPlan.guestEnvironment(level) +
+            listOf("/usr/bin/node", "--max-old-space-size=" + KernelRecovery.nodeHeapMiB(totalRam(context))) + KernelNetwork.NODE_NETWORK_FLAGS +
+            KernelLaunchPlan.nodeArguments(level, preloadReady) + listOf("/opt/hoshino/node-host/dist/node-host/src/main.js")
         val builder = ProcessBuilder(args).directory(context.filesDir).redirectErrorStream(true)
         builder.environment().apply {
             put("PROOT_TMP_DIR", tmp.path); put("PROOT_LOADER", "$lib/libproot-loader.so")
-            put("LD_LIBRARY_PATH", lib); put("PROOT_NO_SECCOMP", "1")
+            put("LD_LIBRARY_PATH", lib)
+            // m2.21 及以前固定 PROOT_NO_SECCOMP=1：每个系统调用都被 ptrace 拦两次。加速档去掉它（失败自动降档）。
+            remove("PROOT_NO_SECCOMP"); putAll(KernelLaunchPlan.prootEnvironment(level))
         }
+        onDiagnostic("host: start level ${level.key}")
         currentCoroutineContext().ensureActive()
         val child = builder.start(); process = child
+        timeline?.mark("spawned", System.currentTimeMillis())
         owner?.invokeOnCompletion { cause -> if(cause is CancellationException)child.destroy() }
         child.outputStream.bufferedWriter().use { it.write(bootstrap.put("workspace", "/root/workspace").put("home", "/home/hoshino").put("selfHome","/root/.hoshino").put("safeMode",context.getSharedPreferences("hoshino-startup",Context.MODE_PRIVATE).getBoolean("safe",false)).put("timeZone",java.util.TimeZone.getDefault().id).toString()); it.newLine() }
         Thread {

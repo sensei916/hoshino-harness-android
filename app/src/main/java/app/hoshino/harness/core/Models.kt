@@ -6,7 +6,7 @@ package app.hoshino.harness.core
  */
 
 enum class ConnectionState(val label: String) {
-    Connecting("连接中"), Connected("已连接"), Disconnected("未连接")
+    Connecting("内核预热中"), Connected("已连接"), Disconnected("未连接")
 }
 
 enum class PermissionTier(val label: String, val key: String, val description: String) {

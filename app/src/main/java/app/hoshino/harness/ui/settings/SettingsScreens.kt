@@ -371,6 +371,7 @@ fun KernelScreen(vm: ConfigViewModel, onBack: () -> Unit) {
         if (restart) {
             Text("插件或配置已变更，需要重启内核才能生效。", style = HoshinoTheme.type.caption, color = c.warning, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
         }
+        KernelStartupSection(vm.client as? app.hoshino.harness.core.DshHarnessClient)
         Spacer(Modifier.height(16.dp))
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             HButton("重启内核", { confirm = true }, Modifier.fillMaxWidth(), style = BtnStyle.Primary, icon = HIcons.Refresh)

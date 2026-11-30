@@ -106,7 +106,18 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     val files=dev.hoshino.bridge.WorkspaceFiles(java.io.File(context.filesDir,"workspace"),java.io.File(context.filesDir,"hoshino-trash"))
     private val restartAfter=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     override val preferredSessionId:String? get()=metadata.getString("last-active-session",null)
-    private fun activateSessionInternal(sessionId:String) { activeSession=sessionId;metadata.edit().putString("last-active-session",sessionId).apply();if(runtime.state.value.phase=="已连接")scope.launch{runCatching{api().follow(sessionId)}} }
+    private fun activateSessionInternal(sessionId:String) { activeSession=sessionId;metadata.edit().putString("last-active-session",sessionId).apply();if(runtime.state.value.phase=="已连接")scope.launch{runCatching{api().follow(sessionId)}} else showOfflineHistory(sessionId) }
+    /**
+     * m2.22：内核还没连上时打开任意会话，直接读磁盘上的 dsh 会话日志（只读）显示历史，不等内核。连上后 follow 的快照按 seq 去重。
+     */
+    private fun showOfflineHistory(sessionId:String){
+        if(!cachedRecords[sessionId].isNullOrEmpty())return
+        scope.launch{runCatching{
+            val entry=OriginalSessionHistory.readOne(context,sessionId)?:return@launch
+            if(runtime.state.value.phase=="已连接"||entry.events.isEmpty())return@launch
+            runtime.injectLocalFrame("session:$sessionId",JSONObject().put("type","snapshot").put("records",JSONArray(entry.events.map{JSONObject().put("event",it)})))
+        }}
+    }
 
     init {
         val saved=cachedData?.optJSONObject("events")
@@ -120,7 +131,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             }
             catch(failure: Exception) { runtime.diagnostic("mapping: ${failure.javaClass.simpleName}") }
         } }
-        scope.launch { runtime.state.map { it.phase }.distinctUntilChanged().collect { if(it=="已连接")runCatching { flushOutbox();refreshSessions();scope.launch{runCatching{refreshControl();resumeInterrupted()}} }.onFailure { runtime.diagnostic("sessions: ${it.javaClass.simpleName}") } } }
+        scope.launch { runtime.state.map { it.phase }.distinctUntilChanged().collect { if(it=="已连接")runCatching { flushOutbox();refreshSessions();runtime.markStage("synced");scope.launch{runCatching{refreshControl();resumeInterrupted()}} }.onFailure { runtime.diagnostic("sessions: ${it.javaClass.simpleName}") } } }
     }
     fun startKernel(){if(runtime.state.value.phase in setOf("未连接","崩溃"))purgeDeleted();runtime.start()}
     /** 只在内核进程不在时删除会话目录；上一个进程的内核仍活着（启动器稍后会结束它）就留到下次。 */
@@ -171,6 +182,8 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 }
             }
             "self-status" -> return JSONObject().put("currentModel",routing.value.main?.modelId ?: "").put("provider",routing.value.main?.providerId ?: "").put("logs",JSONArray(runtime.state.value.logs))
+                // m2.22：self_inspect 结果里带内核启动耗时与加速档（AI 可直接回答「内核为什么慢」）。
+                .put("kernelStartup",KernelStartupInfo.forAgent(context,runtime))
             "self-changed" -> {scope.launch {runCatching {refreshControl()}};return JSONObject()}
             "bridge-v1" -> return try{m2.handle(body)}catch(failure:Exception){JSONObject().put("ok",false).put("error",vault.redact(failure.message.orEmpty()).take(1200).ifBlank{"原生能力执行失败"})}
             "question" -> {
@@ -485,6 +498,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     }
     private fun persistCache(){runCatching{val keep=preferredSessionId?:activeSession;nativeCache.save(sessionRows.value,cachedRecords.filterKeys{it==keep},vault::redact)}}
     fun restoreVisibleCache(){runBlocking{withTimeout(2000){eventBus.subscriptionCount.first{it>0}};for((id,records)in cachedRecords.toMap()){for(event in records)runCatching{durable(id,event,true)};publishDeliveries(id)}}}
+    fun hasWaitingMessages()=outbox.list().isNotEmpty()
     fun cancelWaiting(id:String){if(id.startsWith("waiting:"))outbox.remove(id)}
     fun restoreWaitingMessages(){for(p in outbox.list())Hoshino.store.enqueue(p.sessionId,QueuedMessage(p.id,p.text,p.attachments))}
     private suspend fun flushOutbox(){
