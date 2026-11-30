@@ -326,7 +326,14 @@ class PhoneController private constructor(private val context: Context) {
         val prev = if (full) null else shown[sessionId]
         shown[sessionId] = snap
         _state.update { it.copy(sessionId = sessionId, app = snap.packageName) }
-        screenJson(prev, snap)
+        screenJson(prev, snap).also { attachAppNotes(sessionId, snap.packageName, it) }
+    }
+
+    /** m2.21：会话第一次进入某 App 时，把 App 知识库里该 App 的经验直接附在结果里（省一次 phone_app_note_get 往返）。 */
+    private val appNotes = AppNotesInjector()
+    private fun attachAppNotes(sessionId: String, pkg: String?, out: JSONObject) {
+        if (pkg == null || pkg == context.packageName) return
+        appNotes.pick(sessionId, pkg) { AppKnowledge.forPackage(context, it) }?.let { (app, notes) -> out.put("app_notes", AppNotesInjector.json(app, notes)) }
     }
 
     private fun screenJson(prev: ScreenSnapshot?, snap: ScreenSnapshot): JSONObject = JSONObject()
@@ -350,7 +357,10 @@ class PhoneController private constructor(private val context: Context) {
             val dir = File(context.cacheDir, "share").apply { mkdirs() }
             val file = File(dir, "phone-screen-${SystemClock.uptimeMillis()}.jpg")
             try {
-                file.outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+                // m2.21：先降采样再压缩（长边 ≤1280，JPEG 72），体积约 1/4～1/6，上传与读图更快。
+                val (tw, th) = ShotScale.target(frame.width, frame.height)
+                val scaled = if (tw == frame.width && th == frame.height) frame else Bitmap.createScaledBitmap(frame, tw, th, true)
+                try { file.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, ShotScale.QUALITY, it) } } finally { if (scaled !== frame) scaled.recycle() }
                 app.hoshino.harness.core.AppMedia(context).imageBlock(file, "phone-screen.jpg")
             } finally { file.delete() }
         } finally { frame.recycle() }
@@ -405,6 +415,8 @@ class PhoneController private constructor(private val context: Context) {
                 PhoneNotifier.needsUser(context, sessionId, n.reason)
             }
             if (after != null) out.put("app", after.packageName ?: JSONObject.NULL).put("screen", ScreenDiff.render(prev, after)).put("secure", after.secure)
+            attachAppNotes(sessionId, after?.packageName, out)
+            out.put("total_ms", SystemClock.elapsedRealtime() - callStart)
             if (r.pending == null && r.needsUser == null) _state.update { it.copy(status = PhoneTaskState.Status.Idle) }
             out
         } catch (e: Exception) {
@@ -508,6 +520,7 @@ class PhoneController private constructor(private val context: Context) {
         if (sessionId != null && owner != null && owner != sessionId) return
         owner = null
         sessionId?.let(unlockGate::forget)
+        sessionId?.let(appNotes::forget)
         shown.clear()
         grants.clear()
         screen = null

@@ -2,6 +2,23 @@ package app.hoshino.harness.ui.chat
 
 import app.hoshino.harness.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import app.hoshino.harness.ui.theme.appear
+import app.hoshino.harness.ui.components.cardSurface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -250,12 +267,13 @@ fun ChatScreen(
                 }
         },
     ) {
-        Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding()) {
+        // m2.21：聊天页浅色下纯白（Mika forChat），侧栏是 #F5F5F7，层次分明。
+        Column(Modifier.fillMaxSize().background(if (c.isDark) c.bg else c.surface).statusBarsPadding()) {
             // ---------------- 顶栏
             DiySlot("topbar",onNavigate={navigate(it)},onPrompt={input=TextFieldValue(it)}) { Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn(HIcons.Menu, stringResource(R.string.cd_sidebar), { if (wideScreen) sidePinned = !sidePinned else scope.launch { drawer.open() } })
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(current?.title ?: stringResource(R.string.new_session), style = HoshinoTheme.type.bodyMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(current?.title ?: stringResource(R.string.new_session), style = HoshinoTheme.type.bodyMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ConnectionDot(connection == ConnectionState.Connected, connection == ConnectionState.Connecting)
                         Spacer(Modifier.width(5.dp))
@@ -490,17 +508,37 @@ private fun Hero(
     onChip: (Int) -> Unit,
 ) {
     val c = HoshinoTheme.colors
+    val motion = HoshinoTheme.motion
+    // m2.21 空状态（Mika ChatEmptyState + apple.com 首屏）：发光的星标、按时段问候的大标题（Apple Intelligence 式渐变字）、
+    // 一句副标题、输入框、四张建议卡依次淡入上移。
+    val greeting = remember { heroGreeting(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding(),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Spacer(Modifier.height(48.dp))
-        HoshinoMark(56.dp)
-        Spacer(Modifier.height(20.dp))
-        Text(customization.tagline ?: stringResource(R.string.hero_title), style = HoshinoTheme.type.headline, color = c.text, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(16.dp))
-        Box {
+        Spacer(Modifier.height(40.dp))
+        Box(Modifier.size(112.dp).appear(0), contentAlignment = Alignment.Center) {
+            val glow = if (motion.enabled) rememberInfiniteTransition(label = "hero-glow").animateFloat(0.85f, 1.12f, infiniteRepeatable(tween(2800, easing = app.hoshino.harness.ui.theme.HoshinoMotion.Standard), RepeatMode.Reverse), label = "glow") else null
+            Box(
+                Modifier.fillMaxSize().graphicsLayer { val g = glow?.value ?: 1f; scaleX = g; scaleY = g }
+                    .background(Brush.radialGradient(listOf(c.accent.copy(alpha = if (c.isDark) 0.32f else 0.18f), Color(0xFFBF5AF2).copy(alpha = 0.08f), Color.Transparent)), CircleShape),
+            )
+            Box(Modifier.size(68.dp).shadow(if (c.isDark) 0.dp else 12.dp, RoundedCornerShape(20.dp), ambientColor = c.accent.copy(alpha = 0.25f), spotColor = c.accent.copy(alpha = 0.25f)).clip(RoundedCornerShape(20.dp)).background(c.surface), contentAlignment = Alignment.Center) {
+                HoshinoMark(44.dp)
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            greeting,
+            style = HoshinoTheme.type.largeTitle.copy(brush = Brush.linearGradient(listOf(c.accent, Color(0xFF8E5CF7), Color(0xFFE5508A)))),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.appear(1).semantics { heading() },
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(customization.tagline ?: stringResource(R.string.hero_title), style = HoshinoTheme.type.headline.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = c.text2, textAlign = TextAlign.Center, modifier = Modifier.appear(2))
+        Spacer(Modifier.height(18.dp))
+        Box(Modifier.appear(3)) {
             var open by remember { mutableStateOf(false) }
             Pill(
                 workspaces.firstOrNull { it.first == selectedWorkspace }?.second ?: stringResource(R.string.pick_workspace),
@@ -525,23 +563,55 @@ private fun Hero(
                 )
             }
         }
-        Spacer(Modifier.height(24.dp))
-        Box(Modifier.widthIn(max = 640.dp)) { composer() }
-        Spacer(Modifier.height(16.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.widthIn(max = 640.dp),
-        ) {
-            if(customization.capsules!=null)customization.capsules.forEach{capsule->Pill(capsule.label,icon=HIcons.Sparkle,onClick={onCustomPrompt(capsule.prompt)})}
-            else {
-                Pill(stringResource(R.string.chip_plan), icon = HIcons.ListIcon, onClick = { onChip(0) })
-                Pill(stringResource(R.string.chip_goal), icon = HIcons.Target, onClick = { onChip(1) })
-                Pill(stringResource(R.string.chip_mcp), icon = HIcons.Server, onClick = { onChip(2) })
-                Pill(stringResource(R.string.chip_provider), icon = HIcons.Cpu, onClick = { onChip(3) })
+        Spacer(Modifier.height(22.dp))
+        Box(Modifier.widthIn(max = 640.dp).appear(4)) { composer() }
+        Spacer(Modifier.height(18.dp))
+        if (customization.capsules != null) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.widthIn(max = 640.dp).appear(5),
+            ) { customization.capsules.forEach { capsule -> Pill(capsule.label, icon = HIcons.Sparkle, onClick = { onCustomPrompt(capsule.prompt) }) } }
+        } else {
+            val ideas = listOf(
+                Triple(HIcons.ListIcon, stringResource(R.string.chip_plan), "拆步骤、逐项执行"),
+                Triple(HIcons.Target, stringResource(R.string.chip_goal), "长期跟踪，自动推进"),
+                Triple(HIcons.Server, stringResource(R.string.chip_mcp), "接入外部工具"),
+                Triple(HIcons.Cpu, stringResource(R.string.chip_provider), "自带 API Key"),
+            )
+            Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ideas.chunked(2).forEachIndexed { r, pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEachIndexed { k, (icon, title, sub) ->
+                            val i = r * 2 + k
+                            IdeaCard(icon, title.substringBefore(" /"), sub, Modifier.weight(1f).appear(5 + i)) { onChip(i) }
+                        }
+                    }
+                }
             }
         }
         Spacer(Modifier.height(48.dp))
+    }
+}
+
+/** 按时段问候（apple.com 式一句大标题）。 */
+internal fun heroGreeting(hour: Int): String = when (hour) {
+    in 5..10 -> "早上好"
+    in 11..13 -> "中午好"
+    in 14..17 -> "下午好"
+    in 18..22 -> "晚上好"
+    else -> "夜深了"
+}
+
+/** 建议卡：彩色图标块 + 标题 + 一行说明；按压弹簧缩放。 */
+@Composable
+private fun IdeaCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, modifier: Modifier, onClick: () -> Unit) {
+    val c = HoshinoTheme.colors
+    app.hoshino.harness.ui.components.HCard(modifier, onClick = onClick, contentPadding = PaddingValues(14.dp)) {
+        app.hoshino.harness.ui.components.IconTile(icon, app.hoshino.harness.ui.components.tileTint(title), size = 32.dp)
+        Spacer(Modifier.height(10.dp))
+        Text(title, style = HoshinoTheme.type.bodyMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(sub, style = HoshinoTheme.type.footnote, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -588,14 +658,17 @@ fun MessageList(state: app.hoshino.harness.core.SessionState, actions: MessageAc
         ProcessDisplay(process?.optString("display", "collapsed") ?: "collapsed", types?.keys()?.asSequence()?.associateWith { types.optBoolean(it, false) }.orEmpty())
     }
     val atBottom by remember { derivedStateOf { listState.firstVisibleItemIndex <= 1 } }
+    val initialKeys = remember(sessionId) { rows.mapTo(HashSet()) { it.key } }
 
     Box(modifier) {
         androidx.compose.runtime.CompositionLocalProvider(LocalChatSessionId provides sessionId) {
             LazyColumn(state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize()) {
                 item(key = "bottom-spacer", contentType = "spacer") { Spacer(Modifier.height(8.dp)) }
                 items(rows, key = { it.key }, contentType = { it.contentType }) { row ->
+                    // m2.21：打开会话时已有的行不动；之后新出现的行（新消息、新卡片）淡入上移一次。只动 graphicsLayer，不重排。
+                    val fresh = row.key !in initialKeys
                     // 宽屏时消息列居中、最宽 820dp（手机竖屏不受影响）。
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = 820.dp).fillMaxWidth()) { ChatRowView(row, actions, processDisplay) } }
+                    Box(Modifier.fillMaxWidth().then(if (fresh) Modifier.appear(key = row.key, distance = 18.dp) else Modifier), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = 820.dp).fillMaxWidth()) { ChatRowView(row, actions, processDisplay) } }
                 }
                 item(key = "top-spacer", contentType = "spacer") { Spacer(Modifier.height(12.dp)) }
             }
@@ -621,13 +694,13 @@ fun MessageList(state: app.hoshino.harness.core.SessionState, actions: MessageAc
 
         AnimatedVisibility(
             visible = !atBottom,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+            enter = fadeIn() + scaleIn(initialScale = 0.6f, animationSpec = app.hoshino.harness.ui.theme.HoshinoMotion.spring<Float>(HoshinoTheme.motion)),
+            exit = fadeOut() + scaleOut(targetScale = 0.6f),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
         ) {
             Box(
-                Modifier.size(36.dp).clip(CircleShape).background(c.surface).border(1.dp, c.line, CircleShape)
-                    .clickable { scope.launch { listState.animateScrollToItem(0) } },
+                Modifier.size(40.dp).cardSurface(c, CircleShape)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "回到底部") { scope.launch { listState.animateScrollToItem(0) } },
                 contentAlignment = Alignment.Center,
             ) {
                 HIcon(HIcons.ArrowDown, size = 18.dp, tint = c.text)

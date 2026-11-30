@@ -40,6 +40,16 @@ import app.hoshino.harness.core.ApprovalPolicy
 import app.hoshino.harness.core.PermissionTier
 import app.hoshino.harness.ui.AppViewModel
 import app.hoshino.harness.ui.ConfigViewModel
+import app.hoshino.harness.ui.components.HCard
+import app.hoshino.harness.ui.components.IconTile
+import app.hoshino.harness.ui.components.tileTint
+import app.hoshino.harness.ui.theme.appear
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import app.hoshino.harness.ui.components.BtnStyle
 import app.hoshino.harness.ui.components.GroupCard
 import app.hoshino.harness.ui.components.HButton
@@ -67,6 +77,7 @@ import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoShapes
 import app.hoshino.harness.ui.theme.HoshinoTheme
 import app.hoshino.harness.ui.theme.ThemeMode
+import app.hoshino.harness.ui.theme.MotionLevel
 
 /** 统一收集 ConfigViewModel 的 Toast */
 @Composable
@@ -86,6 +97,19 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
     var inheritProxy by remember{mutableStateOf(dev.hoshino.bridge.KernelNetwork.inheritSystemProxy(startupContext))}
     var proxySaved by remember{mutableStateOf<String?>(null)}
     PageScaffold(stringResource(R.string.settings), onBack) {
+        // m2.21：顶部品牌卡（apple.com 账户卡式）：大图标 + 名称 + 版本 + 内核状态。
+        HCard(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), onClick = { onNavigate(Routes.ABOUT) }, contentPadding = PaddingValues(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(56.dp).clip(HoshinoShapes.card).background(HoshinoTheme.colors.accentSoft), contentAlignment = Alignment.Center) { HoshinoMark(36.dp) }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Hoshino Harness", style = HoshinoTheme.type.title, color = HoshinoTheme.colors.text)
+                    Text("v${remember { InstalledVersion.of(startupContext).name }} · 内核 ${kernel.dshVersion}", style = HoshinoTheme.type.caption, color = HoshinoTheme.colors.text2, maxLines = 1)
+                    Text("${providers.size} 个模型供应商 · 全部在本机运行", style = HoshinoTheme.type.footnote, color = HoshinoTheme.colors.text3, maxLines = 1)
+                }
+                HIcon(HIcons.ChevronRight, size = 16.dp, tint = HoshinoTheme.colors.text3)
+            }
+        }
         SectionLabel("通用")
         GroupCard {
             ListRow("M2 · 自由配置", icon = HIcons.Sparkle, subtitle = "审批、模式、提示词、DSL、源码更新", showChevron = true, onClick = { onNavigate(Routes.M2) })
@@ -118,6 +142,7 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
             ListRow(stringResource(R.string.settings_phone), icon = HIcons.Phone, subtitle = "文件、通知、无障碍、截图、悬浮窗", showChevron = true, onClick = { onNavigate(Routes.PHONE) })
             ListRow("设置手机操作", icon = HIcons.Phone, subtitle = "让 Hoshino 在后台屏上替你操作 App（无线调试/Shizuku、无障碍、开源 OCR）", showChevron = true, onClick = { onNavigate(Routes.PHONE_SETUP) })
             ListRow("虚拟屏", icon = HIcons.Eye, subtitle = "在应用内查看和操作后台屏：缩放、平移、点按输入、接管", showChevron = true, onClick = { onNavigate(Routes.VIRTUAL_SCREEN) })
+            ListRow("App 经验库", icon = HIcons.Layers, subtitle = "AI 操作各 App 时自动沉淀的经验：可查看、删除", showChevron = true, onClick = { onNavigate(Routes.APP_KNOWLEDGE) })
             BallModeRow()
             Hairline()
             ListRow("玩机工具箱", icon = HIcons.Wrench, subtitle = "冻结 / 解冻应用、锁屏自动冻结、禁止后台、卸载系统应用、DPI 与动画（免 root）", showChevron = true, onClick = { onNavigate(Routes.TWEAKS) })
@@ -145,6 +170,32 @@ fun AppearanceScreen(app: AppViewModel, onBack: () -> Unit) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
     PageScaffold("外观", onBack) {
+        SectionLabel("动效强度")
+        Segmented(
+            options = MotionLevel.entries,
+            selected = prefs.motion,
+            label = { it.label },
+            onSelect = { app.setMotion(it) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        )
+        val effective = HoshinoTheme.motion
+        Text(
+            when {
+                effective != prefs.motion && effective == MotionLevel.Off -> "系统已开启「移除动画」，动效全部关闭。"
+                effective != prefs.motion -> "AI 已通过界面定制把动效设为「${effective.label}」（tokens.motion），回滚界面定制即可恢复这里的设置。"
+                else -> "页面推入、卡片按压回弹、消息淡入上移、空状态浮动。「关闭」最省电，也适合晕动症；系统「移除动画」时自动关闭。AI 可通过界面定制设置 tokens.motion。"
+            },
+            style = t.caption, color = c.text2, modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            repeat(3) { i ->
+                HCard(Modifier.weight(1f).appear(i, key = "motion-${prefs.motion}"), onClick = {}, contentPadding = PaddingValues(12.dp)) {
+                    IconTile(listOf(HIcons.Sparkle, HIcons.Palette, HIcons.Bolt)[i], tileTint("preview$i"), size = 28.dp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(listOf("按一下", "试试", "回弹")[i], style = t.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = c.text)
+                }
+            }
+        }
         SectionLabel("主题")
         Segmented(
             options = ThemeMode.entries,

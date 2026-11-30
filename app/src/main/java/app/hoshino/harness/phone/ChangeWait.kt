@@ -27,6 +27,11 @@ object ChangeWait {
     const val POLL_MS = 100L
     const val QUIET_MS = 250L
     const val CAP_MS = 2_500L
+    /**
+     * m2.21 提速：动作之后这么久**一个无障碍事件都没有**、树和画面都没变、画面静止，就直接判「没变化」，不再等满 [CAP_MS]。
+     * 真正有反应的点击至少会产生一个 click/窗口事件；连事件都没有说明这一下没点到东西。省掉每次无效点击约 1.3 秒。
+     */
+    const val NO_EVENT_CAP_MS = 1_200L
     private const val MIN_SLEEP_MS = 10L
 
     /**
@@ -53,6 +58,8 @@ object ChangeWait {
         treeChanged: () -> Boolean,
         beforeFrame: IntArray?,
         capMs: Long = CAP_MS,
+        eventsSinceAction: (() -> Long)? = null,
+        noEventCapMs: Long = NO_EVENT_CAP_MS,
     ): Result {
         val start = now()
         val deadline = start + capMs
@@ -69,6 +76,9 @@ object ChangeWait {
             val stable = if (prev == null || cur == null) prev == null && cur == null else !FrameMath.differs(prev, cur)
             if (quiet && stable && frameChanged) return Result(true, false, true, true, now() - start)
             if (now() >= deadline) return Result(frameChanged || tree, tree, frameChanged, quiet && stable, now() - start)
+            if (eventsSinceAction != null && !tree && !frameChanged && stable && now() - start >= noEventCapMs && eventsSinceAction() == 0L) {
+                return Result(false, false, false, true, now() - start)
+            }
             wait = if (quiet) POLL_MS else minOf(POLL_MS, QUIET_MS - quietFor).coerceAtLeast(MIN_SLEEP_MS)
             prev = cur
         }

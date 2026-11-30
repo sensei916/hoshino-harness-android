@@ -150,6 +150,14 @@ object PhoneCapsule {
         private val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
         private val dp = ctx.resources.displayMetrics.density
         private fun px(v: Int) = (v * dp).toInt()
+        /** m2.21：卡片配色跟随 Hoshino 的主题设置（跟随系统 / 浅 / 深）与动效强度。 */
+        private val st: CapsuleStyle = run {
+            val ui = ctx.getSharedPreferences("hoshino-ui", Context.MODE_PRIVATE)
+            val night = (ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+            val dark = when (ui.getString("theme", "System")) { "Dark" -> true; "Light" -> false; else -> night }
+            CapsuleStyle.of(dark, ui.getString("motion", "standard"))
+        }
+        private val springy = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
 
         // ---------- ball ----------
         private val ring = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#F21B1B22")); setStroke(px(3), GREY) }
@@ -170,34 +178,34 @@ object PhoneCapsule {
 
         // ---------- panel ----------
         private val pad = px(10)
-        private val title = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 14f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-        private val elapsed = TextView(ctx).apply { setTextColor(Color.parseColor("#B3FFFFFF")); textSize = 12f; setPadding(px(6), 0, px(6), 0); maxLines = 1 }
+        private val title = TextView(ctx).apply { setTextColor(st.ink); typeface = android.graphics.Typeface.DEFAULT_BOLD; textSize = 15f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        private val elapsed = TextView(ctx).apply { setTextColor(st.ink3); textSize = 12f; setPadding(px(6), 0, px(6), 0); maxLines = 1 }
         /** m2.19: Mika-style mini chat card. */
         private val chatLog = MiniChatLog()
         @Volatile private var capsuleSid: String? = null
         private fun currentSid(): String? = capsuleSid ?: controller.state.value.sessionId ?: Hoshino.client.preferredSessionId
         private val newChatButton = TextView(ctx).apply {
-            text = "新对话"; setTextColor(Color.parseColor("#FF6EA8FF")); textSize = 13f; gravity = Gravity.CENTER; setPadding(px(8), 0, px(8), 0)
+            text = "新对话"; setTextColor(st.accent); textSize = 14f; gravity = Gravity.CENTER; setPadding(px(8), 0, px(8), 0)
             setOnClickListener { newChat() }
         }
         private val chatList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, px(4), 0, px(4)) }
-        private val chatEmpty = TextView(ctx).apply { text = "想让 Hoshino 做什么？在下面说一句就行"; setTextColor(Color.GRAY); textSize = 13f; gravity = Gravity.CENTER; setPadding(0, px(24), 0, px(24)) }
+        private val chatEmpty = TextView(ctx).apply { text = "想让 Hoshino 做什么？在下面说一句就行"; setTextColor(st.ink3); textSize = 13f; gravity = Gravity.CENTER; setPadding(0, px(24), 0, px(24)) }
         private val chatScroll = android.widget.ScrollView(ctx).apply { isClickable = true; addView(chatList, ViewGroup.LayoutParams(-1, -2)) }
         private val sendScreenButton = TextView(ctx).apply {
-            text = "▣"; setTextColor(Color.WHITE); textSize = 18f; gravity = Gravity.CENTER
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#33FFFFFF")) }
+            text = "▣"; setTextColor(st.ink2); textSize = 18f; gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(st.fill) }
             contentDescription = "把此刻屏幕发给 AI"
             setOnClickListener { sendScreen() }
         }
         private val backToApp = TextView(ctx).apply {
-            text = "回到 Hoshino"; setTextColor(Color.parseColor("#FF6EA8FF")); textSize = 13f; gravity = Gravity.CENTER; setPadding(0, px(6), 0, px(2))
+            text = "回到 Hoshino"; setTextColor(st.accent); textSize = 15f; gravity = Gravity.CENTER; setPadding(0, px(10), 0, px(4))
             setOnClickListener {
                 ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.let { i -> i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK); runCatching { ctx.startActivity(i) } }
                 collapse()
             }
         }
         private val minimizeButton = TextView(ctx).apply {
-            text = "×"; setTextColor(Color.WHITE); textSize = 18f; gravity = Gravity.CENTER
+            text = "×"; setTextColor(st.ink2); textSize = 20f; gravity = Gravity.CENTER
             contentDescription = "最小化为悬浮球"
             setOnClickListener { collapse() }
         }
@@ -212,7 +220,7 @@ object PhoneCapsule {
         private val liveView = TextureView(ctx).apply { isOpaque = true }
         /** Bitmap fallback drawn through the same [PreviewTransform] as the touch mapping (ScaleType.MATRIX). */
         private val fallbackView = ImageView(ctx).apply { scaleType = ImageView.ScaleType.MATRIX; visibility = View.GONE }
-        private val placeholder = TextView(ctx).apply { text = "后台屏还没打开"; setTextColor(Color.GRAY); textSize = 12f; gravity = Gravity.CENTER }
+        private val placeholder = TextView(ctx).apply { text = "后台屏还没打开"; setTextColor(st.ink3); textSize = 12f; gravity = Gravity.CENTER }
         private val takeoverFrame = GradientDrawable().apply { setColor(Color.TRANSPARENT); setStroke(px(3), ORANGE) }
         private val frameOverlay = View(ctx).apply { background = takeoverFrame; visibility = View.GONE }
         /** Always-visible corner handle: ≥ 44 dp touch area, 28 dp visible mark (m2.9.2; was a dim 32 dp glyph). */
@@ -232,9 +240,9 @@ object PhoneCapsule {
             addView(frameOverlay, FrameLayout.LayoutParams(-1, -1))
             addView(resizeHandle, FrameLayout.LayoutParams(px(HANDLE_DP), px(HANDLE_DP), Gravity.END or Gravity.BOTTOM))
         }
-        private val fpsLabel = TextView(ctx).apply { setTextColor(Color.parseColor("#80FFFFFF")); textSize = 10f }
-        private val current = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 13f }
-        private val steps = TextView(ctx).apply { setTextColor(Color.parseColor("#CCFFFFFF")); textSize = 12f }
+        private val fpsLabel = TextView(ctx).apply { setTextColor(st.ink3); textSize = 10f }
+        private val current = TextView(ctx).apply { setTextColor(st.ink); textSize = 13f }
+        private val steps = TextView(ctx).apply { setTextColor(st.ink2); textSize = 12f }
         private val reason = TextView(ctx).apply { setTextColor(Color.parseColor("#FFFFB74D")); textSize = 13f }
         // Clickable so taps on their text are not taken as taps on the panel border (which toggle the control panel).
         private val actions = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; isClickable = true }
@@ -259,7 +267,7 @@ object PhoneCapsule {
         private val takeButton = button("接管") { toggleTakeover() }
         private val modeButton = button("显示：智能") { val m = ballMode.cycle(); toast("悬浮球：${m.label} · ${m.hint}") }
         private val orientationButtons = OrientationMode.entries.associateWith { m -> button(m.label) { controller.setOrientationMode(m) } }
-        private val fpsValue = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER }
+        private val fpsValue = TextView(ctx).apply { setTextColor(st.ink); textSize = 13f; gravity = Gravity.CENTER }
         /** The control panel (single tap on the ball / title bar): stop, take over / hand back, fps, orientation, zoom reset. */
         /** m2.18: everything but the three main buttons lives here, folded by default (Mika-style: 停止 / 接管 / 更多). */
         private val moreBox = LinearLayout(ctx).apply {
@@ -287,8 +295,8 @@ object PhoneCapsule {
         }
         private val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, px(6), pad, pad)
-            background = GradientDrawable().apply { cornerRadius = px(16).toFloat(); setColor(Color.parseColor("#F2202027")) }
+            setPadding(px(14), px(8), px(14), px(12))
+            background = GradientDrawable().apply { cornerRadius = px(st.cornerDp).toFloat(); setColor(st.card); setStroke(Math.max(1, px(1) / 2), st.stroke) }
             addView(header)
             addView(previewBox, LinearLayout.LayoutParams(px(DEFAULT_PREVIEW_DP), px(DEFAULT_PREVIEW_DP) * 2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = px(4) })
             addView(chatScroll, LinearLayout.LayoutParams(px(DEFAULT_PREVIEW_DP) + px(60), px(DEFAULT_PREVIEW_DP) + px(40)))
@@ -306,22 +314,31 @@ object PhoneCapsule {
             if (!vd) renderChat()
         }
 
+        private var renderedLines = 0
         private fun renderChat() {
             chatList.removeAllViews()
             val lines = chatLog.lines(currentSid())
-            if (lines.isEmpty()) { chatList.addView(chatEmpty); return }
-            for (l in lines) {
+            if (lines.isEmpty()) { chatList.addView(chatEmpty); renderedLines = 0; return }
+            for ((i, l) in lines.withIndex()) {
+                // m2.21：用户 = 实心强调色气泡 + 白字 + 右下尾角；AI = 无底（浅色）/ 淡底（深色）正文，和参考图一致。
                 val bubble = TextView(ctx).apply {
-                    text = l.text.take(600); textSize = 14f
-                    setTextColor(if (l.user) Color.WHITE else Color.parseColor("#EEFFFFFF"))
-                    setPadding(px(10), px(6), px(10), px(6))
-                    background = GradientDrawable().apply { cornerRadius = px(12).toFloat(); setColor(if (l.user) Color.parseColor("#FF1F7AFF") else Color.parseColor("#26FFFFFF")) }
+                    text = l.text.take(600); textSize = 15f
+                    setLineSpacing(px(2).toFloat(), 1f)
+                    setTextColor(if (l.user) st.onAccent else st.ink)
+                    setPadding(px(if (l.user || st.answer != 0) 14 else 2), px(9), px(14), px(9))
+                    background = GradientDrawable().apply { cornerRadii = st.bubbleRadii(l.user, dp); setColor(if (l.user) st.accent else st.answer) }
                 }
                 chatList.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply {
                     gravity = if (l.user) Gravity.END else Gravity.START
-                    topMargin = px(4); if (l.user) leftMargin = px(36) else rightMargin = px(36)
+                    topMargin = px(6); if (l.user) leftMargin = px(40) else rightMargin = px(24)
                 })
+                // 新出现的那几条淡入上移（动效强度「关闭」时不动）。
+                if (i >= renderedLines && renderedLines > 0 && st.motion > 0f) {
+                    bubble.alpha = 0f; bubble.translationY = px(10).toFloat()
+                    bubble.animate().alpha(1f).translationY(0f).setDuration((260 * st.motion).toLong()).setInterpolator(springy).start()
+                }
             }
+            renderedLines = lines.size
             chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
         }
 
@@ -993,6 +1010,13 @@ object PhoneCapsule {
             placePanel()
             applyChatMode()
             runCatching { wm.addView(card, cardParams); cardAdded = true }
+            // m2.21：卡片从悬浮球处弹出（缩放 0.92→1 + 淡入，减速回弹曲线）。
+            if (st.motion > 0f) {
+                card.alpha = 0f; card.scaleX = 0.92f; card.scaleY = 0.92f
+                card.pivotX = if (dotParams.x < ctx.resources.displayMetrics.widthPixels / 2) 0f else card.width.toFloat().coerceAtLeast(px(240).toFloat())
+                card.pivotY = 0f
+                card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration((280 * st.motion).toLong()).setInterpolator(springy).start()
+            }
             fadeJob?.cancel(); dot.alpha = 1f; setTucked(false)
             bindPreview()
             tickJob?.cancel()
@@ -1229,10 +1253,12 @@ object PhoneCapsule {
             setOnClickListener { onClick() }
         }
         private fun editText(hint: String) = EditText(ctx).apply {
-            this.hint = hint; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 14f
+            this.hint = hint; setTextColor(st.ink); setHintTextColor(st.ink3); textSize = 15f
+            setPadding(px(14), px(10), px(14), px(10))
+            background = GradientDrawable().apply { cornerRadius = px(20).toFloat(); setColor(st.fill) }
             inputType = InputType.TYPE_CLASS_TEXT; isFocusable = true
         }
-        private fun label(text: String) = TextView(ctx).apply { this.text = text; setTextColor(Color.WHITE); textSize = 13f }
+        private fun label(text: String) = TextView(ctx).apply { this.text = text; setTextColor(st.ink); textSize = 13f }
         private fun row(vararg views: View?) = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; views.filterNotNull().forEach { addView(it, LinearLayout.LayoutParams(0, -2, 1f)) } }
         private fun toast(text: String) { Toast.makeText(ctx, text, Toast.LENGTH_SHORT).show() }
 

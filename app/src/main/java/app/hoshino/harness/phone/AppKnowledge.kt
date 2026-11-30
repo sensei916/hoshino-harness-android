@@ -38,6 +38,15 @@ object AppKnowledge {
 
     fun key(app: String) = AppNameMatch.key(app).ifEmpty { app.trim().lowercase() }
 
+    /** m2.21：按包名找经验——先按 App 名（label），再按包名，再按常用别名（微信/wechat…→ com.tencent.mm）。 */
+    fun matchPackage(all: Map<String, Pair<String, List<Note>>>, pkg: String, label: String?): Pair<String, List<Note>>? =
+        label?.let { all[key(it)] } ?: all[key(pkg)] ?: all.entries.firstOrNull { AppNameMatch.ALIASES[it.key] == pkg }?.value
+
+    fun forPackage(ctx: Context, pkg: String): Pair<String, List<Note>>? {
+        val label = runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull()
+        return matchPackage(load(ctx), pkg, label)
+    }
+
     private fun file(ctx: Context) = File(ctx.filesDir, "app-knowledge.json")
 
     fun load(ctx: Context): Map<String, Pair<String, List<Note>>> {

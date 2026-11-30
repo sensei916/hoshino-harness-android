@@ -1,0 +1,112 @@
+package app.hoshino.harness.ui.theme
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/**
+ * m2.21 动效强度（设置 → 外观 → 动效强度；AI 也可通过界面定制工具写 tokens.motion = off/subtle/standard/rich）。
+ * 系统「移除动画」（动画时长缩放 0）时一律按 [Off]。
+ */
+enum class MotionLevel(val label: String, val key: String) {
+    Off("关闭", "off"), Subtle("简洁", "subtle"), Standard("标准", "standard"), Rich("丰富", "rich");
+
+    val enabled: Boolean get() = this != Off
+    /** 时长倍率：简洁更短，丰富稍长。 */
+    val durationScale: Float get() = when (this) { Off -> 0f; Subtle -> 0.7f; Standard -> 1f; Rich -> 1.15f }
+    /** 入场位移倍率（淡入上移的距离）。 */
+    val distanceScale: Float get() = when (this) { Off -> 0f; Subtle -> 0.5f; Standard -> 1f; Rich -> 1.4f }
+    /** 按压缩放的深度。 */
+    val pressScale: Float get() = when (this) { Off -> 1f; Subtle -> 0.985f; Standard -> 0.97f; Rich -> 0.955f }
+
+    companion object {
+        fun parse(v: String?): MotionLevel? = entries.firstOrNull { it.key.equals(v?.trim(), true) || it.name.equals(v?.trim(), true) || it.label == v?.trim() }
+    }
+}
+
+val LocalMotion = staticCompositionLocalOf { MotionLevel.Standard }
+
+/**
+ * 动效曲线与时长（参考 Mika MikaMotion 的减速曲线 + 苹果官网的弹簧感）。
+ * 只用 graphicsLayer 做位移/缩放/透明度，不触发布局，长列表里也只动新出现的行。
+ */
+object HoshinoMotion {
+    /** 苹果式减速：起步快、落地慢（Mika Decelerate 同款）。 */
+    val Decelerate: Easing = CubicBezierEasing(0f, 0f, 0.2f, 1f)
+    /** apple.com 滚动渐入常用的 ease-out-quint。 */
+    val EaseOutQuint: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+    /** 标准进出（Material/iOS 都接近这条）。 */
+    val Standard: Easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+
+    const val PAGE_MS = 300
+    const val SHORT_MS = 180
+    const val ENTER_MS = 420
+
+    val current: MotionLevel
+        @Composable @ReadOnlyComposable get() = LocalMotion.current
+
+    fun ms(level: MotionLevel, base: Int): Int = (base * level.durationScale).toInt()
+
+    /** 弹簧：阻尼 0.8 左右，带一点点回弹但不晃（iOS 默认弹簧的手感）。 */
+    fun <T> spring(level: MotionLevel, stiffness: Float = Spring.StiffnessMediumLow, damping: Float = 0.82f): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        if (!level.enabled) snap() else spring(dampingRatio = if (level == MotionLevel.Rich) damping - 0.08f else damping, stiffness = stiffness)
+
+    fun <T> tween(level: MotionLevel, base: Int = SHORT_MS, easing: Easing = Decelerate, delay: Int = 0): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        if (!level.enabled) snap() else tween(ms(level, base), delayMillis = ms(level, delay), easing = easing)
+}
+
+/**
+ * 按压反馈：按下时缩到 [MotionLevel.pressScale]，松手弹簧回弹。传入的 [interaction] 要和 clickable 用同一个。
+ */
+fun Modifier.pressScale(interaction: MutableInteractionSource, scaleOverride: Float? = null): Modifier = composed {
+    val level = LocalMotion.current
+    if (!level.enabled) return@composed this
+    val pressed by interaction.collectIsPressedAsState()
+    val target = if (pressed) scaleOverride ?: level.pressScale else 1f
+    val s by animateFloatAsState(target, HoshinoMotion.spring(level, stiffness = Spring.StiffnessMedium, damping = 0.7f), label = "press")
+    graphicsLayer { scaleX = s; scaleY = s }
+}
+
+/**
+ * 首次出现时淡入 + 上移（apple.com 的滚动渐入）。[index] 用于错峰（每个 +45ms，最多 8 个）。
+ * 只在第一次组合时播一次（rememberSaveable：返回页面不重播）。
+ */
+fun Modifier.appear(index: Int = 0, distance: Dp = 14.dp, key: Any? = null): Modifier = composed {
+    val level = LocalMotion.current
+    if (!level.enabled) return@composed this
+    val played = rememberSaveable(key) { androidx.compose.runtime.mutableStateOf(false) }
+    val progress = remember(key) { Animatable(if (played.value) 1f else 0f) }
+    LaunchedEffect(key) {
+        if (!played.value) {
+            progress.animateTo(1f, HoshinoMotion.tween(level, HoshinoMotion.ENTER_MS, HoshinoMotion.EaseOutQuint, delay = 45 * index.coerceAtMost(8)))
+            played.value = true
+        }
+    }
+    val dy = distance * level.distanceScale
+    graphicsLayer {
+        val p = progress.value
+        alpha = p
+        translationY = (1f - p) * dy.toPx()
+        if (level == MotionLevel.Rich) { val sc = 0.97f + 0.03f * p; scaleX = sc; scaleY = sc }
+    }
+}

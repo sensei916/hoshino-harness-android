@@ -1,5 +1,7 @@
 package app.hoshino.harness.ui.drawer
 
+import app.hoshino.harness.ui.theme.pressScale
+import androidx.compose.ui.draw.shadow
 import app.hoshino.harness.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -150,16 +152,21 @@ fun Sidebar(
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             item {
+                // m2.21：「新对话」做成实色强调胶囊卡（apple.com 主按钮），按压弹簧缩放。
+                val newInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 Row(
-                    Modifier.padding(horizontal = 12.dp).fillMaxWidth().heightIn(min = 44.dp).clip(HoshinoShapes.card)
-                        .background(c.surface).clickable(onClick = onNewSession).padding(horizontal = 12.dp),
+                    Modifier.padding(horizontal = 12.dp).fillMaxWidth().heightIn(min = 48.dp)
+                        .pressScale(newInteraction)
+                        .shadow(if (c.isDark) 0.dp else 10.dp, HoshinoShapes.card, ambientColor = c.accent.copy(alpha = 0.3f), spotColor = c.accent.copy(alpha = 0.3f))
+                        .clip(HoshinoShapes.card)
+                        .background(c.accent).clickable(newInteraction, androidx.compose.foundation.LocalIndication.current, role = androidx.compose.ui.semantics.Role.Button, onClick = onNewSession).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HIcon(HIcons.Edit2, size = 18.dp, tint = c.text)
-                    Spacer(Modifier.width(12.dp))
-                    Text(stringResource(R.string.new_session), style = t.bodyMedium, color = c.text)
+                    HIcon(HIcons.Edit2, size = 18.dp, tint = c.onAccent)
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.new_session), style = t.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = c.onAccent)
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 val navItems=ordered(listOf(
                     SidebarNav(Routes.PLUGINS,HIcons.Plug,stringResource(R.string.nav_plugins)),
                     SidebarNav(Routes.SKILLS,HIcons.Sparkle,stringResource(R.string.nav_skills)),
@@ -190,7 +197,7 @@ fun Sidebar(
                 if(results.hasMore)Text("还有更多结果，请输入更具体的关键词",style=t.caption,color=c.text3,modifier=Modifier.padding(horizontal=20.dp,vertical=4.dp))
                 if(onlyRunning)Text("仅看运行中 · 点击清除此筛选",style=t.caption,color=c.accent,modifier=Modifier.clickable{onlyRunning=false}.padding(horizontal=20.dp,vertical=4.dp))
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.workspaces), style = t.caption.copy(fontWeight = FontWeight.Medium), color = c.text3, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.workspaces), style = t.eyebrow, color = c.text2, modifier = Modifier.weight(1f))
                     Box {
                         IconBtn(HIcons.Sort, "排序与筛选", { sortMenu = true }, tint = c.text3, iconSize = 18.dp)
                         DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
@@ -226,7 +233,7 @@ fun Sidebar(
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         HIcon(HIcons.Flag, size = 15.dp, tint = c.text3)
                         Spacer(Modifier.width(8.dp))
-                        Text("置顶", style = t.caption, color = c.text2)
+                        Text("置顶", style = t.eyebrow, color = c.text2)
                     }
                 }
                 items(pinned, key = { "p-${it.id}" }) { s ->
@@ -246,7 +253,7 @@ fun Sidebar(
                         ) {
                             HIcon(HIcons.Folder, size = 15.dp, tint = c.text3)
                             Spacer(Modifier.width(8.dp))
-                            Text(ws.name, style = t.caption, color = c.text2, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(ws.name, style = t.eyebrow, color = c.text2, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             HIcon(if (isCollapsed) HIcons.ChevronRight else HIcons.ChevronDown, size = 14.dp, tint = c.text3)
                         }
                     }
@@ -284,7 +291,7 @@ fun Sidebar(
                 Modifier.weight(1f).heightIn(min = 44.dp).clip(HoshinoShapes.card).clickable { onNavigate(Routes.SETTINGS) }.padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HIcon(HIcons.Settings, size = 20.dp)
+                app.hoshino.harness.ui.components.IconTile(HIcons.Settings, c.text2, size = 28.dp)
                 Spacer(Modifier.width(12.dp))
                 Text(stringResource(R.string.settings), style = t.body, color = c.text)
             }
@@ -334,12 +341,12 @@ fun Sidebar(
 private fun NavEntry(icon: ImageVector?, label: String, indent: Boolean = false, trailing: ImageVector? = null, onClick: () -> Unit) {
     val c = HoshinoTheme.colors
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClick = onClick)
-            .padding(start = if (indent) 54.dp else 24.dp, end = 20.dp),
+        Modifier.padding(horizontal = 8.dp).fillMaxWidth().heightIn(min = 44.dp).clip(HoshinoShapes.small).clickable(onClick = onClick)
+            .padding(start = if (indent) 50.dp else 12.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            HIcon(icon, size = 19.dp, tint = c.text2)
+            app.hoshino.harness.ui.components.IconTile(icon, app.hoshino.harness.ui.components.tileTint(label), size = 28.dp)
             Spacer(Modifier.width(12.dp))
         }
         Text(label, style = HoshinoTheme.type.body, color = if (indent) c.text2 else c.text, modifier = Modifier.weight(1f))
@@ -369,7 +376,7 @@ private fun SessionRow(
         state = state,
         enableDismissFromStartToEnd = false,
         backgroundContent = {
-            Row(Modifier.fillMaxSize().padding(horizontal = 8.dp).clip(HoshinoShapes.small).background(c.danger).padding(end = 18.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxSize().padding(horizontal = 8.dp).clip(HoshinoShapes.small).background(c.danger.copy(alpha = (0.35f + state.progress * 0.65f).coerceIn(0f, 1f))).padding(end = 18.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 HIcon(HIcons.Trash, size = 18.dp, tint = c.onAccent)
                 Spacer(Modifier.width(6.dp))
                 Text("删除", style = HoshinoTheme.type.caption, color = c.onAccent)
@@ -382,15 +389,17 @@ private fun SessionRow(
 private fun SessionRowContent(s: SessionInfo, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, selecting: Boolean, checked: Boolean) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
+    // m2.21：当前会话淡强调底 + 强调色标题（颜色过渡），其余透明。
+    val rowBg by androidx.compose.animation.animateColorAsState(if (selected || checked) c.accentSoft else c.bg, app.hoshino.harness.ui.theme.HoshinoMotion.tween(HoshinoTheme.motion), label = "session-row")
     Row(
         Modifier
             .padding(horizontal = 8.dp)
             .fillMaxWidth()
             .clip(HoshinoShapes.small)
-            .background(if (selected || checked) c.surface2 else c.bg)
+            .background(rowBg)
             .longPressClickable(onClick = onClick, onLongClick = onLongClick)
             .heightIn(min = 44.dp)
-            .padding(start = if (selecting) 8.dp else 36.dp, end = 12.dp),
+            .padding(start = if (selecting) 8.dp else 20.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selecting) {
@@ -400,7 +409,7 @@ private fun SessionRowContent(s: SessionInfo, selected: Boolean, onClick: () -> 
             Spacer(Modifier.width(8.dp))
         }
         if (s.pinned && !selecting) { HIcon(HIcons.Flag, size = 12.dp, tint = c.text3); Spacer(Modifier.width(4.dp)) }
-        Text(s.title, style = t.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(s.title, style = if (selected) t.body.copy(fontWeight = FontWeight.SemiBold) else t.body, color = if (selected) c.accent else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
         if (s.running) {
             Spinner(10.dp)

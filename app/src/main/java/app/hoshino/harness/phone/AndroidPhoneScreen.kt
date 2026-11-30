@@ -179,6 +179,7 @@ class AndroidPhoneScreen(
                 quietForMs = { now() - clock.last.get() },
                 treeChanged = { currentTree() != beforeTree },
                 beforeFrame = beforeFrame,
+                eventsSinceAction = { clock.count.value },
             )
             override fun events(): Long = clock.count.value
             override suspend fun awaitEventAfter(seen: Long, timeoutMs: Long): Boolean =
@@ -355,7 +356,8 @@ class AndroidPhoneScreen(
                 return keysResult(runCatching { s.injectText(displayId, text) }.getOrDefault(ShellText.TEXT_FAILED))
             }
             override suspend fun check(text: String): TypeFlow.Check {
-                delay(READBACK_MS)
+                // m2.21：读回改为「显示了就立刻返回」，最多等 READBACK_MS（原来固定睡 150ms）。
+                pollUntil(READBACK_MS) { shows(field, text) }
                 if (shows(field, text)) return TypeFlow.Check.Shown
                 // Some apps swap the input view when its content changes: follow the focused one.
                 val now = focusedEditable()
@@ -423,7 +425,7 @@ class AndroidPhoneScreen(
             val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "") }
             field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
         }
-        delay(READBACK_MS)
+        if (ok) pollUntil(READBACK_MS) { shows(field, "") }
         if (!ok || !shows(field, "")) return ActionOutcome(false, "${TypeFlow.READBACK_MISMATCH}: the field is not empty")
         return ActionOutcome(true, "cleared")
     }
@@ -459,11 +461,12 @@ class AndroidPhoneScreen(
 
     private suspend fun ensureFocus(field: AccessibilityNodeInfo, web: Boolean): Boolean {
         if (refreshed(field)?.isFocused == true) return true
+        // m2.21：拿到焦点即返回（轮询 50ms），不再固定睡 120ms。
         field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-        delay(FOCUS_WAIT_MS)
+        pollUntil(FOCUS_WAIT_MS) { refreshed(field)?.isFocused == true }
         if (refreshed(field)?.isFocused == true) return true
         field.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        delay(FOCUS_WAIT_MS)
+        pollUntil(FOCUS_WAIT_MS) { refreshed(field)?.isFocused == true }
         if (refreshed(field)?.isFocused == true) return true
         if (!web) return true // native SET_TEXT works without focus; paste/keys are verified by read-back anyway
         // A web editor: tap its centre, which is what moves the DOM focus.

@@ -167,7 +167,7 @@ private fun UserBubble(item: ChatItem.User) {
     val c = HoshinoTheme.colors
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         if (item.steer) {
-            Text("插话", style = HoshinoTheme.type.caption, color = c.accent, modifier = Modifier.padding(bottom = 4.dp, end = 4.dp))
+            Text("插话", style = HoshinoTheme.type.footnote.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = c.accent, modifier = Modifier.padding(bottom = 4.dp, end = 6.dp))
         }
         if (item.attachments.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -178,13 +178,14 @@ private fun UserBubble(item: ChatItem.User) {
         if (item.text.isNotEmpty()) {
             Text(
                 item.text,
+                // m2.21：用户气泡 = 实色强调 + 白字 + 右下尾角（Mika 卡片 / iMessage）。插话用淡强调底，和正式消息区分。
                 style = HoshinoTheme.type.body,
-                color = c.text,
+                color = if (item.steer) c.text else c.onAccent,
                 modifier = Modifier
-                    .widthIn(max = 320.dp)
-                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 6.dp))
-                    .background(c.surface2)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .widthIn(max = 300.dp)
+                    .clip(HoshinoShapes.userBubble)
+                    .background(if (item.steer) c.accentSoft else c.accent)
+                    .padding(horizontal = 15.dp, vertical = 10.dp),
             )
         }
         if (item.steer) SteerStatusLine(item.id)

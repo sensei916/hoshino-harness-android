@@ -1,5 +1,8 @@
 package app.hoshino.harness.ui.chat
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import app.hoshino.harness.ui.theme.pressScale
 import app.hoshino.harness.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
@@ -212,7 +215,9 @@ fun Composer(
         // ---- 按住说话时的听写卡片
         if (voice != null) VoiceFloat(voice, running)
         // ---- 输入卡
-        Column(Modifier.fillMaxWidth().hairlineCard(c.surface, c.line)) {
+        // m2.21：输入栏 = 悬浮卡（Mika Composer 外壳 24 圆角 + 浮起阴影），不做毛玻璃。
+        Column(Modifier.fillMaxWidth().shadow(if (c.isDark) 0.dp else 14.dp, ComposerShape, clip = false, ambientColor = c.shadow.copy(alpha = 0.10f), spotColor = c.shadow.copy(alpha = 0.14f))
+            .clip(ComposerShape).background(c.surface).border(androidx.compose.ui.unit.Dp.Hairline, if (c.isDark) c.line else c.edge, ComposerShape)) {
             if (state.attachments.isNotEmpty()) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 10.dp),
@@ -285,25 +290,25 @@ fun Composer(
                 Spacer(Modifier.width(4.dp))
                 val canSend = value.text.isNotBlank() || state.attachments.isNotEmpty()
                 val showStop = running && !canSend
+                // m2.21：发送键可发时变强调色并弹簧放大一下；按压缩放。
+                val sendBg by androidx.compose.animation.animateColorAsState(if (showStop) c.text else if (canSend) c.accent else c.fill, app.hoshino.harness.ui.theme.HoshinoMotion.tween(HoshinoTheme.motion), label = "send-bg")
+                val sendScale by androidx.compose.animation.core.animateFloatAsState(if (canSend || showStop) 1f else 0.88f, app.hoshino.harness.ui.theme.HoshinoMotion.spring(HoshinoTheme.motion, damping = 0.6f), label = "send-scale")
+                val sendInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 Box(
                     Modifier
                         .size(36.dp)
+                        .graphicsLayer { scaleX = sendScale; scaleY = sendScale }
+                        .pressScale(sendInteraction, 0.85f)
                         .clip(CircleShape)
-                        .background(
-                            when {
-                                showStop -> c.text
-                                canSend -> c.text
-                                else -> c.surface2
-                            },
-                        )
-                        .clickable(enabled = showStop || canSend) { if (showStop) onStop() else onSend() }
+                        .background(sendBg)
+                        .clickable(sendInteraction, androidx.compose.foundation.LocalIndication.current, enabled = showStop || canSend) { if (showStop) onStop() else onSend() }
                         .semantics { contentDescription = if (showStop) "停止" else "发送" },
                     contentAlignment = Alignment.Center,
                 ) {
                     HIcon(
                         if (showStop) HIcons.Stop else HIcons.ArrowUp,
                         size = 18.dp,
-                        tint = if (showStop || canSend) c.bg else c.text3,
+                        tint = if (showStop) c.bg else if (canSend) c.onAccent else c.text3,
                     )
                 }
             }
@@ -385,3 +390,5 @@ private fun ModeChip(
         }
     }
 }
+
+private val ComposerShape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)

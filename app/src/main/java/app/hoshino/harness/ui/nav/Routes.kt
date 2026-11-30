@@ -20,6 +20,8 @@ object Routes {
     /** m2.9.3: the agent display inside the app (zoom, free operation, takeover). */
     const val VIRTUAL_SCREEN = "phone/screen"
     const val TWEAKS = "tools/tweaks"
+    /** m2.21：App 经验库（m2.20 自学习的查看 / 删除界面）。 */
+    const val APP_KNOWLEDGE = "settings/app-knowledge"
     const val KERNEL = "settings/kernel"
     const val DATA = "settings/data"
     const val CREDENTIALS = "settings/credentials"
