@@ -26,6 +26,8 @@
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
             <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="*/*" /></intent-filter>
         </activity>
+        <!-- m2.26：悬浮卡「添加图片或文件」的透明蹦床。单独 taskAffinity + 不进最近任务：选完 finish 回到原来的 App，不把 Hoshino 主界面带到前台。 -->
+        <activity android:name="app.hoshino.harness.phone.AttachPickActivity" android:exported="false" android:taskAffinity="dev.hoshino.app.attach" android:excludeFromRecents="true" android:noHistory="false" android:launchMode="standard" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density" />
         <service android:name="dev.hoshino.app.KernelService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User initiated on-device AI agent runtime with persistent sessions" />
         </service>

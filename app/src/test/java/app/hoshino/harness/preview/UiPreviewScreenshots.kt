@@ -1,6 +1,11 @@
 package app.hoshino.harness.preview
 
 import app.hoshino.harness.phone.BallView
+import app.hoshino.harness.phone.CapsuleAttachments
+import app.hoshino.harness.phone.AspectBox
+import app.hoshino.harness.phone.CornerGrips
+import app.hoshino.harness.phone.CapsuleSize
+import app.hoshino.harness.core.AttachmentKind
 import app.hoshino.harness.phone.BallFace
 import app.hoshino.harness.phone.OverlayMotion
 import app.hoshino.harness.phone.BallGeometry
@@ -291,6 +296,26 @@ class UiPreviewScreenshots {
     @Test fun capsuleDark() = capsule(true)
     private fun capsule(dark: Boolean) {
         theme(dark)
+        val h = chatHost()
+        val frame = h.field("cardFrame") as View
+        drawCapsule("06-capsule-mini-chat", dark, h, "chat", 360, 500, frame)
+    }
+
+    /** m2.26：卡片在舞台里按给定尺寸（dp）摆好；先排一次版拿到真实高度，再按它摆第二次（与真机 onCardLaidOut 一致）。 */
+    private fun drawCapsule(name: String, dark: Boolean, h: Capsule, mode: String, wDp: Int, hDp: Int, frame: View, before: () -> Unit = {}) {
+        val dm = app.resources.displayMetrics
+        val lay = h.hostClass.getDeclaredMethod("layoutForPreview", String::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).apply { isAccessible = true }
+        val w = (wDp * dm.density).toInt(); val ht = (hDp * dm.density).toInt()
+        lay.invoke(h.host, mode, w, ht)
+        drawPhone(name, dark, after = {
+            before()
+            Thread.sleep(300)
+            lay.invoke(h.host, mode, w, ht)
+            (h.field("chatScroll") as android.widget.ScrollView).fullScroll(View.FOCUS_DOWN)
+        }) { f -> detach(frame); f.addView(frame, FrameLayout.LayoutParams(-1, -1)) }
+    }
+
+    private fun chatHost(): Capsule {
         val sid = "capsule-demo"
         val h = capsuleHost()
         h.hostClass.getDeclaredField("capsuleSid").apply { isAccessible = true }.set(h.host, sid)
@@ -303,8 +328,35 @@ class UiPreviewScreenshots {
         ).forEach { log.onEvent(it) }
         (h.field("title") as TextView).text = "接着「汽水音乐看广告领金币」"
         h.call("applyChatMode")
-        val frame = h.field("cardFrame") as View
-        drawPhone("06-capsule-mini-chat", dark, after = { (h.field("chatScroll") as android.widget.ScrollView).fullScroll(View.FOCUS_DOWN) }) { f -> detach(frame); f.addView(frame, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER)) }
+        return h
+    }
+
+    // m2.26：点 ＋ 后的「照片 / 文件 / 此刻屏幕」+ 已选的两个附件 chip（一张图、一个文件），输入框右侧出现发送键。
+    @Test fun capsuleAttachLight() = capsuleAttach(false)
+    @Test fun capsuleAttachDark() = capsuleAttach(true)
+    private fun capsuleAttach(dark: Boolean) {
+        theme(dark)
+        val h = chatHost()
+        val dir = java.io.File(app.cacheDir, "imports").apply { mkdirs() }
+        val id = "00000000-0000-0000-0000-000000000001.jpg"
+        java.io.File(dir, id).outputStream().use { demoShot().compress(Bitmap.CompressFormat.JPEG, 80, it) }
+        val pending = h.field("pendingFiles") as CapsuleAttachments
+        pending.add(listOf(Attachment(id, "IMG_20261201_190412.jpg", AttachmentKind.Image, "84 KB"), Attachment("10000000-0000-0000-0000-000000000002", "2026Q4经营分析.pdf", AttachmentKind.File, "1.2 MB")))
+        h.call("renderChips")
+        h.hostClass.getDeclaredMethod("attachMenuShown", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(h.host, true)
+        (h.field("attachMenu") as View).alpha = 1f
+        drawCapsule("06e-capsule-attach", dark, h, "chat", 360, 560, h.field("cardFrame") as View)
+    }
+
+    // m2.26：对话卡缩到最小（264×240dp）与拉大（整屏宽 × 640dp）：输入框、按钮不截断，多的高度全给对话区。
+    @Test fun capsuleSizesLight() = capsuleSizes(false)
+    @Test fun capsuleSizesDark() = capsuleSizes(true)
+    private fun capsuleSizes(dark: Boolean) {
+        theme(dark)
+        val a = chatHost()
+        drawCapsule("06f-capsule-chat-min", dark, a, "chat", 264, 240, a.field("cardFrame") as View)
+        val b = chatHost()
+        drawCapsule("06g-capsule-chat-large", dark, b, "chat", 384, 680, b.field("cardFrame") as View)
     }
 
     /** 演示画面：一张模拟 App 界面的位图，放进后备 ImageView（与零拷贝 TextureView 同一个圆角容器）。 */
@@ -320,14 +372,15 @@ class UiPreviewScreenshots {
         (h.field("title") as TextView).text = if (takeover) "你在操作 · AI 已暂停" else "正在操作 微信"
         (h.field("elapsed") as TextView).text = "0:42"
         (h.field("current") as TextView).text = "点击「文件传输助手」"
-        (h.field("previewBox") as View).visibility = View.VISIBLE
+        (h.field("previewArea") as View).visibility = View.VISIBLE
+        (h.field("previewArea") as AspectBox).setSource(540, 1200)
         (h.field("chatScroll") as View).visibility = View.GONE
         (h.field("newChatButton") as View).visibility = View.GONE
         (h.field("placeholder") as View).visibility = View.GONE
         (h.field("controls") as View).visibility = View.VISIBLE
         (h.field("takeButton") as View).visibility = View.VISIBLE
         (h.field("statusRow") as View).visibility = View.VISIBLE
-        (h.field("moreBox") as View).visibility = if (more) View.VISIBLE else View.GONE
+        (h.field("moreScroll") as View).visibility = if (more) View.VISIBLE else View.GONE
         if (takeover) {
             h.hostClass.getDeclaredMethod("showTakeover", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(h.host, true)
             (h.field("takeButton") as TextView).text = "交还"
@@ -335,20 +388,28 @@ class UiPreviewScreenshots {
         (h.field("fpsLabel") as TextView).text = "零拷贝预览 · 30 fps（上限 30，画面不动时不重画）"
         (h.field("fpsValue") as TextView).text = "30 fps"
         (h.field("fallbackView") as android.widget.ImageView).apply { visibility = View.VISIBLE; scaleType = android.widget.ImageView.ScaleType.FIT_XY; setImageBitmap(demoShot()) }
-        val card = h.field("card") as View
-        val dm = app.resources.displayMetrics
-        card.layoutParams = (card.layoutParams as FrameLayout.LayoutParams).apply { width = (288 * dm.density).toInt() }
     }
 
-    // 有虚拟屏画面时：中间换成画面（TextureView / 后备 ImageView），外框圆角裁剪；控制行 停止 / 接管 / ⋯。
+    // 有虚拟屏画面时：中间换成画面（按宽高比自适应），外框圆角裁剪；控制行 停止 / 接管 / ⋯。
     @Test fun capsuleScreenLight() = capsuleScreen(false)
     @Test fun capsuleScreenDark() = capsuleScreen(true)
     private fun capsuleScreen(dark: Boolean) {
         theme(dark)
         val h = capsuleHost()
         screenMode(h)
-        val frame = h.field("cardFrame") as View
-        drawPhone("06b-capsule-virtual-screen", dark) { f -> detach(frame); f.addView(frame, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER)) }
+        drawCapsule("06b-capsule-virtual-screen", dark, h, "screen", 288, 640, h.field("cardFrame") as View)
+    }
+
+    // m2.26：虚拟屏模式拉宽拉矮（拖右下角中，四角把手显出、拖的那个角高亮）：画面按比例居中，按钮不截断。
+    @Test fun capsuleScreenResizedLight() = capsuleScreenResized(false)
+    @Test fun capsuleScreenResizedDark() = capsuleScreenResized(true)
+    private fun capsuleScreenResized(dark: Boolean) {
+        theme(dark)
+        val h = capsuleHost()
+        screenMode(h)
+        val grips = h.field("grips") as CornerGrips
+        grips.all = true; grips.active = CapsuleSize.Corner.BottomRight
+        drawCapsule("06h-capsule-screen-resized", dark, h, "screen", 380, 420, h.field("cardFrame") as View)
     }
 
     // 接管中：画面一圈橙色同心描边，输入行换成 返回 / 回车 / 删除 + 输入框。
@@ -358,24 +419,40 @@ class UiPreviewScreenshots {
         theme(dark)
         val h = capsuleHost()
         screenMode(h, takeover = true)
-        val frame = h.field("cardFrame") as View
-        drawPhone("06c-capsule-takeover", dark) { f -> detach(frame); f.addView(frame, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER)) }
+        drawCapsule("06c-capsule-takeover", dark, h, "screen", 320, 700, h.field("cardFrame") as View)
     }
 
-    // 「更多」展开 + 一条待审批（请你决定区）。
+    // 「更多」展开 + 一条待审批（请你决定区）：卡片自己长高，画面让出高度。
     @Test fun capsuleMoreLight() = capsuleMore(false)
     @Test fun capsuleMoreDark() = capsuleMore(true)
     private fun capsuleMore(dark: Boolean) {
         theme(dark)
         val h = capsuleHost()
         screenMode(h, more = true)
-        val dm = app.resources.displayMetrics
-        val preview = h.field("previewBox") as View
-        preview.layoutParams = (preview.layoutParams as android.widget.LinearLayout.LayoutParams).apply { width = (140 * dm.density).toInt(); height = (311 * dm.density).toInt() }
         val decision = h.hostClass.getDeclaredMethod("decision", String::class.java, List::class.java).apply { isAccessible = true }
         decision.invoke(h.host, "运行命令：rm -rf ~/Download/cache", listOf<Pair<String, () -> Unit>>("允许一次" to {}, "本轮允许" to {}, "拒绝" to {}))
-        val frame = h.field("cardFrame") as View
-        drawPhone("06d-capsule-more-approval", dark) { f -> detach(frame); f.addView(frame, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER)) }
+        drawCapsule("06d-capsule-more-approval", dark, h, "screen", 300, 600, h.field("cardFrame") as View)
+    }
+
+    // m2.26：球 → 卡片形变的三个瞬间（p = 0.15 / 0.5 / 1.02 过冲），球在右侧贴边。只是外形：内容按 p 淡入。
+    @Test fun capsuleMorphLight() = capsuleMorph(false)
+    @Test fun capsuleMorphDark() = capsuleMorph(true)
+    private fun capsuleMorph(dark: Boolean) {
+        theme(dark)
+        for (p in listOf(0.15f, 0.5f, 1.02f)) {
+            val h = chatHost()
+            val dm = app.resources.displayMetrics
+            val lay = h.hostClass.getDeclaredMethod("layoutForPreview", String::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).apply { isAccessible = true }
+            val w = (360 * dm.density).toInt(); val ht = (500 * dm.density).toInt()
+            val morph = h.hostClass.getDeclaredMethod("applyMorph", Float::class.javaPrimitiveType).apply { isAccessible = true }
+            val frame = h.field("cardFrame") as View
+            lay.invoke(h.host, "chat", w, ht)
+            drawPhone("06i-capsule-morph-${(p * 100).toInt()}", dark, after = {
+                lay.invoke(h.host, "chat", w, ht)
+                h.hostClass.getDeclaredField("morphing").apply { isAccessible = true }.set(h.host, true)
+                morph.invoke(h.host, p)
+            }) { f -> detach(frame); f.addView(frame, FrameLayout.LayoutParams(-1, -1)) }
+        }
     }
 
     // ---------- 8 悬浮球：右侧贴边吸边半隐藏（60%）+ 左侧贴边带「工作中」小点 + 右侧「需要你」 ----------

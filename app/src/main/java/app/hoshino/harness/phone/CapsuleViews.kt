@@ -42,6 +42,8 @@ class BallView(context: Context, private val diameterPx: Int, private val roomPx
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.75f * dp }
     private val baseFill = fill
     private var label = "H"
+    /** m2.26：形变第一帧在同一位置画出同样的字，交接时看不出两样东西。 */
+    val labelText: String get() = label
     private var labelSp = 16f
     private var status: Int? = null
 
@@ -172,9 +174,9 @@ class CapsuleWidgets(private val ctx: Context, private val st: CapsuleStyle) {
     }
 }
 
-enum class Glyph { Close, More, Screen }
+enum class Glyph { Close, More, Screen, Attach, Send, File, CloseSmall }
 
-/** 自绘小图标：✕、⋯、屏幕。线宽 1.75dp，20dp 见方，居中在 44dp 触控区里。 */
+/** 自绘小图标：✕、⋯、屏幕、添加图片或文件（照片 + 小加号）、发送（↑）、文件、小 ✕。线宽 1.75dp，20dp 见方，居中在 44dp 触控区里。 */
 @SuppressLint("ViewConstructor")
 class GlyphView(context: Context, private val glyph: Glyph, color: Int, private val bg: Int) : View(context) {
     private val dp = context.resources.displayMetrics.density
@@ -182,6 +184,7 @@ class GlyphView(context: Context, private val glyph: Glyph, color: Int, private 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = bg }
     private val r = RectF()
+    private val path = android.graphics.Path()
     override fun onDraw(canvas: Canvas) {
         val cx = width / 2f; val cy = height / 2f
         if (bg != 0) canvas.drawCircle(cx, cy, minOf(width, height) / 2f, bgPaint)
@@ -194,6 +197,31 @@ class GlyphView(context: Context, private val glyph: Glyph, color: Int, private 
                 canvas.drawRoundRect(r, 3.5f * dp, 3.5f * dp, line)
                 canvas.drawCircle(cx, cy, 2f * dp, fillPaint)
             }
+            Glyph.Attach -> {
+                // 一张照片（圆角框 + 山 + 太阳），右上角一个小加号：图片或文件都从这里加。
+                val l = cx - s * 0.85f; val t = cy - s * 0.55f; val rr = cx + s * 0.55f; val b = cy + s * 0.75f
+                r.set(l, t, rr, b)
+                canvas.drawRoundRect(r, 3f * dp, 3f * dp, line)
+                path.reset(); path.moveTo(l + 2.5f * dp, b - 2.5f * dp); path.lineTo(l + s * 0.55f, cy + s * 0.05f); path.lineTo(l + s * 0.95f, cy + s * 0.42f)
+                path.lineTo(l + s * 1.15f, cy + s * 0.25f); path.lineTo(rr - 2.5f * dp, b - 2.5f * dp)
+                canvas.drawPath(path, line)
+                canvas.drawCircle(cx + s * 0.05f, cy - s * 0.15f, 1.6f * dp, fillPaint)
+                val px = cx + s * 0.8f; val py = cy - s * 0.8f; val k = s * 0.32f
+                canvas.drawLine(px - k, py, px + k, py, line); canvas.drawLine(px, py - k, px, py + k, line)
+            }
+            Glyph.Send -> {
+                val k = s * 0.62f
+                canvas.drawLine(cx, cy + k, cx, cy - k, line)
+                canvas.drawLine(cx - k * 0.75f, cy - k * 0.2f, cx, cy - k, line); canvas.drawLine(cx + k * 0.75f, cy - k * 0.2f, cx, cy - k, line)
+            }
+            Glyph.File -> {
+                val l = cx - s * 0.55f; val t = cy - s * 0.75f; val rr = cx + s * 0.55f; val b = cy + s * 0.75f; val f = s * 0.4f
+                path.reset(); path.moveTo(l, t + 2f * dp); path.quadTo(l, t, l + 2f * dp, t); path.lineTo(rr - f, t); path.lineTo(rr, t + f)
+                path.lineTo(rr, b - 2f * dp); path.quadTo(rr, b, rr - 2f * dp, b); path.lineTo(l + 2f * dp, b); path.quadTo(l, b, l, b - 2f * dp); path.close()
+                canvas.drawPath(path, line)
+                canvas.drawLine(rr - f, t, rr - f, t + f, line); canvas.drawLine(rr - f, t + f, rr, t + f, line)
+            }
+            Glyph.CloseSmall -> { val k = s * 0.38f; canvas.drawLine(cx - k, cy - k, cx + k, cy + k, line); canvas.drawLine(cx - k, cy + k, cx + k, cy - k, line) }
         }
     }
 }

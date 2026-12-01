@@ -7,17 +7,18 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.SurfaceTexture
+import android.os.Build
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.ScaleGestureDetector
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.VelocityTracker
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -209,12 +210,33 @@ object PhoneCapsule {
             isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(px(20))
             addView(chatList, ViewGroup.LayoutParams(-1, -2))
         }
-        private val sendScreenButton = ui.iconButton("把此刻屏幕发给 AI", Glyph.Screen, filled = true) { sendScreen() }
+        // m2.26：输入框左边是「添加图片或文件」（Mika 参考图同位置），不是最小化；收起在标题栏 ✕、下滑标题栏、点卡片外、「更多」里。
+        private val attachButton = ui.iconButton("添加图片或文件", Glyph.Attach, filled = true) { toggleAttachMenu() }
+        /** 点 ＋ 后在输入行上方出现的一行：照片 / 文件 / 此刻屏幕（m2.19 的「发此刻屏幕」收进这里）。 */
+        private val attachMenu = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE; isClickable = true
+            addView(ui.pill("照片") { pick(CapsuleAttachInbox.Source.Photo) }, LinearLayout.LayoutParams(0, px(CapsuleStyle.BUTTON_DP), 1f))
+            addView(ui.pill("文件") { pick(CapsuleAttachInbox.Source.File) }, LinearLayout.LayoutParams(0, px(CapsuleStyle.BUTTON_DP), 1f).apply { leftMargin = px(CapsuleStyle.GAP_DP) })
+            addView(ui.pill("此刻屏幕") { attachMenuShown(false); sendScreen() }, LinearLayout.LayoutParams(0, px(CapsuleStyle.BUTTON_DP), 1f).apply { leftMargin = px(CapsuleStyle.GAP_DP) })
+        }
+        /** 待发附件：缩略图 / 文件名 chip，可删，发出成功才清掉。 */
+        private val pendingFiles = CapsuleAttachments()
+        private val chipList = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        private val chipsRow = android.widget.HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; visibility = View.GONE; isClickable = true
+            isHorizontalFadingEdgeEnabled = true; setFadingEdgeLength(px(16))
+            addView(chipList, ViewGroup.LayoutParams(-2, -1))
+        }
+        /** 有字或有附件时才出现的发送键（只有键盘发送键时，光有附件没法发）。 */
+        private val sendButton = GlyphView(ctx, Glyph.Send, st.onAccent, st.accent).apply {
+            contentDescription = "发送"; isClickable = true; isFocusable = true; visibility = View.GONE
+            setOnClickListener { submit() }
+        }
         private val backToApp = ui.pill("回到 Hoshino", CapsuleWidgets.Kind.Link) {
             ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.let { i -> i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK); runCatching { ctx.startActivity(i) } }
             collapse()
         }
-        private val minimizeButton = ui.iconButton("收起为悬浮球", Glyph.Close, filled = false) { collapse() }
+        private val minimizeButton = ui.iconButton("收起为悬浮球（也可下滑标题栏、点卡片外）", Glyph.Close, filled = false) { collapse() }
         private val logo = FrameLayout(ctx).apply {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (st.dark) 0xFF2C2C2E.toInt() else 0xFF1D1D1F.toInt()) }
             addView(ImageView(ctx).apply { setImageResource(app.hoshino.harness.R.drawable.ic_hoshino_mark_mono); imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE) },
@@ -236,8 +258,6 @@ object PhoneCapsule {
         private val placeholder = TextView(ctx).apply { text = "虚拟屏还没打开"; setTextColor(0x99FFFFFF.toInt()); textSize = 13f; gravity = Gravity.CENTER }
         /** 接管时的一圈橙框：与画面同一圆角的连续描边（[RingView]）。 */
         private val frameOverlay = RingView(ctx, screenCorner, st.warn).apply { visibility = View.GONE }
-        /** 缩放把手：与画面圆角同心的短弧，触控区 44dp（[GripView]）。 */
-        private val resizeHandle = GripView(ctx, screenCorner).apply { contentDescription = "拖动调整画面大小（也可双指捏合）" }
         private val previewBox = object : FrameLayout(ctx) {
             // m2.25：圆角只靠 outline 裁剪一次（硬件加速下抗锯齿）；m2.23 在 dispatchDraw 里又 clipPath 一次，
             // 硬件画布上 clipPath 与 outline 的边缘采样不同，两层叠出锯齿 / 毛边。现在只有软件画布（截图、无硬件加速）才补裁一次。
@@ -257,8 +277,9 @@ object PhoneCapsule {
             addView(liveView, FrameLayout.LayoutParams(-1, -1))
             addView(fallbackView, FrameLayout.LayoutParams(-1, -1))
             addView(frameOverlay, FrameLayout.LayoutParams(-1, -1))
-            addView(resizeHandle, FrameLayout.LayoutParams(px(HANDLE_DP), px(HANDLE_DP), Gravity.END or Gravity.BOTTOM))
         }
+        /** m2.26：画面按源宽高比放进中间区（卡片怎么缩放，画面都自适应）。 */
+        private val previewArea = AspectBox(ctx).apply { addView(previewBox) }
         private val fpsLabel = ui.caption(color = st.ink3).apply { textSize = 12f; maxLines = 2 }
         /** 状态行：当前一步 + 计时，一行。 */
         private val current = ui.caption(color = st.ink2)
@@ -274,9 +295,10 @@ object PhoneCapsule {
         private val steerRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(sendScreenButton, LinearLayout.LayoutParams(px(CapsuleStyle.TOUCH_DP), px(CapsuleStyle.TOUCH_DP)).apply { rightMargin = px(CapsuleStyle.GAP_DP) })
-            // 极简：没有「发送」按钮，键盘发送键提交（与 Mika 一致）。
+            addView(attachButton, LinearLayout.LayoutParams(px(CapsuleStyle.TOUCH_DP), px(CapsuleStyle.TOUCH_DP)).apply { rightMargin = px(CapsuleStyle.GAP_DP) })
+            // 键盘发送键提交（与 Mika 一致）；有字或有附件时右侧多一个发送键。
             addView(input, LinearLayout.LayoutParams(0, px(CapsuleStyle.TOUCH_DP), 1f))
+            addView(sendButton, LinearLayout.LayoutParams(px(CapsuleStyle.TOUCH_DP), px(CapsuleStyle.TOUCH_DP)).apply { leftMargin = px(CapsuleStyle.GAP_DP) })
         }
         private val takeInput = editText("输入到虚拟屏的文字").apply { imeOptions = EditorInfo.IME_ACTION_DONE; maxLines = 1; isSingleLine = true }
         private val takeoverHint = ui.caption("AI 已暂停 · 直接在画面上点按、长按、滑动", st.ink2).apply { maxLines = 2; setPadding(px(4), 0, 0, 0) }
@@ -299,17 +321,21 @@ object PhoneCapsule {
             addView(ui.row(CapsuleStyle.GAP_DP, *orientationButtons.values.toTypedArray()))
             addView(groupLabel("帧率"))
             addView(ui.row(CapsuleStyle.GAP_DP, ui.pill("−") { stepFps(-FpsMath.STEP) }, fpsValue, ui.pill("+") { stepFps(FpsMath.STEP) }))
-            addView(ui.row(CapsuleStyle.GAP_DP, ui.pill("缩放复位") { resetZoom() }), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
             addView(fpsLabel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
         }
         /** m2.18/m2.25「更多」：默认收起；主操作只有 停止 / 接管，其余全部在这里。 */
         private val moreBox = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL; visibility = View.GONE
+            orientation = LinearLayout.VERTICAL
             addView(screenSettings)
             addView(groupLabel("悬浮球"))
             addView(ui.row(CapsuleStyle.GAP_DP, ui.pill("本次任务隐藏") { snooze() }, modeButton))
+            addView(groupLabel("卡片"))
+            // m2.26：所有模式都能拖四个角 / 双指缩放；这里一键回到当前模式的默认大小。收起同样走「吸进球里」。
+            addView(ui.row(CapsuleStyle.GAP_DP, ui.pill("恢复默认大小") { resetSize() }, ui.pill("收起为悬浮球") { collapse() }))
             addView(steps, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
         }
+        /** m2.26：「更多」放进可封顶的滚动区：卡片顶到最高时它被压矮、自己滚动，输入行和画面都不被挤掉。 */
+        private val moreScroll = CappedScroll(ctx).apply { visibility = View.GONE; minCap = px(96); addView(moreBox, ViewGroup.LayoutParams(-1, -2)) }
         private val moreButton = ui.iconButton("更多", Glyph.More, filled = true) { toggleMore() }
         private fun toggleMore() = showControls(!controlsShown)
         private val controlRow = LinearLayout(ctx).apply {
@@ -323,42 +349,171 @@ object PhoneCapsule {
             addView(statusRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8); leftMargin = px(4); rightMargin = px(4) })
             addView(reason, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(2); leftMargin = px(4) })
             addView(controlRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
-            addView(moreBox)
+            addView(moreScroll, LinearLayout.LayoutParams(-1, -2))
         }
-        private val card = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
+        /** 中间区：对话 / 画面二选一，吃掉卡片里剩下的所有高度（卡片缩放时只有它变）。 */
+        private val middle = FrameLayout(ctx).apply {
+            addView(chatScroll, FrameLayout.LayoutParams(-1, -1))
+            addView(previewArea, FrameLayout.LayoutParams(-1, -1).apply { topMargin = px(2) })
+        }
+        /** m2.26：卡片内容列（无底色，外形由 [shell] 画）；高度 = 用户缩放出的高度，放不下时自己长高（[CardColumn]）。 */
+        private val card = CardColumn(ctx).apply {
             setPadding(pad, px(4), pad, px(4))
-            background = GradientDrawable().apply { cornerRadius = px(st.cornerDp).toFloat(); setColor(st.card); setStroke(Math.max(1, px(1) / 2), st.stroke) }
-            // 一次圆角裁剪（outline），阴影跟着同一个 outline：形状、裁剪、阴影三者永远一致。
-            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-            clipToOutline = true
-            if (st.shadow != 0) { elevation = px(10).toFloat(); outlineAmbientShadowColor = st.shadow; outlineSpotShadowColor = st.shadow }
             addView(header)
-            addView(previewBox, LinearLayout.LayoutParams(px(DEFAULT_PREVIEW_DP), px(DEFAULT_PREVIEW_DP) * 2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = px(2) })
-            addView(chatScroll, LinearLayout.LayoutParams(-1, px(CHAT_MIN_DP)))
+            addView(middle, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(actions, LinearLayout.LayoutParams(-1, -2))
             addView(controls, LinearLayout.LayoutParams(-1, -2))
             addView(takeoverBar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
+            addView(attachMenu, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
+            addView(chipsRow, LinearLayout.LayoutParams(-1, px(CHIP_DP)).apply { topMargin = px(8) })
             addView(steerRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
             addView(backToApp, LinearLayout.LayoutParams(-1, px(CapsuleStyle.TOUCH_DP)))
+            body = middle
+            squeeze = moreScroll
         }
-        /** 窗口根：卡片 + 四周 [cardRoom] 空边（阴影画在里面，缩放动画也永远在窗口内）。 */
-        private val cardFrame = FrameLayout(ctx).apply {
-            clipChildren = false; clipToPadding = false
-            setPadding(cardRoom, cardRoom, cardRoom, cardRoom)
-            addView(card, FrameLayout.LayoutParams(-2, -2))
+        private val cardCorner = px(st.cornerDp).toFloat()
+        /** 四角把手（只在拖角 / 捏合时显出来）。 */
+        private val grips = CornerGrips(ctx, cardCorner, st.accent)
+        /** 外形：球 ⇄ 卡片的形变、裁剪、阴影都在这一个轮廓上（[CapsuleShell]）。 */
+        private val shell = CapsuleShell(ctx, st).apply {
+            addView(card, FrameLayout.LayoutParams(-1, -1, Gravity.TOP or Gravity.START))
+            addView(grips, FrameLayout.LayoutParams(-1, -1, Gravity.TOP or Gravity.START))
+        }
+        /**
+         * 窗口根（「舞台」）。m2.26：Android 14+ 舞台一直铺满屏幕，只有卡片那块可触摸（setTouchableRegion），
+         * 形变 / 拖动 / 缩放都只在窗口里改图层和布局，整个生命周期不改窗口几何；Android 10–13 平时窗口 = 卡片 + 四周空边，
+         * 只在形变和拖动 / 缩放手势期间铺满，松手后一次 updateViewLayout 落到最终位置。
+         */
+        private val cardFrame = CapsuleStageRoot(ctx).apply {
+            addView(shell, FrameLayout.LayoutParams(-1, -1))
+        }
+
+        // ---------- m2.26 卡片几何（屏幕坐标） ----------
+        /** 卡片左上角（屏幕坐标），用户拖动 / 缩放得到；[imeLift] 是打字时临时上移的量（不保存）。 */
+        private var cardX = 0f
+        private var cardY = 0f
+        private var cardW = 0
+        private var cardH = 0
+        private var imeLift = 0f
+        /** 舞台窗口左上角的屏幕坐标（铺满时 0,0；Android 10–13 静止时 = 卡片 − 空边）。 */
+        private var originX = 0
+        private var originY = 0
+        private var stageFull = true
+        private val alwaysFull = Build.VERSION.SDK_INT >= 34
+        /** 手势 / 形变正在进行：Android 10–13 期间窗口保持铺满。 */
+        private var gestureOn = false
+        private val edge = px(CapsuleSize.EDGE_DP).toFloat()
+
+        private fun sizeMode(): CapsuleSize.Mode = when {
+            controller.manual.active.value != null && controller.display.value != null -> CapsuleSize.Mode.Takeover
+            controller.display.value != null -> CapsuleSize.Mode.Screen
+            else -> CapsuleSize.Mode.Chat
+        }
+        private fun landscape(): Boolean = currentOrientation() == DisplayOrientation.Landscape
+        private fun sizeLimits(mode: CapsuleSize.Mode = sizeMode()) = ctx.resources.displayMetrics.let { CapsuleSize.limits(it.widthPixels, it.heightPixels, it.density, mode) }
+
+        /** 当前模式记住的尺寸（没有就用默认），夹到当前屏幕的范围里。 */
+        private fun savedSize(mode: CapsuleSize.Mode = sizeMode()): Pair<Int, Int> {
+            val dm = ctx.resources.displayMetrics
+            val saved = CapsuleSize.decode(prefs.getString(CapsuleSize.prefKey(mode, landscape()), null))
+            return saved?.let { CapsuleSize.clampSize(it.first, it.second, sizeLimits(mode)) } ?: CapsuleSize.default(dm.widthPixels, dm.heightPixels, dm.density, mode, landscape())
+        }
+
+        /** 换模式（对话 ⇄ 虚拟屏 ⇄ 接管、横竖屏）时套用该模式的尺寸。 */
+        private fun applyModeSize() {
+            val (w, h) = savedSize()
+            applySize(w, h)
+        }
+
+        private fun applySize(w: Int, h: Int) {
+            cardW = w; cardH = h
+            val mode = sizeMode()
+            card.minBody = px(if (mode == CapsuleSize.Mode.Chat) CapsuleSize.MIN_BODY_CHAT_DP else CapsuleSize.MIN_BODY_SCREEN_DP)
+            card.maxHeight = sizeLimits(mode).maxH
+            card.sizeTo(w, h)
+            grips.sizeTo(w, h)
+            layoutCard()
+        }
+
+        /** 卡片实际外框（屏幕坐标）：高度以排版结果为准（内容多时会比 [cardH] 高）。 */
+        private fun cardScreenBox(): Box {
+            val h = if (card.height > 0 && !card.isLayoutRequested) card.height else cardH
+            return Box.of(cardX, cardY - imeLift, cardW.toFloat(), h.toFloat())
+        }
+
+        /** 舞台坐标里的卡片外框。 */
+        private fun cardLocalBox(): Box = cardScreenBox().offset(-originX.toFloat(), -originY.toFloat())
+
+        /** 摆卡片：只改子视图位移（RenderNode 属性），静止时外形 = 卡片外框。 */
+        private fun layoutCard() {
+            val b = cardLocalBox()
+            card.translationX = b.l; card.translationY = b.t
+            grips.translationX = b.l; grips.translationY = b.t
+            if (!morphing) shell.setShape(b, cardCorner)
+            updateTouchRegion()
+        }
+
+        /** 排版后高度变了（「更多」「请你决定」出现、自动长高）：重新夹到屏幕里，更新外形和可触摸区。 */
+        private fun onCardLaidOut() {
+            if (!cardAdded && !cardFrame.isAttachedToWindow) { layoutCard(); return }
+            val b = cardScreenBox()
+            val dm = ctx.resources.displayMetrics
+            val (x, y) = CapsuleSize.clampPosition(cardX, b.t, b.w, b.h, dm.widthPixels, dm.heightPixels, edge)
+            cardX = x; cardY = y + imeLift
+            if (!stageFull && !gestureOn) fitWindow() else layoutCard()
+        }
+
+        /** Android 14+：只有卡片（含四角把手的外侧一圈）可触摸，其余透明区的触摸直接落到下面的 App。 */
+        private fun updateTouchRegion() {
+            if (Build.VERSION.SDK_INT < 34 || !cardFrame.isAttachedToWindow) return
+            val sc = cardFrame.rootSurfaceControl ?: return
+            if (!cardAdded || hiddenForPick) { sc.setTouchableRegion(android.graphics.Region()); return }
+            val o = px(CapsuleStageRoot.CORNER_OUT_DP.toInt())
+            val b = if (morphing) cardLocalBox() else shell.shape
+            sc.setTouchableRegion(android.graphics.Region(b.l.toInt() - o, b.t.toInt() - o, b.r.toInt() + o, b.b.toInt() + o))
+        }
+
+        /** 窗口铺满（形变、拖动、缩放期间；Android 14+ 一直如此）。 */
+        private fun stageFullOn() {
+            gestureOn = true
+            if (stageFull) return
+            stageFull = true
+            cardParams.x = 0; cardParams.y = 0; cardParams.width = ViewGroup.LayoutParams.MATCH_PARENT; cardParams.height = ViewGroup.LayoutParams.MATCH_PARENT
+            originX = 0; originY = 0
+            layoutCard()
+            if (cardFrame.isAttachedToWindow) runCatching { wm.updateViewLayout(cardFrame, cardParams) }
+        }
+
+        /** 手势 / 形变结束：Android 10–13 一次 updateViewLayout 收回到卡片 + 空边；14+ 只更新可触摸区。 */
+        private fun stageSettle() {
+            gestureOn = false
+            if (alwaysFull) { layoutCard(); return }
+            fitWindow()
+        }
+
+        private fun fitWindow() {
+            if (alwaysFull) { layoutCard(); return }
+            val b = cardScreenBox()
+            val room = cardRoom + px(CapsuleStageRoot.CORNER_OUT_DP.toInt())
+            val x = b.l.toInt() - room; val y = b.t.toInt() - room
+            val w = b.w.toInt() + 2 * room; val h = b.h.toInt() + 2 * room
+            stageFull = false
+            originX = x; originY = y
+            val changed = cardParams.x != x || cardParams.y != y || cardParams.width != w || cardParams.height != h
+            cardParams.x = x; cardParams.y = y; cardParams.width = w; cardParams.height = h
+            layoutCard()
+            if (changed && cardFrame.isAttachedToWindow) runCatching { wm.updateViewLayout(cardFrame, cardParams) }
         }
 
         /** m2.19: with a virtual screen running the middle shows its picture; otherwise the conversation. Input stays at the bottom. */
         private fun applyChatMode() {
             val vd = controller.display.value != null
-            previewBox.visibility = if (vd) View.VISIBLE else View.GONE
+            previewArea.visibility = if (vd) View.VISIBLE else View.GONE
             chatScroll.visibility = if (vd) View.GONE else View.VISIBLE
             newChatButton.visibility = if (vd) View.GONE else View.VISIBLE
-            (chatScroll.layoutParams as LinearLayout.LayoutParams).let { lp -> val h = chatHeight(); if (lp.height != h) { lp.height = h; chatScroll.layoutParams = lp } }
             applyControls()
             if (!vd) renderChat()
-            applyCardWidth()
+            applyModeSize()
         }
 
         /** 控制行：有虚拟屏或任务在跑时才出现；「接管」和画面设置只在有虚拟屏时出现。 */
@@ -371,23 +526,18 @@ object PhoneCapsule {
             statusRow.visibility = if (vd || current.text.isNotEmpty()) View.VISIBLE else View.GONE
         }
 
-        /** 对话模式的卡片宽：屏宽减两边 12dp，最多 380dp（Mika 卡片同样接近整屏宽）。虚拟屏模式：画面宽 + 内边距，至少 [MIN_CARD_DP]。 */
-        private fun cardWidth(): Int {
+        /** 截图测试用：不开窗口，按给定模式和尺寸把卡片摆在舞台中间（静止形状）。 */
+        @Suppress("unused")
+        private fun layoutForPreview(mode: String, w: Int, h: Int) {
             val dm = ctx.resources.displayMetrics
-            val chatW = minOf(dm.widthPixels - 2 * px(12), px(CHAT_CARD_MAX_DP))
-            return if (controller.display.value == null) chatW
-            else maxOf(previewW + 2 * pad, minOf(px(MIN_CARD_DP), dm.widthPixels - 2 * px(12)))
-        }
-
-        /** 对话区固定高度（窗口不随消息条数变高变矮，避免逐条改窗口尺寸的闪动）。 */
-        private fun chatHeight(): Int = minOf((ctx.resources.displayMetrics.heightPixels * 0.40f).toInt(), px(CHAT_MAX_DP)).coerceAtLeast(px(CHAT_MIN_DP))
-
-        private fun applyCardWidth() {
-            val cw = cardWidth()
-            val lp = card.layoutParams as FrameLayout.LayoutParams
-            if (lp.width != cw) { lp.width = cw; card.layoutParams = lp }
-            val ww = cw + 2 * cardRoom
-            if (cardParams.width != ww) { cardParams.width = ww; if (cardAdded) runCatching { wm.updateViewLayout(cardFrame, cardParams) } }
+            originX = 0; originY = 0; stageFull = true
+            card.minBody = px(if (mode == "chat") CapsuleSize.MIN_BODY_CHAT_DP else CapsuleSize.MIN_BODY_SCREEN_DP)
+            card.maxHeight = dm.heightPixels - 2 * edge.toInt()
+            cardW = w; cardH = h
+            card.sizeTo(w, h); grips.sizeTo(w, h)
+            cardX = (dm.widthPixels - w) / 2f; cardY = (dm.heightPixels - (if (card.height > 0) card.height else h)) / 2f
+            card.alpha = 1f
+            layoutCard()
         }
 
         private var renderedLines = 0
@@ -433,11 +583,11 @@ object PhoneCapsule {
                     .onFailure { withContext(Dispatchers.Main) { toast("没开成：" + (it.message ?: "")) } }
             }
         }
-        private val cardParams = overlayParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        private val cardParams = overlayParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
             gravity = Gravity.TOP or Gravity.START
-            flags = flags or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+            // 点卡片外（可触摸区以外）会收到 ACTION_OUTSIDE → 收起；NOT_TOUCH_MODAL：可聚焦打字时外面的触摸也不被拦下。
+            flags = flags or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         }
-        private var previewW = savedPreviewW(DisplayOrientation.Portrait)
         private var dotAdded = false
         private var cardAdded = false
         private var controlsShown = false
@@ -462,7 +612,7 @@ object PhoneCapsule {
             installDrag()
             installPanelDrag()
             installPreviewTouch()
-            installResize()
+            installStage()
             fallbackView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyFallbackMatrix() }
             liveView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
@@ -481,6 +631,20 @@ object PhoneCapsule {
             }
             for (field in listOf(input, takeInput)) field.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_DOWN) focusable(true); false }
             input.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { submit(); true } else false }
+            // 键盘收起后再按返回：放开焦点（卡片回原位，点外部又能收起）。
+            for (field in listOf(input, takeInput)) field.setOnKeyListener { _, code, e -> if (code == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_UP && typing) { focusable(false); true } else false }
+            input.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+                override fun afterTextChanged(s: android.text.Editable?) = updateSendButton()
+            })
+            card.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (r - l != or - ol || b - t != ob - ot) onCardLaidOut() }
+            cardFrame.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                // Android 14+ 舞台不动：以它真实的屏幕位置（系统可能偏移悬浮窗）为准换算卡片坐标。10–13 以自己设的窗口位置为准。
+                val loc = IntArray(2); v.getLocationOnScreen(loc)
+                if (alwaysFull && cardFrame.isAttachedToWindow && (loc[0] != originX || loc[1] != originY) && !morphing) { originX = loc[0]; originY = loc[1]; layoutCard() }
+            }
+            scope.launch { CapsuleAttachInbox.results.collect { r -> attachResult(r) } }
             takeInput.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_DONE) { sendTakeoverText(); true } else false }
             scope.launch { runCatching { Hoshino.client.events.collect(::onEvent) } }
             scope.launch {
@@ -549,6 +713,8 @@ object PhoneCapsule {
         private fun wanted(): Pair<Boolean, Boolean> {
             policyRecheck = null
             if (device.locked.value) return false to true
+            // m2.26：选附件时前台是系统选择器 / Hoshino 的透明蹦床，卡片暂时藏着但不收起。
+            if (CapsuleAttachInbox.picking && cardAdded) return true to false
             val manual = controller.manual.active.value != null
             // m2.9.4: inside Hoshino (or while an in-app virtual screen is shown) the overlay never appears, even during a takeover.
             if (ownApp()) return false to true
@@ -726,23 +892,28 @@ object PhoneCapsule {
 
         private fun showFace(to: Float) { if (!ballHidden) animateFace(to, OverlayMotion.FADE_MS, decel) }
 
-        /** 卡片展开：球淡出并且不再接收触摸（透明的窗口不能挡住下面的 App）。 */
+        /**
+         * 卡片展开：球不再接收触摸（透明的窗口不能挡住下面的 App）。m2.26：球不淡出——形变的第一帧就是一个和它重合的圆，
+         * 那一帧画完才把球藏起（[expand]）；吸边半隐藏的球先原地藏起再回到贴边位置。
+         */
         private fun hideBall() {
             ballHidden = true
             fadeJob?.cancel()
-            animateFace(0f, OverlayMotion.FADE_MS, accel)
-            if (tucked) { tucked = false; dotParams.x = ballX(false) }
+            faceAnim?.cancel(); faceAnim = null
+            if (st.motion <= 0f) dot.face = 0f
+            if (tucked) { tucked = false; dot.face = 0f; dotParams.x = ballX(false) }
             dotParams.flags = dotParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             if (dotAdded) runCatching { wm.updateViewLayout(dot, dotParams) }
         }
 
         /** 卡片收起动画播完：球在原处淡回来，恢复触摸。 */
-        private fun showBall() {
+        private fun showBall(instant: Boolean = false) {
             if (!ballHidden) return
             ballHidden = false
             dotParams.flags = dotParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             if (dotAdded) runCatching { wm.updateViewLayout(dot, dotParams) }
-            animateFace(1f, OverlayMotion.FADE_MS, decel)
+            // 吸入的最后一帧形状就是球：球直接以原样出现，不再淡入（不会出现两次）。
+            if (instant) { faceAnim?.cancel(); faceAnim = null; dot.face = 1f } else animateFace(1f, OverlayMotion.FADE_MS, decel)
             scheduleFade()
         }
 
@@ -770,7 +941,10 @@ object PhoneCapsule {
             takeoverBar.visibility = if (on) View.VISIBLE else View.GONE
             steerRow.visibility = if (on) View.GONE else View.VISIBLE
             frameOverlay.visibility = if (on) View.VISIBLE else View.GONE
+            if (on) attachMenuShown(false)
             if (!on) takeInput.setText("")
+            // m2.26：接管有自己记住的大小（通常想看大一点）。
+            if (cardAdded && !gestureOn && !morphing) applyModeSize()
         }
 
         /** 「接管」 makes the takeover sticky (no automatic hand-back); 「交还」 ends it. */
@@ -854,28 +1028,14 @@ object PhoneCapsule {
         private var strokeStartY = 0f
         private var stroking = false
         private var pinching = false
-        private var pinchStartW = 0
-        private var pinchScale = 1f
 
         /**
          * Picture touches. One finger: operates the agent display at any time (自由操作 takes over automatically on the
-         * first touch); two fingers: pinch to resize, never injected. Mapping goes through [PreviewTransform], the same
-         * transform the picture is drawn with.
+         * first touch); two fingers: the stage root ([CapsuleStageRoot]) cancels this stroke and resizes the whole card
+         * (m2.26), never injected. Mapping goes through [PreviewTransform], the same transform the picture is drawn with.
          */
         private fun installPreviewTouch() {
-            val scale = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                override fun onScaleBegin(d: ScaleGestureDetector): Boolean { pinching = true; stroking = false; pinchStartW = previewW; pinchScale = 1f; return true }
-                override fun onScale(d: ScaleGestureDetector): Boolean {
-                    pinchScale *= d.scaleFactor
-                    val (sw, sh) = sourceSize()
-                    applyPreviewSize(PreviewGeometry.pinch(pinchStartW, pinchScale, sw, sh, limits()))
-                    autoTakeover.activity(System.currentTimeMillis())
-                    return true
-                }
-                override fun onScaleEnd(d: ScaleGestureDetector) { savePanel() }
-            })
             previewBox.setOnTouchListener { _, e ->
-                scale.onTouchEvent(e)
                 val disp = controller.display.value
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -935,7 +1095,7 @@ object PhoneCapsule {
             }
         }
 
-        // ---------- panel size and position ----------
+        // ---------- panel size and position (m2.26: one stage window, card moved / resized inside it) ----------
 
         private fun sourceSize(): Pair<Int, Int> {
             val disp = controller.display.value
@@ -945,43 +1105,13 @@ object PhoneCapsule {
 
         private fun currentOrientation(): DisplayOrientation = sourceSize().let { (w, h) -> OrientationPolicy.of(w, h) }
 
-        private fun prefKey(o: DisplayOrientation) = "previewW_" + o.key
-
-        private fun savedPreviewW(o: DisplayOrientation): Int =
-            prefs.getInt(prefKey(o), if (o == DisplayOrientation.Portrait) prefs.getInt("previewW", px(DEFAULT_PREVIEW_DP)) else px(DEFAULT_LANDSCAPE_DP))
-
-        /**
-         * From about ball size up to nearly the whole screen. Only the title bar (and the control panel or a pending
-         * question, when shown) is subtracted — before m2.9.2 a fixed ~300 dp of process lines left almost no range.
-         */
-        private fun limits(): PreviewGeometry.Limits {
+        /** 「恢复默认大小」：清掉当前模式记住的尺寸。 */
+        private fun resetSize() {
+            prefs.edit().remove(CapsuleSize.prefKey(sizeMode(), landscape())).apply()
             val dm = ctx.resources.displayMetrics
-            // 画面以外的所有高度：标题栏、状态 + 控制行（+ 展开的「更多」）、待决定区、输入行、回到 Hoshino、卡片内边距与阴影边。
-            val controlsH = if (controls.visibility == View.VISIBLE) controls.height.takeIf { it > 0 } ?: px(CONTROLS_DP) else 0
-            val extra = controlsH + (if (actions.childCount > 0) actions.height else 0)
-            val chromeH = px(HEADER_DP) + px(2) + extra + px(8 + CapsuleStyle.TOUCH_DP) + px(CapsuleStyle.TOUCH_DP) + px(8) + 2 * cardRoom + px(SCREEN_MARGIN_DP)
-            return PreviewGeometry.limitsFor(dm.widthPixels, dm.heightPixels, 2 * pad + 2 * cardRoom + px(SCREEN_MARGIN_DP), chromeH, px(MIN_PREVIEW_DP))
-        }
-
-        /** Updates the picture box and the window's LayoutParams in place (live while dragging / pinching). */
-        private fun applyPreviewSize(width: Int) {
-            val (sw, sh) = sourceSize()
-            previewW = PreviewGeometry.clampWidth(width, sw, sh, limits())
-            val lp = previewBox.layoutParams as LinearLayout.LayoutParams
-            val h = PreviewGeometry.heightFor(previewW, sw, sh)
-            if (lp.width != previewW || lp.height != h) {
-                lp.width = previewW
-                lp.height = h
-                previewBox.layoutParams = lp
-            }
-            applyCardWidth()
-            applyFallbackMatrix()
-        }
-
-        private fun resetZoom() {
-            prefs.edit().remove(prefKey(currentOrientation())).apply()
-            applyPreviewSize(if (currentOrientation() == DisplayOrientation.Portrait) px(DEFAULT_PREVIEW_DP) else px(DEFAULT_LANDSCAPE_DP))
-            savePanel()
+            val (w, h) = CapsuleSize.default(dm.widthPixels, dm.heightPixels, dm.density, sizeMode(), landscape())
+            applySize(w, h)
+            card.post { onCardLaidOut(); savePosition() }
         }
 
         private fun stepFps(delta: Int) {
@@ -990,61 +1120,78 @@ object PhoneCapsule {
         }
 
         private fun showControls(on: Boolean) {
-            // m2.25：控制行常驻（有虚拟屏/任务时），这里只开合「更多」。
+            // m2.25：控制行常驻（有虚拟屏/任务时），这里只开合「更多」。m2.26：卡片放不下时自己长高（CardColumn），不再缩画面。
             controlsShown = on
-            moreBox.visibility = if (on) View.VISIBLE else View.GONE
+            moreScroll.visibility = if (on) View.VISIBLE else View.GONE
             if (on) focusable(false)
-            // Re-fit: the controls take room; the saved size comes back when they are folded away again.
-            applyPreviewSize(savedPreviewW(currentOrientation()))
-            card.post { clampPanel() }
         }
 
         private fun placePanel() {
             val dm = ctx.resources.displayMetrics
-            val w = cardParams.width.takeIf { it > 0 } ?: px(DEFAULT_PREVIEW_DP)
-            val savedX = prefs.getInt("panelX", -1)
-            val savedY = prefs.getInt("panelY", -1)
-            cardParams.x = if (savedX >= 0) savedX else (dm.widthPixels - w) / 2
-            cardParams.y = if (savedY >= 0) savedY else dm.heightPixels / 8
+            val savedX = prefs.getFloat("cardX", Float.NaN)
+            val savedY = prefs.getFloat("cardY", Float.NaN)
+            // m2.25 及以前存的是窗口位置（卡片 − 阴影边）。
+            val oldX = prefs.getInt("panelX", -1); val oldY = prefs.getInt("panelY", -1)
+            cardX = if (!savedX.isNaN()) savedX else if (oldX >= 0) (oldX + cardRoom).toFloat() else (dm.widthPixels - cardW) / 2f
+            cardY = if (!savedY.isNaN()) savedY else if (oldY >= 0) (oldY + cardRoom).toFloat() else dm.heightPixels / 8f
             clampPanel()
         }
 
         private fun clampPanel() {
             val dm = ctx.resources.displayMetrics
-            val h = cardFrame.height.takeIf { it > 0 } ?: (previewBox.layoutParams.height + px(HEADER_DP) + 2 * pad + 2 * cardRoom)
-            // 看得见的卡片不出屏；四周的阴影空边可以出屏。
-            val (x, y) = PreviewGeometry.clampPosition(cardParams.x + cardRoom, cardParams.y + cardRoom, (cardParams.width - 2 * cardRoom).coerceAtLeast(1), (h - 2 * cardRoom).coerceAtLeast(1), dm.widthPixels, dm.heightPixels)
-            cardParams.x = x - cardRoom; cardParams.y = y - cardRoom
-            if (cardAdded) runCatching { wm.updateViewLayout(cardFrame, cardParams) }
+            val b = cardScreenBox()
+            val (x, y) = CapsuleSize.clampPosition(cardX, b.t, b.w, b.h, dm.widthPixels, dm.heightPixels, edge)
+            cardX = x; cardY = y + imeLift
+            layoutCard()
         }
 
-        private fun savePanel() {
+        private fun savePosition() {
             clampPanel()
-            val e = prefs.edit().putInt("panelX", cardParams.x).putInt("panelY", cardParams.y)
-            // The size is remembered per orientation, and only the size the user chose without the controls open.
-            if (!controlsShown) e.putInt(prefKey(currentOrientation()), previewW)
-            e.apply()
+            prefs.edit().putFloat("cardX", cardX).putFloat("cardY", cardY).apply()
+        }
+
+        /** 手势结束：位置 + 当前模式的尺寸一起记住（按模式、横竖屏分开）。 */
+        private fun saveSize() {
+            prefs.edit().putString(CapsuleSize.prefKey(sizeMode(), landscape()), CapsuleSize.encode(cardW, cardH)).apply()
+            savePosition()
         }
 
         /**
-         * Title bar and border (the card's padding): drag moves the panel (Mika OverlayFrame rule: only past the touch
-         * slop, deltas in screen coordinates); single tap toggles the control panel; double tap minimizes to the ball.
-         * The single tap waits for the double-tap timeout, so a double tap never opens the controls first.
+         * Title bar and border (the card's padding): drag moves the card inside the stage (translation only, m2.26 —
+         * no per-event window move any more); single tap toggles 「更多」; double tap or a downward fling minimizes
+         * (swallowed into the ball). The single tap waits for the double-tap timeout.
          */
         private fun installPanelDrag() {
             val taps = TapClassifier(touchSlop.toFloat(), doubleTapTimeout)
-            var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
+            var downX = 0f; var downY = 0f; var startX = 0f; var startY = 0f
             var pending: Job? = null
+            var vt: VelocityTracker? = null
+            val flingPx = FLING_DOWN_DP * dp
             val listener = View.OnTouchListener { _, e ->
                 val now = e.eventTime
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { pending?.cancel(); taps.down(now, e.rawX, e.rawY); downX = e.rawX; downY = e.rawY; startX = cardParams.x; startY = cardParams.y }
-                    MotionEvent.ACTION_MOVE -> if (taps.move(e.rawX, e.rawY)) {
-                        cardParams.x = startX + (e.rawX - downX).toInt(); cardParams.y = startY + (e.rawY - downY).toInt()
-                        runCatching { wm.updateViewLayout(cardFrame, cardParams) }
+                    MotionEvent.ACTION_DOWN -> {
+                        pending?.cancel(); taps.down(now, e.rawX, e.rawY); downX = e.rawX; downY = e.rawY; startX = cardX; startY = cardY
+                        vt?.recycle(); vt = VelocityTracker.obtain().also { it.addMovement(e) }
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        vt?.addMovement(e)
+                        if (taps.move(e.rawX, e.rawY)) {
+                            if (!gestureOn) stageFullOn()
+                            cardX = startX + (e.rawX - downX); cardY = startY + (e.rawY - downY)
+                            layoutCard()
+                        }
                     }
                     MotionEvent.ACTION_UP -> {
+                        vt?.addMovement(e)
                         val wasDrag = taps.dragging
+                        val vy = vt?.let { it.computeCurrentVelocity(1000); it.yVelocity } ?: 0f
+                        val vx = vt?.xVelocity ?: 0f
+                        vt?.recycle(); vt = null
+                        // 往下一甩：从当前位置吸进球里；位置不保存（下次仍在按下前的位置打开）。
+                        if (wasDrag && vy > flingPx && vy > 2 * kotlin.math.abs(vx) && e.rawY - downY > 24 * dp) {
+                            taps.cancel(); collapse(); return@OnTouchListener true
+                        }
                         when (taps.up(now)) {
                             TapClassifier.Click.Double -> collapse()
                             else -> taps.pendingUntil?.let { at ->
@@ -1054,9 +1201,9 @@ object PhoneCapsule {
                                 }
                             }
                         }
-                        if (wasDrag) savePanel()
+                        if (wasDrag) { savePosition(); stageSettle() }
                     }
-                    MotionEvent.ACTION_CANCEL -> { if (taps.dragging) savePanel(); taps.cancel() }
+                    MotionEvent.ACTION_CANCEL -> { vt?.recycle(); vt = null; if (taps.dragging) { savePosition(); stageSettle() }; taps.cancel() }
                 }
                 true
             }
@@ -1064,16 +1211,41 @@ object PhoneCapsule {
             card.setOnTouchListener(listener)
         }
 
-        private fun installResize() {
-            var downX = 0f; var downY = 0f; var startW = 0
-            resizeHandle.setOnTouchListener { v, e ->
-                val (sw, sh) = sourceSize()
-                when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { v.parent?.requestDisallowInterceptTouchEvent(true); downX = e.rawX; downY = e.rawY; startW = previewW }
-                    MotionEvent.ACTION_MOVE -> applyPreviewSize(PreviewGeometry.resizeByCorner(startW, e.rawX - downX, e.rawY - downY, sw, sh, limits()))
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> savePanel()
+        /** 四角拖动 / 双指捏合 / 点卡片外（[CapsuleStageRoot]）。 */
+        private fun installStage() {
+            var start = Box(0f, 0f, 0f, 0f)
+            var corner = CapsuleSize.Corner.BottomRight
+            val dm = ctx.resources.displayMetrics
+            fun apply(b: Box) {
+                cardX = b.l; cardY = b.t + imeLift
+                applySize(b.w.toInt(), b.h.toInt())
+                autoTakeover.activity(System.currentTimeMillis())
+            }
+            cardFrame.listener = object : CapsuleStageRoot.Listener {
+                override fun cardBox(): Box? = if (!cardAdded || morphing || hiddenForPick) null else cardLocalBox()
+                override fun onResizeStart(c: CapsuleSize.Corner) {
+                    corner = c
+                    // 起点用用户设定的高度（不是自动长高后的），拖动跟手不跳。
+                    start = Box.of(cardX, cardY - imeLift, cardW.toFloat(), cardH.toFloat())
+                    stageFullOn(); grips.active = c
                 }
-                true
+                override fun onResize(dx: Float, dy: Float) =
+                    apply(CapsuleSize.resizeByCorner(start, corner, dx, dy, sizeLimits(), dm.widthPixels, dm.heightPixels, edge))
+                override fun onPinchStart() {
+                    start = Box.of(cardX, cardY - imeLift, cardW.toFloat(), cardH.toFloat())
+                    stageFullOn(); grips.all = true
+                }
+                override fun onPinch(scale: Float) = apply(CapsuleSize.pinch(start, scale, sizeLimits(), dm.widthPixels, dm.heightPixels, edge))
+                override fun onResizeEnd() {
+                    grips.active = null; grips.all = false
+                    saveSize(); stageSettle()
+                }
+                override fun onOutside() {
+                    // 打字时点键盘也算「外面」；选附件、粘性接管时不收。
+                    if (typing || hiddenForPick || !cardAdded || morphing) return
+                    if (controller.manual.active.value != null && autoTakeover.mode != AutoTakeoverModel.Mode.Auto) return
+                    collapse()
+                }
             }
         }
 
@@ -1092,7 +1264,7 @@ object PhoneCapsule {
             bound = d
             boundShape = d!!.shape.value
             placeholder.text = ""
-            applyPreviewSize(savedPreviewW(d.orientation))
+            previewArea.setSource(d.width, d.height)
             if (d.zeroCopy) {
                 usingFallback = false
                 liveView.visibility = View.VISIBLE
@@ -1104,8 +1276,9 @@ object PhoneCapsule {
         /** The display turned portrait ⇄ landscape: new aspect, new saved size, rebind (the relay may be gone). */
         private fun shapeChanged(d: AgentDisplay) {
             if (bound === d && boundShape != d.shape.value) { unbindPreview(); bindPreview() }
-            else if (bound == null && cardAdded) applyPreviewSize(savedPreviewW(d.orientation))
-            card.post { clampPanel() }
+            previewArea.setSource(d.width, d.height)
+            // 横竖屏各记各的尺寸。
+            if (cardAdded && !gestureOn) applyModeSize()
         }
 
         private fun useFallback(d: AgentDisplay) {
@@ -1146,51 +1319,91 @@ object PhoneCapsule {
             lastFrames = 0; lastFramesAt = 0; lastRate = 0
         }
 
-        // ---------- expand / collapse ----------
+        // ---------- expand / collapse: m2.26 灵动岛式形变（[CapsuleMorph]） ----------
 
-        private var cardAnim: android.animation.ValueAnimator? = null
-        /** 0 = 收在球里，1 = 完全展开；缩放和透明度都由它算（[OverlayMotion.scaleAt] / [OverlayMotion.alphaAt]）。 */
-        private var cardProgress = 1f
-        /** 每次 [animateCard] 加一；超时兜底只处理自己那一次。 */
-        private var cardGen = 0
+        private var morphAnim: android.animation.ValueAnimator? = null
+        /** 形变进度：0 = 球，1 = 卡片（弹簧过冲时略大于 1）。 */
+        private var morphP = 1f
+        private var morphing = false
+        private var morphOpening = true
+        /** 每次形变加一；超时兜底只处理自己那一次。 */
+        private var morphGen = 0
+        private val linear = android.view.animation.LinearInterpolator()
 
-        private fun setCardProgress(v: Float) {
-            cardProgress = v
-            val sc = OverlayMotion.scaleAt(v)
-            card.scaleX = sc; card.scaleY = sc; card.alpha = OverlayMotion.alphaAt(v)
+        /** 球的可见圆（舞台坐标）。 */
+        private fun ballBox(): Box {
+            val cx = BallGeometry.centerX(dotParams.x, ballD, ballRoom).toFloat() - originX
+            val cy = (dotParams.y + ballRoom + ballD / 2).toFloat() - originY
+            return Box.circle(cx, cy, ballD / 2f)
         }
 
-        /** 缩放原点：球所在的那一侧、球心的高度，夹在卡片自身范围内（永远不出窗口，见 [OverlayMotion]）。 */
-        private fun cardOrigin() {
-            val w = card.width; val h = card.height
-            if (w <= 0 || h <= 0) return
-            val (ox, oy) = OverlayMotion.origin(ballLeft(), dotParams.y + ballWin / 2, cardParams.y + cardRoom, w, h)
-            card.pivotX = ox; card.pivotY = oy
+        /** 一帧形变：外形（位置、宽高、圆角、底色、球上的字）+ 内容透明度，全部由 p 算出；只改 RenderNode / 轮廓，不排版。 */
+        private fun applyMorph(p: Float) {
+            morphP = p
+            val ball = ballBox()
+            val s = CapsuleMorph.shape(ball, cardLocalBox(), p)
+            shell.setShape(s, CapsuleMorph.radius(cardCorner, p, s), CapsuleMorph.fill(st.ball, st.card, p), dot.labelText, CapsuleMorph.labelAlpha(p))
+            val a = CapsuleMorph.contentAlpha(p, morphOpening)
+            card.alpha = a; grips.alpha = a
         }
 
-        /** 唯一的卡片动画：从当前进度走到 [to]，展开减速、收起加速，时长按剩余距离比例缩短（中途反向不跳）。 */
-        private fun animateCard(to: Float, end: (() -> Unit)? = null) {
-            cardAnim?.cancel(); cardAnim = null
-            val opening = to > cardProgress
-            val ms = (OverlayMotion.duration(if (opening) OverlayMotion.IN_MS else OverlayMotion.OUT_MS, st.motion) * kotlin.math.abs(to - cardProgress)).toLong()
-            if (ms <= 0L) { setCardProgress(to); end?.invoke(); return }
-            cardOrigin()
-            cardAnim = android.animation.ValueAnimator.ofFloat(cardProgress, to).apply {
-                duration = ms; interpolator = if (opening) decel else accel
-                addUpdateListener { setCardProgress(it.animatedValue as Float) }
+        /** 吐出：从当前进度（球 = 0）按弹簧走到 1，带初速度 [v0]。 */
+        private fun spitOut(v0: Float) {
+            morphAnim?.cancel(); morphAnim = null
+            val resp = CapsuleMorph.response(st.motion)
+            if (resp <= 0f) { endExpand(); return }
+            val spring = CapsuleMorph.Spring(morphP, 1f, v0, resp)
+            val secs = spring.settleSeconds().coerceAtLeast(0.016f)
+            morphing = true; morphOpening = true
+            updateTouchRegion()
+            val gen = ++morphGen
+            morphAnim = android.animation.ValueAnimator.ofFloat(0f, secs).apply {
+                duration = (secs * 1000).toLong(); interpolator = linear
+                addUpdateListener { applyMorph(spring.value(it.animatedValue as Float)) }
                 addListener(object : android.animation.AnimatorListenerAdapter() {
                     private var cancelled = false
                     override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
-                    override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelled) end?.invoke() }
+                    override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelled && gen == morphGen) endExpand() }
                 })
                 start()
             }
-            // 悬浮窗偶尔拿不到后续帧（Mika #323 同类问题）：超时直接落位，卡片不会停在半开 / 半收。
-            val gen = ++cardGen
-            scope.launch {
-                delay(ms + 500)
-                if (gen == cardGen && cardProgress != to && cardAnim?.isRunning != true) { setCardProgress(to); end?.invoke() }
+            // 悬浮窗偶尔拿不到后续帧（Mika #323 同类问题）：超时直接落位，卡片不会停在半开。
+            scope.launch { delay((secs * 1000).toLong() + 500); if (gen == morphGen && morphing && morphOpening && morphAnim?.isRunning != true) endExpand() }
+        }
+
+        private fun endExpand() {
+            morphing = false; morphP = 1f
+            card.alpha = 1f; grips.alpha = 1f
+            stageSettle()
+        }
+
+        /** 吸入：从当前进度按三次方加速曲线收进球心（内容先淡出，末段加速被吞没），[end] 在形状正好等于球时调用。 */
+        private fun swallow(end: () -> Unit) {
+            morphAnim?.cancel(); morphAnim = null
+            val from = if (morphing) morphP.coerceIn(0f, 1.05f) else 1f
+            val ms = CapsuleMorph.swallowMs(from.coerceAtMost(1f), st.motion)
+            if (ms <= 0L || !cardFrame.isAttachedToWindow) { end(); return }
+            stageFullOn()
+            morphing = true; morphOpening = false
+            updateTouchRegion()
+            val gen = ++morphGen
+            morphAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = ms; interpolator = linear
+                addUpdateListener { applyMorph(CapsuleMorph.swallow(from, it.animatedValue as Float)) }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    private var cancelled = false
+                    override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
+                    override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelled && gen == morphGen) { morphP = 0f; end() } }
+                })
+                start()
             }
+            scope.launch { delay(ms + 500); if (gen == morphGen && morphing && !morphOpening && morphAnim?.isRunning != true) { morphP = 0f; end() } }
+        }
+
+        private fun removeStage() {
+            morphAnim?.cancel(); morphAnim = null
+            morphing = false; gestureOn = false
+            if (cardFrame.isAttachedToWindow) runCatching { wm.removeView(cardFrame) }
         }
 
         private fun expand(withControls: Boolean = false) {
@@ -1199,32 +1412,37 @@ object PhoneCapsule {
             if (model.mode != BallPanelModel.Mode.Panel) return
             // m2.25：控制行按状态常驻，「更多」默认收起；withControls 不再打开「更多」（球单击就是展开卡片）。
             controlsShown = false
-            moreBox.visibility = View.GONE
+            moreScroll.visibility = View.GONE
+            attachMenuShown(false)
             applyChatMode()
-            applyPreviewSize(savedPreviewW(currentOrientation()))
             placePanel()
-            // 窗口一次就是最终大小和位置；内容从球那一侧长出来（只动图层，不逐帧改窗口）。
-            val reuse = cardFrame.isAttachedToWindow // 收起动画还没播完又展开：原地反向，不摘窗口、不闪
-            if (reuse) { cardAdded = true; runCatching { wm.updateViewLayout(cardFrame, cardParams) } }
-            else {
-                setCardProgress(if (st.motion > 0f) 0f else 1f)
-                runCatching { wm.addView(cardFrame, cardParams); cardAdded = true }
-            }
+            val animate = st.motion > 0f
+            // 收起还没吸完又展开：原地反向（同一个窗口、同一个形状），不摘窗口、不闪。
+            val reuse = cardFrame.isAttachedToWindow
             hideBall()
-            if (st.motion > 0f) {
-                if (reuse) animateCard(1f)
-                // 刚加上的窗口第一帧要排版、分配缓冲，最慢：等它画完（透明）再起步，动画头几帧不被吃掉。
-                else cardFrame.post { cardFrame.postOnAnimation { if (cardAdded) animateCard(1f) } }
+            stageFullOn()
+            if (reuse) {
+                cardAdded = true
+                if (animate) spitOut(0f) else endExpand()
+            } else {
+                if (animate) { morphing = true; morphOpening = true; applyMorph(0f) } else { morphing = false; card.alpha = 1f; grips.alpha = 1f; layoutCard() }
+                runCatching { wm.addView(cardFrame, cardParams); cardAdded = true }
+                if (!cardAdded) { showBall(instant = true); return }
+                if (animate) {
+                    // 新窗口第一帧（形状 = 球，与球重合）画完，再把球藏起、开始吐出：交接那一帧看不出两样东西。
+                    cardFrame.post { cardFrame.postOnAnimation { if (cardAdded && morphing) { dot.face = 0f; spitOut(CapsuleMorph.EXPAND_V0) } } }
+                } else { dot.face = 0f; endExpand() }
             }
+            // 窗口挂上后第一时间把可触摸区收到卡片（Android 14+，否则铺满的透明舞台会挡住下面的 App）。
+            cardFrame.post { updateTouchRegion() }
             bindPreview()
             tickJob?.cancel()
             tickJob = scope.launch { while (isActive) { tick(); delay(1_000) } }
-            card.post { clampPanel() }
         }
 
         /**
-         * Minimize to the ball (double tap / 「—」): stops rendering. An automatic takeover (自由操作) is handed back first;
-         * a takeover the user made sticky with 「接管」 is refused (the picture is the only way to operate).
+         * Minimize to the ball (✕ / double tap / 下滑标题栏 / 点卡片外 / 「更多」里的收起): every entry is swallowed into the
+         * ball. An automatic takeover (自由操作) is handed back first; a takeover the user made sticky with 「接管」 is refused.
          */
         private fun collapse() {
             if (autoTakeover.mode == AutoTakeoverModel.Mode.Auto && controller.manual.active.value != null) {
@@ -1238,14 +1456,16 @@ object PhoneCapsule {
 
         private fun closePanel() {
             focusable(false)
+            attachMenuShown(false)
             tickJob?.cancel(); tickJob = null
             unbindPreview()
             if (cardAdded) {
                 cardAdded = false
-                // 收回到球那一侧（同一个原点、同一条进度），播完才移除窗口，球再在原处淡回。
+                updateTouchRegion()
+                // 吸进球心；形状正好变成球的那一帧，球原地出现（不淡入），下一帧摘掉卡片窗口。
                 if (st.motion > 0f && cardFrame.isAttachedToWindow) {
-                    animateCard(0f) { if (!cardAdded) { runCatching { wm.removeView(cardFrame) }; showBall() } }
-                } else { runCatching { wm.removeView(cardFrame) }; showBall() }
+                    swallow { if (!cardAdded) { showBall(instant = true); cardFrame.postOnAnimation { if (!cardAdded) removeStage() } } }
+                } else { removeStage(); showBall(instant = true) }
             }
             model.takeoverChanged(controller.manual.active.value != null)
             if (model.mode == BallPanelModel.Mode.Panel) model.collapse()
@@ -1265,10 +1485,135 @@ object PhoneCapsule {
         /** Panel input: answer the open question, else steer the running task (CU3/RT18). */
         private fun submit() {
             val text = input.text?.toString()?.trim().orEmpty()
-            if (text.isEmpty()) return
+            if (text.isEmpty() && pendingFiles.isEmpty) return
+            if (!pendingFiles.isEmpty) return sendWithAttachments(text)
             input.setText("")
             focusable(false)
             deliver(text, voice = false)
+        }
+
+        /**
+         * m2.26 带附件发送：与主对话页同一条链路——任务在跑就插话（dsh `session/prompt mode=steer`，内容里带 image / file 块），
+         * 否则作为新消息发出。发出成功才清掉这些附件和输入框（失败时都还在，可以重试）。附件不回答「待回答的问题」。
+         */
+        private fun sendWithAttachments(text: String) {
+            val sid = currentSid() ?: return toast("先在 Hoshino 里开一个对话")
+            val files = pendingFiles.list
+            if (pendingFiles.hasImages && !modelSeesImages()) return toast("当前模型未开启视觉：去掉图片，或在 Hoshino 的模型设置里开启")
+            val body = CapsuleAttachments.textFor(text, files)
+            focusable(false)
+            scope.launch(Dispatchers.IO) {
+                val running = Hoshino.client.sessions.value.firstOrNull { it.id == sid }?.running == true
+                runCatching { if (running) Hoshino.client.steer(sid, body, files) else Hoshino.client.send(sid, body, files, options(sid)) }
+                    .onSuccess { withContext(Dispatchers.Main) { pendingFiles.sent(files); if (input.text?.toString()?.trim() == text) input.setText(""); renderChips() } }
+                    .onFailure { withContext(Dispatchers.Main) { toast("没有发出去：" + (it.message ?: "")) } }
+            }
+        }
+
+        private fun modelSeesImages(): Boolean = runCatching {
+            val ref = Hoshino.client.routing.value.main ?: return@runCatching true
+            Hoshino.client.providers.value.firstOrNull { it.id == ref.providerId }?.models?.firstOrNull { it.id == ref.modelId }?.vision ?: true
+        }.getOrDefault(true)
+
+        // ---------- m2.26 添加图片或文件 ----------
+
+        /** 选择器开着时卡片隐藏且不可触摸（选择器在悬浮层下面），选完原样回来。 */
+        private var hiddenForPick = false
+
+        private fun toggleAttachMenu() = attachMenuShown(attachMenu.visibility != View.VISIBLE)
+
+        private fun attachMenuShown(on: Boolean) {
+            if ((attachMenu.visibility == View.VISIBLE) == on) return
+            attachMenu.visibility = if (on) View.VISIBLE else View.GONE
+            if (on && st.motion > 0f) { attachMenu.alpha = 0f; attachMenu.animate().alpha(1f).setDuration(OverlayMotion.duration(OverlayMotion.FADE_MS, st.motion)).setInterpolator(decel).start() }
+        }
+
+        private fun pick(source: CapsuleAttachInbox.Source) {
+            attachMenuShown(false)
+            if (pendingFiles.list.size >= CapsuleAttachments.MAX) return toast("最多 ${CapsuleAttachments.MAX} 个附件")
+            focusable(false)
+            if (!CapsuleAttachInbox.start(ctx, source)) return toast("打不开系统选择器")
+            setHiddenForPick(true)
+            // 万一蹦床没起来（被系统拦下）：几秒后还没结果、前台也不是选择器 / Hoshino，就把卡片放回来。
+            scope.launch {
+                delay(PICK_START_TIMEOUT_MS)
+                if (CapsuleAttachInbox.picking && foreground.value != ctx.packageName && foreground.value?.let { it.contains("media") || it.contains("documentsui") || it.contains("photopicker") } != true) {
+                    CapsuleAttachInbox.deliver(CapsuleAttachInbox.Result(emptyList()))
+                }
+            }
+        }
+
+        private fun setHiddenForPick(on: Boolean) {
+            hiddenForPick = on
+            cardFrame.visibility = if (on) View.INVISIBLE else View.VISIBLE
+            cardParams.flags = if (on) cardParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else cardParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            if (cardFrame.isAttachedToWindow) runCatching { wm.updateViewLayout(cardFrame, cardParams) }
+            updateTouchRegion()
+        }
+
+        private fun attachResult(r: CapsuleAttachInbox.Result) {
+            if (hiddenForPick) setHiddenForPick(false)
+            refreshVisibility()
+            r.error?.let { toast(it) }
+            if (r.attachments.isEmpty()) return
+            val added = pendingFiles.add(r.attachments)
+            if (added < r.attachments.size) toast("最多 ${CapsuleAttachments.MAX} 个附件，多出的没加")
+            if (r.attachments.any { it.kind == AttachmentKind.Image } && !modelSeesImages()) toast("当前模型未开启视觉，图片发不出去")
+            renderChips()
+        }
+
+        /** 输入框上方的附件 chip：图片 = 缩略图 + 名字，文件 = 文件图标 + 名字；右侧 ✕ 删除。 */
+        private fun renderChips() {
+            chipList.removeAllViews()
+            val items = pendingFiles.list
+            chipsRow.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+            for ((i, a) in items.withIndex()) {
+                val image = a.kind == AttachmentKind.Image || a.kind == AttachmentKind.Camera
+                val thumb: View = if (image) ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = GradientDrawable().apply { cornerRadius = px(8).toFloat(); setColor(st.stroke) }
+                    clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                    loadThumb(this, a.id)
+                } else GlyphView(ctx, Glyph.File, st.ink2, 0)
+                val chip = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(px(6), 0, 0, 0)
+                    background = GradientDrawable().apply { cornerRadius = px(CHIP_DP).toFloat(); setColor(st.fill) }
+                    contentDescription = (if (image) "图片 " else "文件 ") + a.name
+                    addView(thumb, LinearLayout.LayoutParams(px(28), px(28)))
+                    addView(TextView(ctx).apply {
+                        text = CapsuleAttachments.chipLabel(a.name); textSize = 13f; setTextColor(st.ink); maxLines = 1
+                        setPadding(px(6), 0, 0, 0)
+                    }, LinearLayout.LayoutParams(-2, -2))
+                    addView(GlyphView(ctx, Glyph.CloseSmall, st.ink3, 0).apply {
+                        contentDescription = "移除 " + a.name; isClickable = true
+                        setOnClickListener { pendingFiles.remove(a.id); runCatching { File(File(ctx.cacheDir, "imports"), a.id).delete() }; renderChips() }
+                    }, LinearLayout.LayoutParams(px(CHIP_DP), px(CHIP_DP)))
+                }
+                chipList.addView(chip, LinearLayout.LayoutParams(-2, px(CHIP_DP)).apply { if (i > 0) leftMargin = px(CapsuleStyle.GAP_DP) })
+            }
+            updateSendButton()
+            if (items.isNotEmpty()) chipsRow.post { chipsRow.fullScroll(View.FOCUS_RIGHT) }
+        }
+
+        private fun loadThumb(v: ImageView, id: String) {
+            scope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val f = File(File(ctx.cacheDir, "imports"), id)
+                        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeFile(f.path, o)
+                        var sample = 1; while (maxOf(o.outWidth, o.outHeight) / sample > px(56)) sample *= 2
+                        android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                    }.getOrNull()
+                }
+                if (bmp != null) v.setImageBitmap(bmp)
+            }
+        }
+
+        private fun updateSendButton() {
+            val show = !pendingFiles.isEmpty || !input.text.isNullOrBlank()
+            if ((sendButton.visibility == View.VISIBLE) != show) sendButton.visibility = if (show) View.VISIBLE else View.GONE
         }
 
         /**
@@ -1317,9 +1662,9 @@ object PhoneCapsule {
          * (OCR when thin) and screenshot, then send both to the conversation. Secure screens send only the app name.
          */
         private fun sendScreen() {
-            val sid = Hoshino.client.preferredSessionId ?: return toast("先在 Hoshino 里开一个对话")
+            val sid = currentSid() ?: return toast("先在 Hoshino 里开一个对话")
             scope.launch {
-                if (controller.manual.active.value == null) collapse()
+                // m2.26：卡片不收起，只在截屏那两帧藏起来（截完原样回来）。
                 dot.visibility = View.INVISIBLE
                 cardFrame.visibility = View.INVISIBLE
                 delay(2 * 17L + 30)
@@ -1344,11 +1689,33 @@ object PhoneCapsule {
             }
         }
 
+        /** 输入框有焦点（键盘开着）：点卡片外不收起（点键盘也算外面）。 */
+        private var typing = false
+        private var liftAnim: android.animation.ValueAnimator? = null
+
         private fun focusable(on: Boolean) {
-            if (!cardAdded) return
+            if (!cardAdded) { typing = false; if (imeLift != 0f) { imeLift = 0f; layoutCard() }; return }
+            typing = on
             cardParams.flags = if (on) cardParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv() else cardParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            cardParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+            // 悬浮层在输入法之上、拿不到输入法高度：打字时卡片底边高于屏幕 [IME_TOP] 处（临时上移，不保存），收起键盘回原位。
+            cardParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             runCatching { wm.updateViewLayout(cardFrame, cardParams) }
+            val dm = ctx.resources.displayMetrics
+            val bottom = cardY + (if (card.height > 0) card.height else cardH)
+            val target = if (on) (bottom - dm.heightPixels * IME_TOP).coerceIn(0f, (cardY - edge).coerceAtLeast(0f)) else 0f
+            if (target == imeLift) return
+            liftAnim?.cancel()
+            val ms = OverlayMotion.duration(if (on) OverlayMotion.IN_MS else OverlayMotion.OUT_MS, st.motion)
+            if (ms <= 0L) { imeLift = target; if (gestureOn || alwaysFull) layoutCard() else fitWindow(); return }
+            stageFullOn()
+            liftAnim = android.animation.ValueAnimator.ofFloat(imeLift, target).apply {
+                duration = ms; interpolator = if (on) decel else accel
+                addUpdateListener { imeLift = it.animatedValue as Float; layoutCard() }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(a: android.animation.Animator) { stageSettle() }
+                })
+                start()
+            }
         }
 
         /**
@@ -1483,7 +1850,7 @@ object PhoneCapsule {
             model.takeoverChanged(false)
             closePanel()
             // 服务要走了：不等收起动画，立即摘掉卡片窗口。
-            cardAnim?.cancel(); faceAnim?.cancel(); snapAnim?.cancel()
+            morphAnim?.cancel(); liftAnim?.cancel(); faceAnim?.cancel(); snapAnim?.cancel()
             if (cardFrame.isAttachedToWindow) runCatching { wm.removeViewImmediate(cardFrame) }
             if (dotAdded) runCatching { wm.removeView(dot) }
             dotAdded = false
@@ -1515,6 +1882,13 @@ object PhoneCapsule {
             const val CHAT_MIN_DP = 160
             const val CHAT_MAX_DP = 360
             const val PASTE_SETTLE_MS = 300L
+            /** 附件 chip 高度。 */
+            const val CHIP_DP = 40
+            /** 标题栏往下一甩（≥ 这个速度，dp/s）= 收起。 */
+            const val FLING_DOWN_DP = 1400
+            /** 打字时卡片底边不低于屏幕这个比例（输入法大约占下面 40%）。 */
+            const val IME_TOP = 0.52f
+            const val PICK_START_TIMEOUT_MS = 4_000L
         }
     }
 }
