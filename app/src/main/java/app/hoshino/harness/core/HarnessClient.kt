@@ -117,7 +117,11 @@ interface HarnessClient {
     suspend fun installPluginFromZip(archive: java.io.File, name: String): Result<Plugin> = Result.failure(UnsupportedOperationException("即将支持"))
     /** 插件市场（与电脑版 DSH「发现」相同的 format 1 插件索引）：sources / source-add / source-remove / query / plugin。 */
     suspend fun market(op: String, args: org.json.JSONObject = org.json.JSONObject()): org.json.JSONObject = throw UnsupportedOperationException("插件市场需要真实内核")
-    suspend fun installFromMarket(source: String, name: String, version: String?): Result<Plugin> = Result.failure(UnsupportedOperationException("插件市场需要真实内核"))
+    suspend fun installFromMarket(source: String, name: String, version: String?, force: Boolean = false): Result<Plugin> = Result.failure(UnsupportedOperationException("插件市场需要真实内核"))
+    /** m2.29：卸载从市场装的插件（卸载 + 删文件 + 删记录）。 */
+    suspend fun uninstallFromMarket(name: String): Result<Unit> = Result.failure(UnsupportedOperationException("插件市场需要真实内核"))
+    /** m2.29：插件说明（npm README），取不到为 null。 */
+    suspend fun marketReadme(name: String): String? = null
     suspend fun removePlugin(pluginId: String)
     suspend fun readPluginConfig(pluginId: String): String
     suspend fun writePluginConfig(pluginId: String, content: String)
