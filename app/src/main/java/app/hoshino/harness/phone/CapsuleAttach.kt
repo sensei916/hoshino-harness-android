@@ -11,9 +11,12 @@ import androidx.lifecycle.lifecycleScope
 import app.hoshino.harness.core.AppMedia
 import app.hoshino.harness.core.Attachment
 import app.hoshino.harness.core.AttachmentKind
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 import kotlinx.coroutines.launch
 
 /**
@@ -60,29 +63,113 @@ class CapsuleAttachments {
 }
 
 /**
- * 悬浮窗 → 系统选择器 → 回到悬浮卡 的中转（进程内单例）。
+ * 悬浮窗 → 系统选择器 → 回到悬浮卡 的中转。
  * 选择器只能由 Activity 拉起，所以用透明蹦床 [AttachPickActivity]：单独的 taskAffinity、不进最近任务，
  * 选完（或取消）就 finish，用户回到原来的 App，悬浮卡还开着，不会被带回 Hoshino 主界面。
+ *
+ * m2.27：
+ *  - 挂起状态由 [CapsulePickFlow] 管（结果回传 / 蹦床生命周期 / 用户操作 结束，不看前台包名）；
+ *  - 结果先写进 filesDir/capsule/pick-result.json 再通知（[pending] 是 StateFlow，不会因为暂时没有订阅者丢掉），
+ *    进程在选图期间被系统杀掉、蹦床重建交回结果后，悬浮层重新起来时从文件里取回，回到卡片；
+ *  - 蹦床本身的窗口不算「Hoshino 在前台」（[isTrampoline]）。
  */
 object CapsuleAttachInbox {
     enum class Source(val key: String) { Photo("photo"), File("file") }
-    data class Result(val attachments: List<Attachment>, val error: String? = null)
+    data class Result(val attachments: List<Attachment>, val error: String? = null, val at: Long = System.currentTimeMillis())
 
-    /** 选择器开着：悬浮卡暂时隐藏，前台变成 Hoshino（蹦床）也不收起。 */
-    @Volatile var picking: Boolean = false
-        private set
-    private val _results = MutableSharedFlow<Result>(extraBufferCapacity = 4)
-    val results: SharedFlow<Result> = _results.asSharedFlow()
+    val flow = CapsulePickFlow()
+    /** 挂起状态有变化（开始 / 蹦床起来 / 结束）时 +1，悬浮层据此刷新。 */
+    private val _changes = MutableStateFlow(0L)
+    val changes: StateFlow<Long> = _changes.asStateFlow()
+    private val _pending = MutableStateFlow<Result?>(null)
+    /** 等悬浮卡收下的结果（持久化）。 */
+    val pending: StateFlow<Result?> = _pending.asStateFlow()
+
+    @Volatile private var loaded = false
+    private fun file(ctx: Context) = File(ctx.filesDir, "capsule/pick-result.json")
+
+    /** 兼容 m2.26 调用方。 */
+    val picking: Boolean get() = synchronized(flow) { flow.hidesCard }
+    val holdsCard: Boolean get() = synchronized(flow) { flow.holdsCard }
+
+    private fun bump(event: String) { _changes.value = _changes.value + 1; OverlayLog.add("pick: $event → ${flow.phase}") }
+
+    /** 进程（重新）起来时读一次持久化的结果。 */
+    fun load(ctx: Context) {
+        if (loaded) return
+        loaded = true
+        val f = file(ctx)
+        val r = runCatching { decode(f.readText()) }.getOrNull()
+        if (r == null || System.currentTimeMillis() - r.at > CapsulePickFlow.PERSIST_TTL_MS) { f.delete(); return }
+        if (_pending.value == null) { _pending.value = r; OverlayLog.add("pick: restored ${r.attachments.size} from disk") }
+    }
 
     fun start(ctx: Context, source: Source): Boolean {
-        picking = true
+        load(ctx)
+        synchronized(flow) { if (!flow.start(System.currentTimeMillis())) return false }
+        bump("start ${source.key}")
         val i = Intent(ctx, AttachPickActivity::class.java)
             .putExtra(AttachPickActivity.EXTRA_SOURCE, source.key)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
-        return runCatching { ctx.startActivity(i) }.onFailure { picking = false }.isSuccess
+        return runCatching { ctx.startActivity(i) }.onFailure { synchronized(flow) { flow.launchFailed() }; bump("launch failed: ${it.javaClass.simpleName}") }.isSuccess
     }
 
-    fun deliver(r: Result) { picking = false; _results.tryEmit(r) }
+    fun trampolineCreated() { synchronized(flow) { flow.trampolineCreated(System.currentTimeMillis()) }; bump("trampoline up") }
+
+    fun trampolineDestroyed(ctx: Context) {
+        val needEmpty = synchronized(flow) { flow.trampolineDestroyed(System.currentTimeMillis()) }
+        if (needEmpty) offer(ctx, Result(emptyList()), viaFlow = false)
+        bump("trampoline gone")
+    }
+
+    /** 蹦床交回结果：先落盘再通知。 */
+    fun deliver(ctx: Context, r: Result) {
+        val accept = synchronized(flow) { flow.result(System.currentTimeMillis(), r.attachments.isEmpty() && r.error == null) }
+        if (accept) offer(ctx, r, viaFlow = false)
+        bump("result ${r.attachments.size}${if (r.error != null) " error" else ""}")
+    }
+
+    private fun offer(ctx: Context, r: Result, @Suppress("UNUSED_PARAMETER") viaFlow: Boolean) {
+        if (r.attachments.isNotEmpty()) runCatching { file(ctx).apply { parentFile?.mkdirs() }.writeText(encode(r)) }
+        // 已有未收下的非空结果时，空结果不覆盖它。
+        val cur = _pending.value
+        if (cur != null && cur.attachments.isNotEmpty() && r.attachments.isEmpty()) return
+        _pending.value = r
+    }
+
+    /** 用户点了球 / 主动取消。 */
+    fun userCancel() { synchronized(flow) { flow.userCancel(System.currentTimeMillis()) }; bump("user cancel") }
+
+    /** 定时检查（悬浮层按 [nextCheckAt] 调）。超时 → 空结果，卡片回来。 */
+    fun tick(ctx: Context) {
+        val timedOut = synchronized(flow) { flow.tick(System.currentTimeMillis()) }
+        if (timedOut) {
+            val why = if (flow.lastEnd == CapsulePickFlow.End.LaunchTimeout) "选择器没有打开。小米/澎湃 OS 请在 应用设置 → 权限 里允许 Hoshino「后台弹出界面」" else null
+            offer(ctx, Result(emptyList(), why), viaFlow = false); bump("timeout")
+        } else _changes.value = _changes.value + 1
+    }
+    fun nextCheckAt(): Long? = synchronized(flow) { flow.nextCheckAt() }
+
+    /** 悬浮卡收下结果：清掉内存与磁盘。 */
+    fun consume(ctx: Context): Result? {
+        val r = _pending.value ?: return null
+        _pending.value = null
+        runCatching { file(ctx).delete() }
+        return r
+    }
+
+    fun isTrampoline(className: CharSequence?): Boolean = className?.toString() == AttachPickActivity::class.java.name
+
+    internal fun encode(r: Result): String = JSONObject().put("at", r.at).put("error", r.error ?: JSONObject.NULL)
+        .put("items", JSONArray().apply { r.attachments.forEach { a -> put(JSONObject().put("id", a.id).put("name", a.name).put("kind", a.kind.name).put("size", a.sizeLabel)) } })
+        .toString()
+
+    internal fun decode(s: String): Result {
+        val o = JSONObject(s)
+        val items = o.getJSONArray("items")
+        val list = (0 until items.length()).map { i -> items.getJSONObject(i).let { Attachment(it.getString("id"), it.getString("name"), runCatching { AttachmentKind.valueOf(it.getString("kind")) }.getOrDefault(AttachmentKind.File), it.optString("size")) } }
+        return Result(list, if (o.isNull("error")) null else o.optString("error"), o.optLong("at"))
+    }
 }
 
 /** 透明蹦床：拉起系统照片选择器（多选 ≤ 9）或文件选择器（任意类型、多选），复制进 cache/imports 后交回悬浮卡。 */
@@ -93,7 +180,10 @@ class AttachPickActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState != null) return // 进程内重建：选择器结果会回到这一个实例
+        CapsuleAttachInbox.load(applicationContext)
+        CapsuleAttachInbox.trampolineCreated()
+        delivered = savedInstanceState?.getBoolean(KEY_DELIVERED) == true
+        if (savedInstanceState != null) return // 重建（含进程被杀后重建）：选择器结果会回到这一个实例
         val ok = runCatching {
             when (intent.getStringExtra(EXTRA_SOURCE)) {
                 CapsuleAttachInbox.Source.File.key -> files.launch(arrayOf("*/*"))
@@ -103,8 +193,10 @@ class AttachPickActivity : ComponentActivity() {
         if (ok.isFailure) finishWith(CapsuleAttachInbox.Result(emptyList(), "打不开选择器：" + (ok.exceptionOrNull()?.message ?: "")))
     }
 
-    private fun done(uris: List<Uri>, kind: AttachmentKind) {
-        if (uris.isEmpty()) return finishWith(CapsuleAttachInbox.Result(emptyList()))
+    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); outState.putBoolean(KEY_DELIVERED, delivered) }
+
+    private fun done(uris: List<Uri>?, kind: AttachmentKind) {
+        if (uris.isNullOrEmpty()) return finishWith(CapsuleAttachInbox.Result(emptyList()))
         lifecycleScope.launch {
             val media = AppMedia(applicationContext)
             val out = ArrayList<Attachment>()
@@ -116,15 +208,16 @@ class AttachPickActivity : ComponentActivity() {
     }
 
     private fun finishWith(r: CapsuleAttachInbox.Result) {
-        if (!delivered) { delivered = true; CapsuleAttachInbox.deliver(r) }
-        finish()
+        if (!delivered) { delivered = true; CapsuleAttachInbox.deliver(applicationContext, r) }
+        if (!isFinishing) finish()
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
     override fun onDestroy() {
-        if (isFinishing && !delivered) { delivered = true; CapsuleAttachInbox.deliver(CapsuleAttachInbox.Result(emptyList())) }
+        // 只在真正结束时算「蹦床走了」；转屏等重建不算（configChanges 已覆盖常见情况）。
+        if (isFinishing || !isChangingConfigurations) CapsuleAttachInbox.trampolineDestroyed(applicationContext)
         super.onDestroy()
     }
 
-    companion object { const val EXTRA_SOURCE = "source" }
+    companion object { const val EXTRA_SOURCE = "source"; private const val KEY_DELIVERED = "delivered" }
 }

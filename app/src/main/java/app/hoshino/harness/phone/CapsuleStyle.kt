@@ -28,6 +28,14 @@ data class CapsuleStyle(
     val danger: Int = if (dark) 0xFFFF453A.toInt() else 0xFFE0302A.toInt(),
     /** 卡片阴影色（深色不用阴影，只靠描边）。 */
     val shadow: Int = if (dark) 0 else 0x2E000000,
+    /**
+     * m2.27 主操作色（用户 2026-12-01 20:51「白色为主，蓝色只作点缀」）：主按钮改墨色实心（浅色 #1D1D1F / 深色 #F5F5F7），
+     * 蓝色 [accent] 只留给图标、链接、选中态、发送键与进度点。
+     */
+    val primary: Int = if (dark) 0xFFF5F5F7.toInt() else 0xFF1D1D1F.toInt(),
+    val onPrimary: Int = if (dark) 0xFF000000.toInt() else 0xFFFFFFFF.toInt(),
+    /** m2.27 用户气泡：浅灰底 + 正文色（原来是整块蓝），AI 回答无底。 */
+    val userBubble: Int = if (dark) 0xFF2C2C2E.toInt() else 0xFFF2F2F7.toInt(),
 ) {
     val cornerDp: Int get() = CARD_CORNER_DP
     val bubbleDp: Int get() = 18

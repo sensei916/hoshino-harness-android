@@ -528,6 +528,7 @@ fun AboutScreen(onBack: () -> Unit) {
             ListRow("第三方许可", subtitle = "Jetpack Compose、Kotlin Coroutines、Shizuku API、Mika（Apache-2.0）等", showChevron = false)
         }
         RunStatsEntry()
+        CrashLogEntry()
         Spacer(Modifier.heightIn(min = 24.dp))
     }
 }

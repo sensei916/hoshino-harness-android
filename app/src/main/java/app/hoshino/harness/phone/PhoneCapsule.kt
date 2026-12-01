@@ -104,6 +104,9 @@ object PhoneCapsule {
     }
 
     fun foregroundChanged(pkg: String) { host?.foreground(pkg) }
+    /** m2.27：当前悬浮层状态（诊断 / self_inspect 用）。 */
+    @Volatile var state: OverlayState? = null
+        internal set
 
     /**
      * m2.9.4: in-app virtual screen surfaces (page / chat mini window) currently shown. While any is shown the floating
@@ -221,6 +224,8 @@ object PhoneCapsule {
         }
         /** 待发附件：缩略图 / 文件名 chip，可删，发出成功才清掉。 */
         private val pendingFiles = CapsuleAttachments()
+        /** m2.27：悬浮层唯一状态机（Ball / Expanding / Card / Picking / Collapsing / Hidden），所有转移经它校验并记日志。 */
+        private val overlay = OverlayState().also { PhoneCapsule.state = it }
         private val chipList = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         private val chipsRow = android.widget.HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; visibility = View.GONE; isClickable = true
@@ -280,7 +285,6 @@ object PhoneCapsule {
         }
         /** m2.26：画面按源宽高比放进中间区（卡片怎么缩放，画面都自适应）。 */
         private val previewArea = AspectBox(ctx).apply { addView(previewBox) }
-        private val fpsLabel = ui.caption(color = st.ink3).apply { textSize = 12f; maxLines = 2 }
         /** 状态行：当前一步 + 计时，一行。 */
         private val current = ui.caption(color = st.ink2)
         private val steps = ui.caption(color = st.ink3).apply { textSize = 12f; maxLines = 4; setLineSpacing(px(2).toFloat(), 1f) }
@@ -310,25 +314,22 @@ object PhoneCapsule {
         }
         private val takeButton = ui.pill("接管", CapsuleWidgets.Kind.Primary) { toggleTakeover() }
         private val stopButton = ui.pill("停止", CapsuleWidgets.Kind.Danger) { stopTask() }
-        private val modeButton = ui.pill("显示：智能") { val m = ballMode.cycle(); toast("悬浮球：${m.label} · ${m.hint}") }
         private val orientationButtons = OrientationMode.entries.associateWith { m -> ui.pill(m.label) { controller.setOrientationMode(m) }.apply { setPadding(px(6), 0, px(6), 0) } }
-        private val fpsValue = ui.caption(color = st.ink).apply { gravity = Gravity.CENTER; textSize = 15f }
         private fun groupLabel(text: String) = ui.caption(text, st.ink3).apply { textSize = 12f; setPadding(px(4), px(12), 0, px(6)) }
         /** 只在有虚拟屏时才有意义的设置（方向、帧率、缩放复位、预览诊断）。 */
         private val screenSettings = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             addView(groupLabel("画面方向"))
             addView(ui.row(CapsuleStyle.GAP_DP, *orientationButtons.values.toTypedArray()))
-            addView(groupLabel("帧率"))
-            addView(ui.row(CapsuleStyle.GAP_DP, ui.pill("−") { stepFps(-FpsMath.STEP) }, fpsValue, ui.pill("+") { stepFps(FpsMath.STEP) }))
-            addView(fpsLabel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
+            // m2.27：帧率 ± 与「零拷贝预览」诊断行删掉（开发者向，普通用户不需要；帧率仍可在 设置 → 虚拟屏 调）。
         }
         /** m2.18/m2.25「更多」：默认收起；主操作只有 停止 / 接管，其余全部在这里。 */
         private val moreBox = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             addView(screenSettings)
             addView(groupLabel("悬浮球"))
-            addView(ui.row(CapsuleStyle.GAP_DP, ui.pill("本次任务隐藏") { snooze() }, modeButton))
+            // m2.27：「显示：智能」循环按钮删掉（与 设置 → 悬浮球 重复）；这里只留本次隐藏。
+            addView(ui.row(CapsuleStyle.GAP_DP, ui.pill("本次任务隐藏") { snooze() }))
             addView(groupLabel("卡片"))
             // m2.26：所有模式都能拖四个角 / 双指缩放；这里一键回到当前模式的默认大小。收起同样走「吸进球里」。
             addView(ui.row(CapsuleStyle.GAP_DP, ui.pill("恢复默认大小") { resetSize() }, ui.pill("收起为悬浮球") { collapse() }))
@@ -550,9 +551,9 @@ object PhoneCapsule {
                 val bubble = TextView(ctx).apply {
                     text = l.text.take(600); textSize = 15f
                     setLineSpacing(px(2).toFloat(), 1f)
-                    setTextColor(if (l.user) st.onAccent else st.ink)
+                    setTextColor(st.ink)
                     setPadding(px(if (l.user || st.answer != 0) 14 else 2), px(9), px(14), px(9))
-                    background = GradientDrawable().apply { cornerRadii = st.bubbleRadii(l.user, dp); setColor(if (l.user) st.accent else st.answer) }
+                    background = GradientDrawable().apply { cornerRadii = st.bubbleRadii(l.user, dp); setColor(if (l.user) st.userBubble else st.answer) }
                 }
                 l.status?.let { stText ->
                     // AI 这条上方的小灰字状态（没办成 / 已停止）。
@@ -644,7 +645,10 @@ object PhoneCapsule {
                 val loc = IntArray(2); v.getLocationOnScreen(loc)
                 if (alwaysFull && cardFrame.isAttachedToWindow && (loc[0] != originX || loc[1] != originY) && !morphing) { originX = loc[0]; originY = loc[1]; layoutCard() }
             }
-            scope.launch { CapsuleAttachInbox.results.collect { r -> attachResult(r) } }
+            // m2.27：选附件的挂起状态由 CapsulePickFlow 驱动；结果是持久化的 StateFlow（进程被杀重建后也能取回）。
+            CapsuleAttachInbox.load(ctx)
+            scope.launch { CapsuleAttachInbox.changes.collect { applyPickState() } }
+            scope.launch { CapsuleAttachInbox.pending.collect { r -> if (r != null) CapsuleAttachInbox.consume(ctx)?.let { attachResult(it) } } }
             takeInput.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_DONE) { sendTakeoverText(); true } else false }
             scope.launch { runCatching { Hoshino.client.events.collect(::onEvent) } }
             scope.launch {
@@ -668,13 +672,12 @@ object PhoneCapsule {
                 }
             }
             scope.launch { controller.orientationMode.collect { m -> orientationButtons.forEach { (k, b) -> b.setTextColor(if (k == m) st.accent else st.ink2); b.typeface = android.graphics.Typeface.create("sans-serif-medium", if (k == m) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL) } } }
-            scope.launch { PhoneDisplayFps.of(ctx).fps.collect { fpsValue.text = "$it fps" } }
             scope.launch { runCatching { Hoshino.client.sessions.collect { refreshVisibility() } } }
             // Collecting keeps DeviceState re-reading while "screen on but keyguard still up", so the ball comes back after unlock.
             scope.launch { device.locked.collect { refreshVisibility() } }
             scope.launch { PhoneConsent.of(ctx).state.collect { refreshVisibility() } }
             scope.launch { tuckSetting.on.collect { on -> if (!on) setTucked(false) else scheduleFade() } }
-            scope.launch { ballMode.mode.collect { m -> modeButton.text = "显示：${m.label}"; refreshVisibility() } }
+            scope.launch { ballMode.mode.collect { refreshVisibility() } }
             scope.launch { controller.state.collect { s -> if (s.status != PhoneTaskState.Status.Idle) lastPhoneAt = System.currentTimeMillis() else if (lastPhoneAt != null) lastPhoneAt = System.currentTimeMillis() } }
             // m2.9.2: rebind (and resize the window to the new aspect) whenever the display turns portrait ⇄ landscape.
             scope.launch {
@@ -713,8 +716,8 @@ object PhoneCapsule {
         private fun wanted(): Pair<Boolean, Boolean> {
             policyRecheck = null
             if (device.locked.value) return false to true
-            // m2.26：选附件时前台是系统选择器 / Hoshino 的透明蹦床，卡片暂时藏着但不收起。
-            if (CapsuleAttachInbox.picking && cardAdded) return true to false
+            // m2.27：选附件挂起期间（含结果刚回来的宽限期）卡片一律保留，不看前台是谁（治本「点添加图片后悬浮球消失」）。
+            if (CapsuleAttachInbox.holdsCard) return true to false
             val manual = controller.manual.active.value != null
             // m2.9.4: inside Hoshino (or while an in-app virtual screen is shown) the overlay never appears, even during a takeover.
             if (ownApp()) return false to true
@@ -758,7 +761,7 @@ object PhoneCapsule {
             hideJob?.cancel(); hideJob = null
             listOfNotNull(d.recheckAt, policyRecheck).minOrNull()?.let { at -> hideJob = scope.launch { delay((at - System.currentTimeMillis()).coerceAtLeast(0) + 16); refreshVisibility() } }
             if (d.changed) {
-                if (d.shown && !dotAdded) { runCatching { wm.addView(dot, dotParams); dotAdded = true }; scheduleFade() }
+                if (d.shown && !dotAdded) { runCatching { wm.addView(dot, dotParams); dotAdded = true }; if (dotAdded) overlay.on(OverlayState.Event.Show); scheduleFade() }
                 if (!d.shown) {
                     // 胶囊收起（进了 Hoshino、打开应用内虚拟屏、锁屏）：说到一半的话丢掉、麦克风放开，不和应用内的输入栏抢
                     capsuleVoice.abort()
@@ -767,7 +770,7 @@ object PhoneCapsule {
                     if (!own && controller.manual.active.value != null) controller.endManualTakeover()
                     if (immediate && !own) model.screenOff()
                     closePanel()
-                    if (dotAdded) { runCatching { wm.removeView(dot) }; dotAdded = false }
+                    if (dotAdded) { runCatching { wm.removeView(dot) }; dotAdded = false; overlay.on(OverlayState.Event.Hide) }
                 }
             } else if (d.shown && !dotAdded) {
                 runCatching { wm.addView(dot, dotParams); dotAdded = true }
@@ -917,24 +920,10 @@ object PhoneCapsule {
             scheduleFade()
         }
 
-        /** Elapsed time and the measured preview rate (zero-copy frames drawn per second). */
+        /** 用时（m2.27：预览帧率诊断行已删）。 */
         private fun tick() {
             val now = System.currentTimeMillis()
             elapsed.text = model.elapsedMs(now)?.let { BallPanelModel.formatElapsed(it) }.orEmpty()
-            val d = bound
-            fpsLabel.text = when {
-                d == null -> ""
-                usingFallback -> "兼容预览 · 上限 ${PhoneDisplayFps.of(ctx).fps.value} fps"
-                else -> {
-                    // Measured over >= ~1 s windows only (render() also calls tick, at arbitrary moments).
-                    if (lastFramesAt == 0L || now - lastFramesAt >= 900) {
-                        val frames = d.previewFrames
-                        if (lastFramesAt > 0) lastRate = (frames - lastFrames) * 1000 / (now - lastFramesAt)
-                        lastFrames = frames; lastFramesAt = now
-                    }
-                    "零拷贝预览 · ${lastRate} fps（上限 ${PhoneDisplayFps.of(ctx).fps.value}，画面不动时不重画）"
-                }
-            }
         }
 
         private fun showTakeover(on: Boolean) {
@@ -1112,11 +1101,6 @@ object PhoneCapsule {
             val (w, h) = CapsuleSize.default(dm.widthPixels, dm.heightPixels, dm.density, sizeMode(), landscape())
             applySize(w, h)
             card.post { onCardLaidOut(); savePosition() }
-        }
-
-        private fun stepFps(delta: Int) {
-            val fps = PhoneDisplayFps.of(ctx)
-            fps.set(fps.fps.value + delta)
         }
 
         private fun showControls(on: Boolean) {
@@ -1338,7 +1322,14 @@ object PhoneCapsule {
         }
 
         /** 一帧形变：外形（位置、宽高、圆角、底色、球上的字）+ 内容透明度，全部由 p 算出；只改 RenderNode / 轮廓，不排版。 */
+        /** m2.27：形变帧耗时自测（每次吐出 / 吸入结束写一行到 OverlayLog）。 */
+        // 服务 Context 不能 getDisplay()（Android 11+ 抛 UnsupportedOperationException），走 DisplayManager 取默认屏刷新率。
+        private val morphFrames by lazy {
+            val hz = runCatching { ctx.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY).refreshRate }.getOrNull()?.takeIf { it >= 30f } ?: 60f
+            FrameStats((1_000_000_000L / hz).toLong())
+        }
         private fun applyMorph(p: Float) {
+            morphFrames.frame(System.nanoTime())
             morphP = p
             val ball = ballBox()
             val s = CapsuleMorph.shape(ball, cardLocalBox(), p)
@@ -1372,6 +1363,8 @@ object PhoneCapsule {
         }
 
         private fun endExpand() {
+            if (morphFrames.frames > 0) { OverlayLog.add(morphFrames.summary("morph out")); morphFrames.reset() }
+            overlay.on(OverlayState.Event.Settled)
             morphing = false; morphP = 1f
             card.alpha = 1f; grips.alpha = 1f
             stageSettle()
@@ -1401,6 +1394,8 @@ object PhoneCapsule {
         }
 
         private fun removeStage() {
+            if (morphFrames.frames > 0) { OverlayLog.add(morphFrames.summary("morph in")); morphFrames.reset() }
+            if (overlay.phase == OverlayState.Phase.Collapsing) overlay.on(OverlayState.Event.Swallowed)
             morphAnim?.cancel(); morphAnim = null
             morphing = false; gestureOn = false
             if (cardFrame.isAttachedToWindow) runCatching { wm.removeView(cardFrame) }
@@ -1410,6 +1405,8 @@ object PhoneCapsule {
             if (cardAdded) { if (withControls && !controlsShown) showControls(true); return }
             if (model.mode == BallPanelModel.Mode.Ball) model.tapBall()
             if (model.mode != BallPanelModel.Mode.Panel) return
+            OverlayLog.add("card: expand")
+            overlay.on(OverlayState.Event.Expand)
             // m2.25：控制行按状态常驻，「更多」默认收起；withControls 不再打开「更多」（球单击就是展开卡片）。
             controlsShown = false
             moreScroll.visibility = View.GONE
@@ -1459,7 +1456,11 @@ object PhoneCapsule {
             attachMenuShown(false)
             tickJob?.cancel(); tickJob = null
             unbindPreview()
+            // m2.27：挂起中被收起（如锁屏）：先撤掉隐藏，结果回来时 attachResult 会把卡片重新吐出来。
+            if (hiddenForPick) setHiddenForPick(false)
             if (cardAdded) {
+                OverlayLog.add("card: close")
+                overlay.on(OverlayState.Event.Collapse)
                 cardAdded = false
                 updateTouchRegion()
                 // 吸进球心；形状正好变成球的那一帧，球原地出现（不淡入），下一帧摘掉卡片窗口。
@@ -1532,15 +1533,21 @@ object PhoneCapsule {
             attachMenuShown(false)
             if (pendingFiles.list.size >= CapsuleAttachments.MAX) return toast("最多 ${CapsuleAttachments.MAX} 个附件")
             focusable(false)
+            OverlayLog.add("card: pick ${source.key}")
             if (!CapsuleAttachInbox.start(ctx, source)) return toast("打不开系统选择器")
-            setHiddenForPick(true)
-            // 万一蹦床没起来（被系统拦下）：几秒后还没结果、前台也不是选择器 / Hoshino，就把卡片放回来。
-            scope.launch {
-                delay(PICK_START_TIMEOUT_MS)
-                if (CapsuleAttachInbox.picking && foreground.value != ctx.packageName && foreground.value?.let { it.contains("media") || it.contains("documentsui") || it.contains("photopicker") } != true) {
-                    CapsuleAttachInbox.deliver(CapsuleAttachInbox.Result(emptyList()))
-                }
-            }
+            // 隐藏 / 恢复与超时都由 applyPickState 按状态机处理（蹦床没起来 4s 超时；不再按选择器包名猜）。
+        }
+
+        private var pickTick: Job? = null
+
+        private fun applyPickState() {
+            val hide = CapsuleAttachInbox.picking
+            if (hide && overlay.phase == OverlayState.Phase.Card) overlay.on(OverlayState.Event.PickStart)
+            if (!hide) overlay.on(OverlayState.Event.PickEnd)
+            if (hide != hiddenForPick) { if (cardAdded || !hide) setHiddenForPick(hide && cardAdded) }
+            pickTick?.cancel(); pickTick = null
+            CapsuleAttachInbox.nextCheckAt()?.let { at -> pickTick = scope.launch { delay((at - System.currentTimeMillis()).coerceAtLeast(0) + 16); CapsuleAttachInbox.tick(ctx) } }
+            refreshVisibility()
         }
 
         private fun setHiddenForPick(on: Boolean) {
@@ -1552,8 +1559,11 @@ object PhoneCapsule {
         }
 
         private fun attachResult(r: CapsuleAttachInbox.Result) {
+            OverlayLog.add("card: pick result ${r.attachments.size}${if (r.error != null) " error" else ""} cardAdded=$cardAdded")
             if (hiddenForPick) setHiddenForPick(false)
             refreshVisibility()
+            // 进程被杀重建、或卡片在挂起期间被别的原因收掉了：球在就把卡片重新吐出来，附件放回去。
+            if (!cardAdded && dotAdded && r.attachments.isNotEmpty()) expand()
             r.error?.let { toast(it) }
             if (r.attachments.isEmpty()) return
             val added = pendingFiles.add(r.attachments)
@@ -1888,8 +1898,7 @@ object PhoneCapsule {
             const val FLING_DOWN_DP = 1400
             /** 打字时卡片底边不低于屏幕这个比例（输入法大约占下面 40%）。 */
             const val IME_TOP = 0.52f
-            const val PICK_START_TIMEOUT_MS = 4_000L
-        }
+                    }
     }
 }
 

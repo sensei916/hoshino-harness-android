@@ -141,18 +141,18 @@ class CapsuleWidgets(private val ctx: Context, private val st: CapsuleStyle) {
         minHeight = px(CapsuleStyle.BUTTON_DP); minimumHeight = px(CapsuleStyle.BUTTON_DP)
         setPadding(px(16), 0, px(16), 0)
         isClickable = true; isFocusable = true
-        setTextColor(when (kind) { Kind.Primary -> st.onAccent; Kind.Danger -> st.danger; Kind.Secondary -> st.ink; Kind.Link -> st.accent })
+        setTextColor(when (kind) { Kind.Primary -> st.onPrimary; Kind.Danger -> st.danger; Kind.Secondary -> st.ink; Kind.Link -> st.accent })
         background = when (kind) {
             Kind.Link -> null
-            else -> GradientDrawable().apply { cornerRadius = px(CapsuleStyle.BUTTON_DP).toFloat(); setColor(if (kind == Kind.Primary) st.accent else st.fill) }
+            else -> GradientDrawable().apply { cornerRadius = px(CapsuleStyle.BUTTON_DP).toFloat(); setColor(if (kind == Kind.Primary) st.primary else st.fill) }
         }
         setOnClickListener { onClick() }
     }
 
     /** 主操作 ⇄ 次操作（例如 接管 ⇄ 交还）换样式而不换控件。 */
     fun restyle(v: TextView, kind: Kind) {
-        v.setTextColor(when (kind) { Kind.Primary -> st.onAccent; Kind.Danger -> st.danger; Kind.Secondary -> st.ink; Kind.Link -> st.accent })
-        (v.background as? GradientDrawable)?.setColor(if (kind == Kind.Primary) st.accent else st.fill)
+        v.setTextColor(when (kind) { Kind.Primary -> st.onPrimary; Kind.Danger -> st.danger; Kind.Secondary -> st.ink; Kind.Link -> st.accent })
+        (v.background as? GradientDrawable)?.setColor(if (kind == Kind.Primary) st.primary else st.fill)
     }
 
     /** 44dp 圆形图标按钮，图标是自己画的（不依赖字符字形，各机型粗细一致）。 */
