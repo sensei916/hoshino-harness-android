@@ -1,5 +1,9 @@
 package app.hoshino.harness.preview
 
+import app.hoshino.harness.phone.BallView
+import app.hoshino.harness.phone.BallFace
+import app.hoshino.harness.phone.OverlayMotion
+import app.hoshino.harness.phone.BallGeometry
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
@@ -299,51 +303,107 @@ class UiPreviewScreenshots {
         ).forEach { log.onEvent(it) }
         (h.field("title") as TextView).text = "接着「汽水音乐看广告领金币」"
         h.call("applyChatMode")
-        val card = h.field("card") as View
-        drawPhone("06-capsule-mini-chat", dark, after = { (h.field("chatScroll") as android.widget.ScrollView).fullScroll(View.FOCUS_DOWN) }) { f -> detach(card); f.addView(card, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER)) }
+        val frame = h.field("cardFrame") as View
+        drawPhone("06-capsule-mini-chat", dark, after = { (h.field("chatScroll") as android.widget.ScrollView).fullScroll(View.FOCUS_DOWN) }) { f -> detach(frame); f.addView(frame, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER)) }
     }
 
-    // 有虚拟屏画面时：中间换成画面（TextureView / 后备 ImageView），外框圆角裁剪。
+    /** 演示画面：一张模拟 App 界面的位图，放进后备 ImageView（与零拷贝 TextureView 同一个圆角容器）。 */
+    private fun demoShot(): Bitmap = Bitmap.createBitmap(540, 1200, Bitmap.Config.ARGB_8888).also { b ->
+        val cv = Canvas(b); val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        cv.drawColor(0xFFEDEDED.toInt())
+        p.color = 0xFF07C160.toInt(); cv.drawRect(0f, 0f, 540f, 150f, p)
+        for (i in 0 until 9) { p.color = 0xFFFFFFFF.toInt(); cv.drawRect(0f, 170f + i * 112f, 540f, 270f + i * 112f, p); p.color = 0xFFB9C3CF.toInt(); cv.drawRoundRect(24f, 186f + i * 112f, 92f, 254f + i * 112f, 10f, 10f, p); p.color = 0xFF9AA0A6.toInt(); cv.drawRect(112f, 200f + i * 112f, 420f, 220f + i * 112f, p) }
+    }
+
+    /** 把卡片摆成「有虚拟屏」的样子（display 在 JVM 上拿不到，按 applyChatMode 的结果手动设）。 */
+    private fun screenMode(h: Capsule, takeover: Boolean = false, more: Boolean = false) {
+        (h.field("title") as TextView).text = if (takeover) "你在操作 · AI 已暂停" else "正在操作 微信"
+        (h.field("elapsed") as TextView).text = "0:42"
+        (h.field("current") as TextView).text = "点击「文件传输助手」"
+        (h.field("previewBox") as View).visibility = View.VISIBLE
+        (h.field("chatScroll") as View).visibility = View.GONE
+        (h.field("newChatButton") as View).visibility = View.GONE
+        (h.field("placeholder") as View).visibility = View.GONE
+        (h.field("controls") as View).visibility = View.VISIBLE
+        (h.field("takeButton") as View).visibility = View.VISIBLE
+        (h.field("statusRow") as View).visibility = View.VISIBLE
+        (h.field("moreBox") as View).visibility = if (more) View.VISIBLE else View.GONE
+        if (takeover) {
+            h.hostClass.getDeclaredMethod("showTakeover", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(h.host, true)
+            (h.field("takeButton") as TextView).text = "交还"
+        }
+        (h.field("fpsLabel") as TextView).text = "零拷贝预览 · 30 fps（上限 30，画面不动时不重画）"
+        (h.field("fpsValue") as TextView).text = "30 fps"
+        (h.field("fallbackView") as android.widget.ImageView).apply { visibility = View.VISIBLE; scaleType = android.widget.ImageView.ScaleType.FIT_XY; setImageBitmap(demoShot()) }
+        val card = h.field("card") as View
+        val dm = app.resources.displayMetrics
+        card.layoutParams = (card.layoutParams as FrameLayout.LayoutParams).apply { width = (288 * dm.density).toInt() }
+    }
+
+    // 有虚拟屏画面时：中间换成画面（TextureView / 后备 ImageView），外框圆角裁剪；控制行 停止 / 接管 / ⋯。
     @Test fun capsuleScreenLight() = capsuleScreen(false)
     @Test fun capsuleScreenDark() = capsuleScreen(true)
     private fun capsuleScreen(dark: Boolean) {
         theme(dark)
         val h = capsuleHost()
-        (h.field("title") as TextView).text = "正在操作 微信"
-        (h.field("elapsed") as TextView).apply { text = "0:42"; visibility = View.GONE } // 默认 180dp 宽画面 < COMPACT_DP，标题栏不显示计时
-        val previewBox = h.field("previewBox") as View
-        val chatScroll = h.field("chatScroll") as View
-        previewBox.visibility = View.VISIBLE; chatScroll.visibility = View.GONE
-        (h.field("placeholder") as View).visibility = View.GONE
-        // 演示画面：一张模拟 App 界面的位图，放进后备 ImageView（与零拷贝 TextureView 同一个圆角容器）。
-        val dm = app.resources.displayMetrics
-        val shot = Bitmap.createBitmap(540, 1200, Bitmap.Config.ARGB_8888).also { b ->
-            val cv = Canvas(b); val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-            cv.drawColor(0xFFEDEDED.toInt())
-            p.color = 0xFF07C160.toInt(); cv.drawRect(0f, 0f, 540f, 150f, p)
-            for (i in 0 until 9) { p.color = 0xFFFFFFFF.toInt(); cv.drawRect(0f, 170f + i * 112f, 540f, 270f + i * 112f, p); p.color = 0xFFB9C3CF.toInt(); cv.drawRoundRect(24f, 186f + i * 112f, 92f, 254f + i * 112f, 10f, 10f, p); p.color = 0xFF9AA0A6.toInt(); cv.drawRect(112f, 200f + i * 112f, 420f, 220f + i * 112f, p) }
-        }
-        (h.field("fallbackView") as android.widget.ImageView).apply { visibility = View.VISIBLE; scaleType = android.widget.ImageView.ScaleType.FIT_XY; setImageBitmap(shot) }
-        val card = h.field("card") as View
-        drawPhone("06b-capsule-virtual-screen", dark) { f -> detach(card); f.addView(card, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER)) }
+        screenMode(h)
+        val frame = h.field("cardFrame") as View
+        drawPhone("06b-capsule-virtual-screen", dark) { f -> detach(frame); f.addView(frame, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER)) }
     }
 
-    // ---------- 8 悬浮球：右侧贴边（半收起）+ 左侧展开态带「工作中」小点 ----------
+    // 接管中：画面一圈橙色同心描边，输入行换成 返回 / 回车 / 删除 + 输入框。
+    @Test fun capsuleTakeoverLight() = capsuleTakeover(false)
+    @Test fun capsuleTakeoverDark() = capsuleTakeover(true)
+    private fun capsuleTakeover(dark: Boolean) {
+        theme(dark)
+        val h = capsuleHost()
+        screenMode(h, takeover = true)
+        val frame = h.field("cardFrame") as View
+        drawPhone("06c-capsule-takeover", dark) { f -> detach(frame); f.addView(frame, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER)) }
+    }
+
+    // 「更多」展开 + 一条待审批（请你决定区）。
+    @Test fun capsuleMoreLight() = capsuleMore(false)
+    @Test fun capsuleMoreDark() = capsuleMore(true)
+    private fun capsuleMore(dark: Boolean) {
+        theme(dark)
+        val h = capsuleHost()
+        screenMode(h, more = true)
+        val dm = app.resources.displayMetrics
+        val preview = h.field("previewBox") as View
+        preview.layoutParams = (preview.layoutParams as android.widget.LinearLayout.LayoutParams).apply { width = (140 * dm.density).toInt(); height = (311 * dm.density).toInt() }
+        val decision = h.hostClass.getDeclaredMethod("decision", String::class.java, List::class.java).apply { isAccessible = true }
+        decision.invoke(h.host, "运行命令：rm -rf ~/Download/cache", listOf<Pair<String, () -> Unit>>("允许一次" to {}, "本轮允许" to {}, "拒绝" to {}))
+        val frame = h.field("cardFrame") as View
+        drawPhone("06d-capsule-more-approval", dark) { f -> detach(frame); f.addView(frame, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER)) }
+    }
+
+    // ---------- 8 悬浮球：右侧贴边吸边半隐藏（60%）+ 左侧贴边带「工作中」小点 + 右侧「需要你」 ----------
     @Test fun ballLight() = ball(false)
     @Test fun ballDark() = ball(true)
     private fun ball(dark: Boolean) {
         theme(dark)
-        val a = capsuleHost(); val b = capsuleHost()
-        val dotA = a.field("dot") as View
-        val dotB = b.field("dot") as View
+        val a = capsuleHost(); val b = capsuleHost(); val c = capsuleHost()
+        val dotA = a.field("dot") as BallView
+        val dotB = b.field("dot") as BallView
+        val dotC = c.field("dot") as BallView
         a.hostClass.getDeclaredMethod("indicator", Int::class.javaObjectType).apply { isAccessible = true }.invoke(a.host, 0xFF0A84FF.toInt())
+        dotA.setLabel("12", BallFace.textSp("12"))
+        c.hostClass.getDeclaredMethod("indicator", Int::class.javaObjectType).apply { isAccessible = true }.invoke(c.host, 0xFFFF9F0A.toInt())
+        dotC.setLabel("!", 16f)
+        dotB.face = OverlayMotion.IDLE_ALPHA
         val dm = app.resources.displayMetrics
-        val w = (38 * dm.density).toInt(); val hgt = (46 * dm.density).toInt()
+        fun px(v: Int) = (v * dm.density + 0.5f).toInt()
+        val d = (44 * dm.density).toInt(); val room = (6 * dm.density).toInt(); val m = (4 * dm.density).toInt()
+        val win = BallGeometry.windowSize(d, room)
         drawPhone("08-floating-ball", dark) { f ->
-            detach(dotA); detach(dotB)
-            f.addView(dotB, FrameLayout.LayoutParams(w, hgt).apply { leftMargin = dm.widthPixels - w / 2; topMargin = (dm.heightPixels * 0.35f).toInt() })
-            f.addView(dotA, FrameLayout.LayoutParams(w, hgt).apply { leftMargin = 0; topMargin = (dm.heightPixels * 0.55f).toInt() })
+            detach(dotA); detach(dotB); detach(dotC)
+            f.clipChildren = false
+            f.addView(dotB, FrameLayout.LayoutParams(win, win).apply { leftMargin = BallGeometry.windowX(false, dm.widthPixels, d, room, m, true); topMargin = (dm.heightPixels * 0.35f).toInt() })
+            f.addView(dotA, FrameLayout.LayoutParams(win, win).apply { leftMargin = BallGeometry.windowX(true, dm.widthPixels, d, room, m, false); topMargin = (dm.heightPixels * 0.55f).toInt() })
+            f.addView(dotC, FrameLayout.LayoutParams(win, win).apply { leftMargin = BallGeometry.windowX(false, dm.widthPixels, d, room, m, false); topMargin = (dm.heightPixels * 0.70f).toInt() })
         }
+        px(0)
     }
 
     // ---------- 9 启动图标：真实 adaptive icon（背景网格 + 渐变前景，圆角方形遮罩）与 Android 13 单色主题图标 ----------
@@ -397,7 +457,6 @@ class UiPreviewScreenshots {
     private fun virtualScreen(dark: Boolean) {
         theme(dark)
         page(dark) { VirtualScreenPage({}) }
-        runCatching { compose.onNodeWithText("画面设置").performClick(); settle(300) }
         shot("12-virtual-screen-page", dark)
     }
 }

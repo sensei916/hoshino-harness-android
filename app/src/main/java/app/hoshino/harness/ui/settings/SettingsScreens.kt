@@ -125,8 +125,9 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
         SectionLabel("网络与代理")
         GroupCard{
             Column(Modifier.padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                HTextField(proxyText,{proxyText=it;proxySaved=null},label="应用内代理（可选）",placeholder="http://127.0.0.1:7890 或 socks5://127.0.0.1:7891",mono=true,
-                    hint=proxySaved ?: "留空即直连。对话请求走 HTTP 代理；SOCKS5 只对 shell 工具生效。国内直连失败时可换中转站或填代理。")
+                HTextField(proxyText,{proxyText=it;proxySaved=null},label="应用内代理（可选）",placeholder="http://127.0.0.1:7890",mono=true,
+                    // m2.25：占位只放一个短示例（m2.23 两个地址拼在一行，窄屏被截断）；socks5 写法放到说明里。
+                    hint=proxySaved ?: "留空即直连。也可填 socks5://127.0.0.1:7891。对话请求走 HTTP 代理；SOCKS5 只对 shell 工具生效。国内直连失败时可换中转站或填代理。")
                 HButton("保存（重启内核后生效）",{
                     val normalized=dev.hoshino.bridge.KernelNetwork.normalizeProxy(proxyText)
                     if(proxyText.isNotBlank()&&normalized==null)proxySaved="格式不对：需要 http://主机:端口 或 socks5://主机:端口"
@@ -361,9 +362,10 @@ fun KernelScreen(vm: ConfigViewModel, onBack: () -> Unit) {
             Hairline()
             ListRow("状态", trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    StatusDot(if (kernel.running) c.success else c.warning, size = 6.dp)
+                    val (label, tone) = kernelStatusLabel(kernel.running, kernel.phase)
+                    StatusDot(when (tone) { 0 -> c.success; 1 -> c.warning; 2 -> c.danger; else -> c.text3 }, size = 6.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (kernel.running) "运行中" else "重启中…", style = HoshinoTheme.type.caption, color = c.text2)
+                    Text(label, style = HoshinoTheme.type.caption, color = c.text2)
                 }
             })
             Hairline()
@@ -595,4 +597,15 @@ fun BallModeRow() {
             HSwitch(tucked, { tuck.set(it) }, enabled = mode != app.hoshino.harness.phone.BallMode.Off)
         }
     }
+}
+
+/**
+ * m2.25：内核状态文字 + 色调（0 成功 / 1 进行中 / 2 出错 / 3 未运行）。m2.23 前不论内核是没启动还是在重启，一律显示「重启中…」。
+ */
+internal fun kernelStatusLabel(running: Boolean, phase: String): Pair<String, Int> = when {
+    running -> "运行中" to 0
+    phase == "启动中" -> "启动中…" to 1
+    phase == "重新连接" -> "重新连接中…" to 1
+    phase == "崩溃" -> "已退出，正在自动重启" to 2
+    else -> "未运行" to 3
 }

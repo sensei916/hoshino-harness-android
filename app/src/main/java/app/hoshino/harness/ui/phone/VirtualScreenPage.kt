@@ -2,6 +2,19 @@ package app.hoshino.harness.ui.phone
 
 import android.view.KeyEvent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import app.hoshino.harness.ui.components.GroupCard
+import app.hoshino.harness.ui.components.HIcon
+import app.hoshino.harness.ui.components.IconBtn
+import app.hoshino.harness.ui.components.ListRow
+import app.hoshino.harness.ui.components.StatusDot
+import app.hoshino.harness.ui.theme.HoshinoMotion
+import app.hoshino.harness.ui.theme.HoshinoShapes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -134,15 +147,22 @@ fun VirtualScreenPage(onBack: () -> Unit) {
 
     val title = "虚拟屏"
     val subtitle = phoneStatusLabel(state, manual != null) + (since?.let { " · " + BallPanelModel.formatElapsed((now - it).coerceAtLeast(0)) } ?: "")
+    val stopTask = {
+        if (controller.manual.active.value != null) controller.endManualTakeover()
+        val sid = controller.state.value.sessionId
+        controller.stop(sid, "用户在应用内虚拟屏停止")
+        if (sid != null) scope.launch(Dispatchers.IO) { runCatching { Hoshino.client.stop(sid) } }
+        toast(context, "已停止")
+    }
+    val canStop = state.status != PhoneTaskState.Status.Idle || state.sessionId != null
+    // m2.25：顶栏只留一个「⋯」（画面设置），其余设置、打开 App、停止都在弹层里；底部一个主操作 + 最少的次操作。
     PageScaffold(title = title, onBack = onBack, subtitle = subtitle, scrollable = false, actions = {
-        if (display != null) HButton(if (screenScale < 0.995f) "复位 ${(screenScale * 100).toInt()}%" else "最大", {
-            screenScale = 1f; zoom = PreviewZoom.IDENTITY; screenPrefs.edit().putFloat("scale", 1f).apply()
-        }, style = BtnStyle.Ghost, compact = true)
+        if (display != null) IconBtn(HIcons.More, "画面设置", { showMore = true })
     }) {
         val d = display
         if (d == null) {
             Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                EmptyState("虚拟屏没有在运行", subtitle = "AI 操作手机时会自动打开；也可以现在手动启动，在里面打开 App 自己看、自己点。", icon = HIcons.Phone)
+                EmptyState("虚拟屏没有在运行", subtitle = "AI 操作手机时会自动打开。也可以现在启动，在里面打开 App 自己看、自己点。", icon = HIcons.Phone)
                 HButton(if (starting) "正在启动…" else "启动虚拟屏", {
                     if (starting) return@HButton
                     starting = true
@@ -151,19 +171,21 @@ fun VirtualScreenPage(onBack: () -> Unit) {
                         starting = false
                         if (err != null) toast(context, err)
                     }
-                }, style = BtnStyle.Primary, enabled = !starting)
+                }, style = BtnStyle.Accent, enabled = !starting)
             }
             return@PageScaffold
         }
-        // Status: current step, last actions.
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-            Text("当前：" + (state.recent.lastOrNull() ?: if (state.status == PhoneTaskState.Status.Idle) "无任务" else "等待下一步"), style = t.caption, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (state.recent.size > 1) Text("最近：" + state.recent.dropLast(1).reversed().joinToString(" · "), style = t.caption, color = c.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            state.reason?.takeIf { it.isNotBlank() }?.let { Text(it, style = t.caption, color = c.accent, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            handoff?.let { Text("AI 请你处理：${it.reason.ifBlank { "这一步需要你亲手完成" }}（在对话或通知里点「我来处理 / 处理好了」）", style = t.caption, color = c.danger, maxLines = 2) }
+        // 状态：一行当前步骤；只有需要你时才出现一块提示（不再四行小字堆叠）。
+        val step = state.recent.lastOrNull() ?: if (state.status == PhoneTaskState.Status.Idle) "没有任务在跑 · 可以直接在画面上操作" else "等待下一步"
+        Text(step, style = t.caption, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp))
+        val alert = handoff?.let { "AI 请你处理：" + it.reason.ifBlank { "这一步需要你亲手完成" } + "（在对话或通知里点「我来处理 / 处理好了」）" } ?: state.reason?.takeIf { it.isNotBlank() }
+        if (alert != null) {
+            Text(alert, style = t.caption, color = c.warning, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(HoshinoShapes.small).background(c.warningSoft).padding(horizontal = 12.dp, vertical = 8.dp))
         }
         val shape by d.shape.collectAsState()
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
             if (foreground) {
                 // The largest size with the display's aspect that fits, times the user's scale.
                 val sw = shape.first.coerceAtLeast(1).toFloat(); val sh = shape.second.coerceAtLeast(1).toFloat()
@@ -171,7 +193,9 @@ fun VirtualScreenPage(onBack: () -> Unit) {
                 val fitH = fitW * sh / sw
                 VirtualScreenSurface(
                     display = d, zoom = zoom, onZoom = { zoom = it },
-                    modifier = Modifier.size((fitW * screenScale).dp, (fitH * screenScale).dp),
+                    modifier = Modifier.size((fitW * screenScale).dp, (fitH * screenScale).dp)
+                        .then(if (c.isDark) Modifier else Modifier.shadow(10.dp, HoshinoShapes.screen, clip = false, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.18f)))
+                        .takeoverRing(manual != null),
                     viewMode = viewMode, doubleTapZoom = doubleTapZoom, hiRes = true,
                     onNotice = { toast(context, it) },
                     onResize = { f -> screenScale = (screenScale * f).coerceIn(MIN_SCREEN_SCALE, 1f) },
@@ -179,42 +203,57 @@ fun VirtualScreenPage(onBack: () -> Unit) {
                 )
             }
         }
-        Hairline()
-        // Primary actions.
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            HButton(
-                when { manual == null -> "接管"; mode == AutoTakeoverModel.Mode.Auto -> "保持接管"; else -> "交还" },
-                { takeover.button() },
-                style = if (manual != null) BtnStyle.Accent else BtnStyle.Secondary, compact = true,
-                enabled = manual != null || handoff == null,
-            )
-            HButton("输入", { showInput = true }, compact = true)
-            HButton("返回键", { if (takeover.ensure()) scope.launch { if (!controller.userKey(KeyEvent.KEYCODE_BACK)) toast(context, "没有送达虚拟屏") } }, compact = true)
-            HButton("打开 App", { showApps = true }, compact = true)
-            HButton("停止任务", {
-                if (controller.manual.active.value != null) controller.endManualTakeover()
-                val sid = controller.state.value.sessionId
-                controller.stop(sid, "用户在应用内虚拟屏停止")
-                if (sid != null) scope.launch(Dispatchers.IO) { runCatching { Hoshino.client.stop(sid) } }
-                toast(context, "已停止")
-            }, style = BtnStyle.Danger, compact = true, enabled = state.status != PhoneTaskState.Status.Idle || state.sessionId != null)
-            HButton(if (showMore) "收起设置" else "画面设置", { showMore = !showMore }, style = BtnStyle.Ghost, compact = true)
-        }
-        if (showMore) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Segmented(OrientationMode.entries, orientation, { it.label }, { controller.setOrientationMode(it) }, Modifier.fillMaxWidth())
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("帧率 $fps", style = t.caption, color = c.text2, modifier = Modifier.width(72.dp))
-                    Box(Modifier.weight(1f)) { HSlider(fps.toFloat(), { PhoneDisplayFps.of(context).set(it.toInt()) }, FpsMath.MIN_FPS.toFloat()..FpsMath.MAX_FPS.toFloat(), FpsMath.SLIDER_STEPS) }
+        // 底部：一个主操作（接管 / 交还）+ 一个次操作；接管中次操作换成返回键和输入，两套高度一致，切换只淡入淡出。
+        val motion = HoshinoTheme.motion
+        androidx.compose.animation.Crossfade(manual != null, animationSpec = HoshinoMotion.tween(motion, HoshinoMotion.SHORT_MS), label = "vs-bar") { taking ->
+            Row(
+                Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!taking) {
+                    HButton("停止", stopTask, style = BtnStyle.DangerSoft, icon = HIcons.Stop, enabled = canStop)
+                } else {
+                    IconBtn(HIcons.Back, "返回键", { if (takeover.ensure()) scope.launch { if (!controller.userKey(KeyEvent.KEYCODE_BACK)) toast(context, "没有送达虚拟屏") } },
+                        modifier = Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(c.fill))
+                    IconBtn(HIcons.Edit, "输入文字", { showInput = true }, modifier = Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(c.fill))
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("查看模式（单指拖动画面，不操作手机）", style = t.caption, color = c.text2, modifier = Modifier.weight(1f))
-                    HSwitch(viewMode, { viewMode = it })
-                }
-                Text("双指捏合放大/缩小虚拟屏本身（不是放大画面内容），右上角「复位」回到最大；点「接管」后 AI 暂停，单指点按/长按/滑动才会操作虚拟屏；点「交还」AI 继续。", style = t.caption, color = c.text3)
+                HButton(
+                    when { manual == null -> "接管"; mode == AutoTakeoverModel.Mode.Auto -> "保持接管"; else -> "交还 AI" },
+                    { takeover.button() },
+                    modifier = Modifier.weight(1f),
+                    style = BtnStyle.Accent,
+                    enabled = manual != null || handoff == null,
+                )
             }
         }
         Spacer(Modifier.navigationBarsPadding())
+    }
+
+    if (showMore) {
+        HSheet(onDismiss = { showMore = false }, title = "画面设置") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Segmented(OrientationMode.entries, orientation, { it.label }, { controller.setOrientationMode(it) }, Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("帧率 $fps", style = t.body, color = c.text, modifier = Modifier.width(84.dp))
+                    Box(Modifier.weight(1f)) { HSlider(fps.toFloat(), { PhoneDisplayFps.of(context).set(it.toInt()) }, FpsMath.MIN_FPS.toFloat()..FpsMath.MAX_FPS.toFloat(), FpsMath.SLIDER_STEPS) }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            GroupCard(Modifier.padding(horizontal = 16.dp)) {
+                ListRow("查看模式", subtitle = "单指拖动画面，不操作手机", trailing = { HSwitch(viewMode, { viewMode = it }) })
+                Hairline()
+                ListRow("在虚拟屏打开 App", icon = HIcons.Phone, showChevron = true, onClick = { showMore = false; showApps = true })
+                Hairline()
+                ListRow("画面恢复最大", icon = HIcons.Refresh, value = if (screenScale < 0.995f) "${(screenScale * 100).toInt()}%" else "已最大", onClick = {
+                    screenScale = 1f; zoom = PreviewZoom.IDENTITY; screenPrefs.edit().putFloat("scale", 1f).apply()
+                })
+                Hairline()
+                ListRow("停止任务", icon = HIcons.Stop, titleColor = c.danger, onClick = { showMore = false; stopTask() })
+            }
+            Text("双指捏合放大 / 缩小虚拟屏本身。点「接管」后 AI 暂停，单指点按、长按、滑动会操作虚拟屏；点「交还 AI」继续。",
+                style = t.footnote, color = c.text3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+        }
     }
 
     if (showInput) {
@@ -239,7 +278,7 @@ fun VirtualScreenPage(onBack: () -> Unit) {
                     Text(app.label, style = t.body, color = c.text, modifier = Modifier.fillMaxWidth().clickable {
                         showApps = false
                         if (takeover.ensure()) scope.launch { if (!controller.userLaunch(app.packageName)) toast(context, "没能在虚拟屏打开 ${app.label}（它可能正开在主屏上）") }
-                    }.padding(horizontal = 20.dp, vertical = 12.dp))
+                    }.padding(horizontal = 20.dp, vertical = 13.dp))
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -248,8 +287,9 @@ fun VirtualScreenPage(onBack: () -> Unit) {
 }
 
 /**
- * m2.9.3: the chat page's entry while a phone task runs (or the virtual screen exists): status + 「全屏」 (the virtual screen
- * page) + 「小窗」 (toggles the picture-in-picture over the chat).
+ * m2.9.3 / m2.25: the chat page's entry while a phone task runs (or the virtual screen exists). m2.25：一整行可点
+ * （状态点 + 「虚拟屏 · 状态 · 当前一步」+ 箭头 → 从这一行放大进入虚拟屏页），右侧一个 44dp 图标开关小窗；
+ * 不再是「全屏」「小窗 / 收起小窗」两个文字按钮。
  */
 @Composable
 fun PhoneScreenBar(onOpen: () -> Unit, modifier: Modifier = Modifier) {
@@ -262,14 +302,22 @@ fun PhoneScreenBar(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val manual by controller.manual.active.collectAsState()
     val pip by remember { PhonePipPrefs.open(context) }.collectAsState()
     if (display == null && state.status == PhoneTaskState.Status.Idle) return
+    var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val root = androidx.compose.ui.platform.LocalView.current
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .clip(HoshinoShapes.small)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "打开虚拟屏") { rememberOriginOf(bounds, root.width.toFloat(), root.height.toFloat()); onOpen() }
+            .heightIn(min = 44.dp).padding(start = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        StatusDot(VirtualScreenChrome.statusColor(c, state.status, manual != null), size = 7.dp)
+        Spacer(Modifier.width(8.dp))
         Text("虚拟屏 · " + phoneStatusLabel(state, manual != null) + (state.recent.lastOrNull()?.let { " · $it" } ?: ""), style = t.caption, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        HButton("全屏", onOpen, compact = true)
-        if (display != null) HButton(if (pip) "收起小窗" else "小窗", { PhonePipPrefs.set(context, !pip) }, style = BtnStyle.Ghost, compact = true)
+        HIcon(HIcons.ChevronRight, size = 16.dp, tint = c.text3)
+        if (display != null) IconBtn(if (pip) HIcons.EyeOff else HIcons.Eye, if (pip) "收起小窗" else "显示小窗", { PhonePipPrefs.set(context, !pip) }, tint = c.text2, iconSize = 18.dp)
+        else Spacer(Modifier.width(8.dp))
     }
 }
 

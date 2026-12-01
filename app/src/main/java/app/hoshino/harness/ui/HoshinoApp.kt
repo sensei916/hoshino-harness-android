@@ -41,6 +41,7 @@ import app.hoshino.harness.ui.settings.AppearanceScreen
 import app.hoshino.harness.ui.settings.CredentialsScreen
 import app.hoshino.harness.ui.settings.PhoneSetupScreen
 import app.hoshino.harness.ui.phone.VirtualScreenPage
+import app.hoshino.harness.ui.phone.VirtualScreenChrome
 import app.hoshino.harness.ui.settings.DataPrivacyScreen
 import app.hoshino.harness.ui.settings.FeedbackScreen
 import app.hoshino.harness.ui.settings.KernelScreen
@@ -100,8 +101,9 @@ fun HoshinoApp() {
             modifier = Modifier.fillMaxSize().background(HoshinoTheme.colors.bg),
             // m2.22：推入推出改为统一弹簧（低弹跳、中高刚度），旧页 1/4 视差 + 压暗，返回反向；淡入淡出仍用 Apple 式减速曲线。
             enterTransition = { if (!motion.enabled) EnterTransition.None else slideInHorizontally(HoshinoMotion.pageSpring(motion)) { it } },
-            exitTransition = { if (!motion.enabled) ExitTransition.None else slideOutHorizontally(HoshinoMotion.pageSpring(motion)) { -it / 4 } + fadeOut(tween(dur, easing = ease), targetAlpha = 0.6f) },
-            popEnterTransition = { if (!motion.enabled) EnterTransition.None else slideInHorizontally(HoshinoMotion.pageSpring(motion)) { -it / 4 } + fadeIn(tween(dur, easing = ease), initialAlpha = 0.6f) },
+            // m2.25：进入虚拟屏页是「从小窗/状态条处放大」，底下的对话页只轻压暗、不滑走（同一时刻只有一种运动）。
+            exitTransition = { if (targetState.destination.route == Routes.VIRTUAL_SCREEN) VirtualScreenChrome.under(motion) else if (!motion.enabled) ExitTransition.None else slideOutHorizontally(HoshinoMotion.pageSpring(motion)) { -it / 4 } + fadeOut(tween(dur, easing = ease), targetAlpha = 0.6f) },
+            popEnterTransition = { if (initialState.destination.route == Routes.VIRTUAL_SCREEN) VirtualScreenChrome.underReturn(motion) else if (!motion.enabled) EnterTransition.None else slideInHorizontally(HoshinoMotion.pageSpring(motion)) { -it / 4 } + fadeIn(tween(dur, easing = ease), initialAlpha = 0.6f) },
             popExitTransition = { if (!motion.enabled) ExitTransition.None else slideOutHorizontally(HoshinoMotion.pageSpring(motion)) { it } },
         ) {
             composable(Routes.CHAT) {
@@ -132,7 +134,11 @@ fun HoshinoApp() {
             composable(Routes.SHIZUKU) { ShizukuScreen(viewModel(), back) }
             composable(Routes.PHONE) { PhoneCapabilitiesScreen(viewModel(), back) }
             composable(Routes.PHONE_SETUP) { PhoneSetupScreen(back) }
-            composable(Routes.VIRTUAL_SCREEN) { VirtualScreenPage(back) }
+            composable(
+                Routes.VIRTUAL_SCREEN,
+                enterTransition = { VirtualScreenChrome.enter(motion) },
+                popExitTransition = { VirtualScreenChrome.exit(motion) },
+            ) { VirtualScreenPage(back) }
             composable(Routes.APP_KNOWLEDGE) { AppKnowledgeScreen(back) }
             composable(Routes.TWEAKS) { TweaksScreen(back) { go(Routes.PHONE_SETUP) } }
             composable(Routes.KERNEL) { KernelScreen(viewModel(), back) }

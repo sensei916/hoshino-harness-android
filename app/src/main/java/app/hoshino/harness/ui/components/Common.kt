@@ -231,7 +231,8 @@ fun IconBtn(
     }
 }
 
-enum class BtnStyle { Primary, Accent, Secondary, Ghost, Danger }
+/** m2.25：DangerSoft = 浅红底 + 红字（「停止」这类次要但危险的操作，不抢主操作的视觉）。 */
+enum class BtnStyle { Primary, Accent, Secondary, Ghost, Danger, DangerSoft }
 
 /** 胶囊按钮（apple.com 的「了解更多 / 购买」）：实色强调、浅填充次按钮、无描边；按压弹簧缩放。 */
 @Composable
@@ -251,6 +252,7 @@ fun HButton(
         BtnStyle.Secondary -> c.fill to c.text
         BtnStyle.Ghost -> Color.Transparent to c.accent
         BtnStyle.Danger -> c.danger to c.onAccent
+        BtnStyle.DangerSoft -> c.dangerSoft to c.danger
     }
     val interaction = remember { MutableInteractionSource() }
     Row(
@@ -516,7 +518,7 @@ fun HTextField(
             }
             Box(Modifier.weight(1f)) {
                 if (value.isEmpty()) {
-                    Text(placeholder, style = if (mono) t.code else t.body, color = c.text3, maxLines = if (singleLine) 1 else 4)
+                    Text(placeholder, style = if (mono) t.code else t.body, color = c.text3, maxLines = if (singleLine) 1 else 4, overflow = TextOverflow.Ellipsis)
                 }
                 BasicTextField(
                     value = value,

@@ -148,6 +148,10 @@ object HoshinoShapes {
     val userBubble = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
     /** 列表图标块（Mika Tile 圆角 9 → 这里 9）。 */
     val tile = RoundedCornerShape(9.dp)
+    /** m2.25 虚拟屏画面：悬浮卡、对话小窗、虚拟屏页统一 16（= CapsuleStyle.SCREEN_CORNER_DP）。 */
+    val screen = RoundedCornerShape(app.hoshino.harness.phone.CapsuleStyle.SCREEN_CORNER_DP.dp)
+    /** 对话小窗外框：画面圆角 16 + 内边距 4 → 同心 20。 */
+    val pip = RoundedCornerShape((app.hoshino.harness.phone.CapsuleStyle.SCREEN_CORNER_DP + 4).dp)
 }
 
 /** 间距（Mika MikaSpace）。页面左右 [page]，分组之间 [group]。 */

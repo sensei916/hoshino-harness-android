@@ -258,6 +258,8 @@ data class KernelInfo(
     val running: Boolean,
     val sandbox: String,
     val sandboxReady: Boolean,
+    /** m2.25：内核所处阶段（未连接 / 启动中 / 已连接 / 重新连接 / 崩溃），设置页如实显示，不再一律写「重启中」。 */
+    val phase: String = "",
 )
 
 data class LspServer(val name: String, val language: String, val status: String, val version: String)

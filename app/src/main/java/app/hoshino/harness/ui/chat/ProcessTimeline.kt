@@ -86,7 +86,7 @@ private fun ProcessStep(item: ChatItem, index: Int, last: Boolean, actions: Mess
     val type = when (item) { is ChatItem.Thinking -> "thinking"; is ChatItem.Terminal -> "terminal"; is ChatItem.Diff -> "diff"; else -> "tool" }
     var open by rememberSaveable(item.id, display) { mutableStateOf(types[type] == true || display == "expanded" || display == "current" && last) }
     var full by remember { mutableStateOf(false) }
-    val label = when (item) { is ChatItem.Thinking -> "思考"; is ChatItem.Tool -> item.name; is ChatItem.Terminal -> "终端 · " + item.command.take(70); is ChatItem.Diff -> item.path; is ChatItem.Assistant -> "中间回复"; else -> "事件 ${index + 1}" }
+    val label = when (item) { is ChatItem.Thinking -> "思考"; is ChatItem.Tool -> ToolLabel.of(item.name, item.summary, item.input); is ChatItem.Terminal -> "终端 · " + item.command.take(70); is ChatItem.Diff -> item.path; is ChatItem.Assistant -> "中间回复"; else -> "事件 ${index + 1}" }
     Column(Modifier.padding(start = 10.dp, end = 6.dp, bottom = 4.dp)) {
         Text("${if (open) "▾" else "▸"} ${index + 1}. $label", style = HoshinoTheme.type.caption, color = c.text2, modifier = Modifier.fillMaxWidth().clickable { open = !open }.padding(8.dp))
         if (if (display == "current") last else open) {
@@ -143,7 +143,7 @@ internal data class ProcessSummary(
             val failed = items.any { it is ChatItem.Tool && it.status == ToolStatus.Failed || it is ChatItem.Terminal && it.status == ToolStatus.Failed }
             val thinking = items.filterIsInstance<ChatItem.Thinking>()
             val current = items.lastOrNull { it !is ChatItem.Approval }
-            val action = when (current) { is ChatItem.Tool -> current.name; is ChatItem.Terminal -> current.command.lineSequence().firstOrNull().orEmpty().take(60); is ChatItem.Thinking -> "思考中"; else -> "处理任务" }
+            val action = when (current) { is ChatItem.Tool -> ToolLabel.of(current.name, current.summary, current.input); is ChatItem.Terminal -> current.command.lineSequence().firstOrNull().orEmpty().take(60); is ChatItem.Thinking -> "思考中"; else -> "处理任务" }
             return ProcessSummary(
                 tools = items.count { it is ChatItem.Tool || it is ChatItem.Terminal },
                 files = items.filterIsInstance<ChatItem.Diff>().map { it.path }.distinct().size,
@@ -157,5 +157,46 @@ internal data class ProcessSummary(
                 autoApproved = items.count(::isAutoApproved),
             )
         }
+    }
+}
+
+/**
+ * m2.25：「过程」里工具这一行写什么。内核的 tool/call 事件不带摘要（summary 与 name 相同），m2.23 之前只显示裸工具名
+ * （「phone_do_steps」「read」），看不出在做什么。现在：有独立摘要用摘要；否则从参数 JSON 里取最能说明意图的一个字段
+ * （命令、路径、网址、搜索词、App、文字…），截到 48 字，拼成「工具名 · 摘要」。纯函数，单测见 ToolLabelTest。
+ */
+object ToolLabel {
+    private val KEYS = listOf("summary", "description", "goal", "command", "cmd", "path", "file_path", "file", "url", "query", "q", "pattern", "app", "package", "packageName", "text", "title", "name", "message", "prompt", "id")
+    const val MAX = 48
+
+    fun of(name: String, summary: String, input: String): String {
+        val own = summary.trim().takeIf { it.isNotEmpty() && it != name }
+        val brief = own ?: fromArgs(input)
+        return if (brief.isNullOrBlank()) name else "$name · ${clip(brief)}"
+    }
+
+    fun fromArgs(input: String): String? {
+        val json = runCatching { org.json.JSONObject(input) }.getOrNull()
+            // 参数很长时这里只留了开头（JSON 不完整）：按键名直接在原文里找。
+            ?: return Regex("\"(" + KEYS.joinToString("|") + ")\"\\s*:\\s*\"([^\"]{1,200})").find(input)?.groupValues?.get(2)
+        for (k in KEYS) {
+            val v = json.opt(k)
+            if (v is String && v.isNotBlank()) return v
+            if (v is Number || v is Boolean) return "$k=$v"
+        }
+        // 批量步骤（phone_do_steps 等）：说几步、第一步做什么。
+        json.optJSONArray("steps")?.let { arr ->
+            val first = arr.optJSONObject(0)?.let { o -> listOf("action", "op", "type", "kind").firstNotNullOfOrNull { k -> o.optString(k).takeIf { it.isNotBlank() } } }
+            return "${arr.length()} 步" + (first?.let { "：$it…" } ?: "")
+        }
+        // 兜底：第一个短字符串字段。
+        val it = json.keys()
+        while (it.hasNext()) { val k = it.next(); val v = json.opt(k); if (v is String && v.isNotBlank() && v.length <= 200) return v }
+        return null
+    }
+
+    private fun clip(s: String): String {
+        val one = s.replace(Regex("\\s+"), " ").trim()
+        return if (one.length <= MAX) one else one.take(MAX - 1) + "…"
     }
 }

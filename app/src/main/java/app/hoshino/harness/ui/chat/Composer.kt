@@ -60,6 +60,7 @@ import app.hoshino.harness.core.SlashCommand
 import app.hoshino.harness.ui.components.HIcon
 import app.hoshino.harness.ui.components.Hairline
 import app.hoshino.harness.ui.components.Pill
+import app.hoshino.harness.ui.components.horizontalFadingEdges
 import app.hoshino.harness.ui.components.Tag
 import app.hoshino.harness.ui.components.UsageRing
 import app.hoshino.harness.ui.components.hairlineCard
@@ -267,14 +268,17 @@ fun Composer(
                         onValueChange(TextFieldValue(nt, TextRange(cur + prefix.length)))
                     } else onAddAttachment(kind)
                 })
+                val chipScroll = rememberScrollState()
                 Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    Modifier.weight(1f).horizontalFadingEdges(chipScroll).horizontalScroll(chipScroll),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ModeChip(presets, state.presetId, state.planMode, onPickPreset, onTogglePlan, onManagePresets)
+                    // m2.25：胶囊只放短名（「工作区内修改」→「工作区」），完整名在读屏描述里；不再把后面的模型胶囊挤出可视区。
                     Pill(
-                        tier.label,
+                        tierShortLabel(tier),
+                        modifier = Modifier.semantics { contentDescription = "权限：${tier.label}，点按切换" },
                         icon = if (tier == PermissionTier.FullAccess) HIcons.Warning else if (tier == PermissionTier.ReadOnly) HIcons.Lock else HIcons.Shield,
                         color = if (tier == PermissionTier.FullAccess) c.danger else null,
                         trailing = HIcons.ChevronDown,
@@ -392,3 +396,10 @@ private fun ModeChip(
 }
 
 private val ComposerShape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+
+/** m2.25：输入框工具行里权限胶囊的短名。 */
+internal fun tierShortLabel(t: PermissionTier): String = when (t) {
+    PermissionTier.ReadOnly -> "只读"
+    PermissionTier.WorkspaceWrite -> "工作区"
+    PermissionTier.FullAccess -> "完全访问"
+}

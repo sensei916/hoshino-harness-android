@@ -101,9 +101,10 @@ fun VirtualScreenSurface(
 
     Box(
         modifier
-            // m2.22：虚拟屏画面圆角。画面是 TextureView（不是 SurfaceView），走视图层级合成，Compose 的圆角裁剪对它真实生效。
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
-            .background(Color(0xFF0B0B0E))
+            // m2.22/m2.25：虚拟屏画面圆角（全应用统一 16dp，HoshinoShapes.screen）。画面是 TextureView（不是 SurfaceView），
+            // 走视图层级合成，Compose 的圆角裁剪对它真实生效；只裁这一次，外面的容器不再各自另裁一圈。
+            .clip(app.hoshino.harness.ui.theme.HoshinoShapes.screen)
+            .background(Color(0xFF0B0B0C))
             .onSizeChanged { size = it }
             .pointerInput(display) {
                 awaitEachGesture {

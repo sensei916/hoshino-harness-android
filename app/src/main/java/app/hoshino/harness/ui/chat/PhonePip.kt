@@ -56,6 +56,19 @@ import app.hoshino.harness.phone.PhoneTaskState
 import app.hoshino.harness.phone.PipLayout
 import app.hoshino.harness.phone.PreviewZoom
 import app.hoshino.harness.ui.components.toast
+import app.hoshino.harness.ui.components.IconBtn
+import app.hoshino.harness.ui.components.StatusDot
+import androidx.compose.ui.draw.shadow
+import app.hoshino.harness.ui.phone.ScreenGrip
+import app.hoshino.harness.ui.phone.VirtualScreenChrome
+import app.hoshino.harness.ui.phone.takeoverRing
+import app.hoshino.harness.ui.theme.HIcons
+import app.hoshino.harness.ui.theme.HoshinoShapes
+import app.hoshino.harness.ui.theme.HoshinoTheme
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.style.TextOverflow
 import app.hoshino.harness.ui.phone.VirtualScreenSurface
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -76,16 +89,23 @@ object PhonePipPrefs {
 }
 
 /**
- * Chat-page picture-in-picture of the agent display (PH24; m2.9.3 rewritten): a small window over the chat with the live
- * picture — operable like the full page (one finger operates and takes over, two fingers zoom/pan, double tap toggles
- * the zoom). Drag it by its title strip, resize it with the bottom-right handle (aspect follows the display); position and
- * width are remembered separately for portrait and landscape (of the app window). 「⤢」 opens the full virtual screen page,
- * 「×」 closes the window (the chat bar's 「小窗」 brings it back). Green border while the AI works, breathing orange when you
- * are needed. Shown only while the agent display exists; rendering stops in the background.
+ * Chat-page picture-in-picture of the agent display (PH24; m2.9.3 rewritten; m2.25 redesigned): a small card over the chat
+ * with the live picture — operable like the full page (one finger operates and takes over, two fingers resize the window).
+ *
+ * m2.25（「像临时赶工」的根因与改法）：
+ *  - 之前：深色 22dp 标题条 + 「⤢」「×」「◢」三个字符当按钮（触控区只有字形那么大，各机型字形粗细不一），
+ *    外框 1dp 绿边 / 橙色呼吸闪烁边，画面自己 18dp 圆角又套在外框 18dp 圆角里（上方两个角双重圆角 → 露出黑色楔形）。
+ *  - 现在：一张跟随主题的卡片（20dp 圆角 + 细描边 + 浅色下柔和阴影），里面 4dp 内边距放 16dp 圆角的画面（同心圆角）；
+ *    顶部 44dp 的标题行：状态小点 + 一个词 + 全屏 / 关闭两个 44dp 图标按钮；状态只靠小点颜色，不再整圈闪；
+ *    接管时画面外一圈橙色连续描边；右下角同心短弧把手。
+ *  - 拖动时只在布局阶段读位置（offset lambda），不触发重组；点「全屏」从小窗所在处放大进入虚拟屏页（[VirtualScreenChrome]）。
+ * Position and width are remembered separately for portrait and landscape (of the app window). Shown only while the agent
+ * display exists; rendering stops in the background.
  */
 @Composable
 fun PhonePip(modifier: Modifier = Modifier, onExpand: () -> Unit = {}) {
     val context = LocalContext.current
+    val c = HoshinoTheme.colors
     val controller = remember { PhoneController.of(context) }
     val takeover = remember { InAppTakeover.of(context) }
     val display by controller.display.collectAsState()
@@ -107,79 +127,91 @@ fun PhonePip(modifier: Modifier = Modifier, onExpand: () -> Unit = {}) {
     val density = LocalDensity.current
     var zoom by remember { mutableStateOf(PreviewZoom.IDENTITY) }
     val needsYou = state.status == PhoneTaskState.Status.NeedsUser || state.status == PhoneTaskState.Status.Approval || state.status == PhoneTaskState.Status.TakenOver
-    val pulse by rememberInfiniteTransition(label = "pip").animateFloat(1f, if (needsYou) 0.35f else 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse")
-    val borderColor = when {
-        needsYou -> Color(0xFFFB8C00).copy(alpha = pulse)
-        state.status == PhoneTaskState.Status.WaitingUnlock -> Color(0xFFFB8C00)
-        state.status == PhoneTaskState.Status.Working -> Color(0xFF43A047)
-        else -> Color(0x668E8E93)
-    }
     val notice by takeover.notice.collectAsState()
     LaunchedEffect(notice) { notice?.let { toast(context, it); takeover.consumeNotice() } }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val areaW = constraints.maxWidth
         val areaH = constraints.maxHeight
-        val headerPx = with(density) { HEADER_DP.dp.roundToPx() }
+        val insetPx = with(density) { INSET_DP.dp.roundToPx() }
+        // 标题行 + 上下内边距都算在「画面以外」的高度里；宽度按画面宽算，外框再加两边内边距。
+        val chromePx = with(density) { HEADER_DP.dp.roundToPx() } + insetPx
         val minW = with(density) { PipLayout.MIN_DP.dp.roundToPx() }
-        val limits = PipLayout.Limits(minW, areaW, areaH, headerPx)
+        val limits = PipLayout.Limits(minW, areaW - 2 * insetPx, areaH, chromePx)
         var w by remember(key, areaW, areaH) { mutableFloatStateOf(prefs.getFloat("w_$key", with(density) { PipLayout.DEFAULT_DP.dp.toPx() })) }
         var x by remember(key, areaW, areaH) { mutableFloatStateOf(prefs.getFloat("x_$key", Float.NaN)) }
         var y by remember(key, areaW, areaH) { mutableFloatStateOf(prefs.getFloat("y_$key", Float.NaN)) }
-        val win = PipLayout.place(w, x, y, shape.first, shape.second, limits)
-        val curWin by rememberUpdatedState(win)
+        // 尺寸只依赖宽度（拖动时不变）；位置在布局阶段（offset lambda）里读，拖动不重组。
+        val size = PipLayout.place(w, 0f, 0f, shape.first, shape.second, limits)
         val curLimits by rememberUpdatedState(limits)
-        fun save() { val v = curWin; prefs.edit().putFloat("w_$key", v.w.toFloat()).putFloat("x_$key", v.x.toFloat()).putFloat("y_$key", v.y.toFloat()).apply() }
+        val curShape by rememberUpdatedState(shape)
+        fun win() = PipLayout.place(w, x, y, curShape.first, curShape.second, curLimits)
+        fun save() { val v = win(); prefs.edit().putFloat("w_$key", v.w.toFloat()).putFloat("x_$key", v.x.toFloat()).putFloat("y_$key", v.y.toFloat()).apply() }
+        var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+        val rootView = androidx.compose.ui.platform.LocalView.current
+        val expand = { app.hoshino.harness.ui.phone.rememberOriginOf(bounds, rootView.width.toFloat(), rootView.height.toFloat()); onExpand() }
         Column(
             Modifier
-                .offset { IntOffset(win.x, win.y) }
-                .size(with(density) { win.w.toDp() }, with(density) { (win.pictureH + headerPx).toDp() })
-                .clip(RoundedCornerShape(18.dp))
-                .border(1.dp, borderColor, RoundedCornerShape(18.dp))
-                .background(Color(0xFF111114)),
+                .offset { win().let { IntOffset(it.x, it.y) } }
+                .size(with(density) { (size.w + 2 * insetPx).toDp() }, with(density) { (size.pictureH + chromePx + insetPx).toDp() })
+                .onGloballyPositioned { bounds = it.boundsInRoot() }
+                // 浮在对话上：比普通卡片高一层的柔和阴影（深色只用描边）。
+                .then(if (c.isDark) Modifier else Modifier.shadow(12.dp, HoshinoShapes.pip, clip = false, ambientColor = Color.Black.copy(alpha = 0.12f), spotColor = Color.Black.copy(alpha = 0.22f)))
+                .clip(HoshinoShapes.pip)
+                .background(c.surface)
+                .border(androidx.compose.ui.unit.Dp.Hairline, c.edge, HoshinoShapes.pip)
+                .padding(start = INSET_DP.dp, end = INSET_DP.dp, bottom = INSET_DP.dp),
         ) {
-            // Title strip: drag to move; ⤢ = full page; × = close.
+            // 标题行：拖动移动；状态点 + 一个词；全屏、关闭两个 44dp 图标按钮。
             Row(
-                Modifier.fillMaxWidth().height(HEADER_DP.dp).background(Color(0xFF1B1B22))
+                Modifier.fillMaxWidth().height(HEADER_DP.dp)
                     .pointerInput(key) {
                         detectDragGestures(onDragEnd = { save() }) { change, amount ->
                             change.consume()
-                            val p = PipLayout.place(w, curWin.x + amount.x, curWin.y + amount.y, shape.first, shape.second, curLimits)
+                            val p = PipLayout.place(w, win().x + amount.x, win().y + amount.y, curShape.first, curShape.second, curLimits)
                             x = p.x.toFloat(); y = p.y.toFloat()
                         }
                     },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(if (manual != null) "你在操作" else if (needsYou) "要你" else "虚拟屏", color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp).weight(1f), maxLines = 1)
-                Text("⤢", color = Color.White, fontSize = 14.sp, modifier = Modifier.clickable { onExpand() }.padding(horizontal = 8.dp))
-                Text("×", color = Color.White, fontSize = 16.sp, modifier = Modifier.clickable { PhonePipPrefs.set(context, false) }.padding(horizontal = 8.dp))
+                Spacer(Modifier.width(8.dp))
+                StatusDot(VirtualScreenChrome.statusColor(c, state.status, manual != null), size = 6.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (manual != null) "你在操作" else if (needsYou) "等你" else if (state.status == PhoneTaskState.Status.Working) "运行中" else "虚拟屏",
+                    style = HoshinoTheme.type.footnote, color = c.text2, maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.weight(1f),
+                )
+                IconBtn(HIcons.Layers, "全屏", onClick = expand, modifier = Modifier.offset(x = 6.dp), tint = c.text2, iconSize = 17.dp)
+                IconBtn(HIcons.Close, "关闭小窗", onClick = { PhonePipPrefs.set(context, false) }, tint = c.text2, iconSize = 17.dp)
             }
-            Box(Modifier.fillMaxWidth().height(with(density) { win.pictureH.toDp() })) {
+            Box(Modifier.fillMaxWidth().height(with(density) { size.pictureH.toDp() }).takeoverRing(manual != null)) {
                 VirtualScreenSurface(
                     display = d, zoom = zoom, onZoom = { zoom = it }, modifier = Modifier.fillMaxSize(), hiRes = false, onNotice = { toast(context, it) },
                     // m2.9.4: pinch enlarges / shrinks the mini window itself, not the picture inside it.
                     onResize = { f ->
-                        val p = PipLayout.place(w * f, curWin.x.toFloat(), curWin.y.toFloat(), shape.first, shape.second, curLimits)
+                        val cur = win()
+                        val p = PipLayout.place(w * f, cur.x.toFloat(), cur.y.toFloat(), curShape.first, curShape.second, curLimits)
                         w = p.w.toFloat(); x = p.x.toFloat(); y = p.y.toFloat()
                     },
                     onResizeEnd = { save() },
                 )
-                // Bottom-right resize handle.
-                Box(
-                    Modifier.align(Alignment.BottomEnd).size(28.dp)
+                // 右下角缩放把手（同心短弧，44dp 触控区）。
+                ScreenGrip(
+                    Modifier.align(Alignment.BottomEnd)
                         .pointerInput(key) {
                             detectDragGestures(onDragEnd = { save() }) { change, amount ->
                                 change.consume()
                                 // Accumulate the raw width so slow drags are not lost to rounding; place() clamps it.
-                                w = PipLayout.resizeWidth(w, amount.x, amount.y, shape.first, shape.second, curWin.x, curWin.y, curLimits)
-                                x = curWin.x.toFloat(); y = curWin.y.toFloat()
+                                val cur = win()
+                                w = PipLayout.resizeWidth(w, amount.x, amount.y, curShape.first, curShape.second, cur.x, cur.y, curLimits)
+                                x = cur.x.toFloat(); y = cur.y.toFloat()
                             }
                         },
-                    contentAlignment = Alignment.BottomEnd,
-                ) { Text("◢", color = Color(0xCCFFFFFF), fontSize = 14.sp, modifier = Modifier.padding(2.dp)) }
+                )
             }
         }
     }
 }
 
-private const val HEADER_DP = 22
+private const val HEADER_DP = 44
+private const val INSET_DP = 4
