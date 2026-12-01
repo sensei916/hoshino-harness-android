@@ -42,6 +42,7 @@
         </service>
         <receiver android:name="app.hoshino.harness.phone.PhoneActionReceiver" android:exported="false" />
         <!-- m2.9: runs only while a phone task holds the background agent display; shows an ongoing notice with 停止. -->
+        <service android:name="app.hoshino.harness.phone.HoshinoNotificationService" android:label="Hoshino 通知管理" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter></service>
         <service android:name="app.hoshino.harness.phone.PhoneTaskService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User initiated on-device AI agent operating apps on a background virtual display" />
         </service>

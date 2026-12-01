@@ -55,4 +55,20 @@ export function apply(ctx:Context):void {
     {app:{type:'string',required:true},kind:{type:'string',enum:['howto','pitfall'],required:true},text:{type:'string',required:true}},'app_notes_save');
   ktool('phone_app_note_forget','Delete notes of an app: those containing `match`, or all of the app\'s notes if match is empty. Use when a note is outdated or the user asks to forget.',
     {app:{type:'string',required:true},match:{type:'string'}},'app_notes_forget');
+
+  const ncall=(op:string)=>async(args:Data,exec:any)=>out(await ctx.androidBridge.call('notifications',{op,sessionId:exec.agent?.id??'',...args},exec.signal));
+  const ntool=(name:string,description:string,parameters:Data,op:string)=>ctx.tools.register(defineTool({
+    name,description,parameters:parameters as any,
+    output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
+    execute:ncall(op) as any,
+  }));
+  ntool('phone_notifications','Read the phone\'s current notifications (read-only). Returns key, app, title, text, age_min, action button names, can_reply, and a detected verification `code` if any. Use app / query to narrow. include_ongoing=true also shows persistent ones (music, downloads). First call may say permission missing: then call phone_notification_act op=grant.',
+    {app:{type:'string'},query:{type:'string'},include_ongoing:{type:'boolean'},limit:{type:'number'}},'list');
+  ctx.tools.register(defineTool({
+    name:'phone_notification_act',
+    description:'Act on notifications. op=grant (auto-enable notification access via the system channel), status, dismiss (key=<one> | app=<all of that app> | neither = all clearable; ongoing ones never), open (key: tap the notification), action (key + title of the button, e.g. "标记已读"), reply (key + text: inline reply, e.g. WeChat/SMS). Get keys from phone_notifications first. Reply sends a real message: only when the user asked.',
+    parameters:{op:{type:'string',enum:['grant','status','dismiss','open','action','reply'],required:true},key:{type:'string'},app:{type:'string'},title:{type:'string'},text:{type:'string'}} as any,
+    output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
+    execute:(async(args:Data,exec:any)=>out(await ctx.androidBridge.call('notifications',{sessionId:exec.agent?.id??'',...args},exec.signal))) as any,
+  }));
 }

@@ -194,6 +194,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             }
             "phone" -> return app.hoshino.harness.phone.PhoneController.of(context).handle(body.put("sessionId",body.optString("sessionId").ifEmpty{activeSession}))
             "app-knowledge" -> return app.hoshino.harness.phone.AppKnowledge.handle(context,body)
+            "notifications" -> return app.hoshino.harness.phone.AgentNotifications.handle(context,body)
             "tweaks" -> return app.hoshino.harness.phone.AgentTweaks.handle(context,body)
             "restart-after-turn" -> {restartAfter.add(body.getString("sessionId"));return JSONObject()}
             "context-notice" -> {contextNotice(body)?.let{publish(it)};return JSONObject()}
