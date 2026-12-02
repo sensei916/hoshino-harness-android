@@ -74,10 +74,13 @@ dependencies {
     // m2.8 phone OCR (PL1, open source, MIT): ONNX Runtime runs PaddleOCR PP-OCRv4 (Apache-2.0) models downloaded on demand.
     // APK cost: ~6.6 MB compressed / 18.3 MB installed for arm64 (see docs/m2.8-phone-acceptance.md). Never ML Kit / GMS.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
+    // m2.29 插件市场 App 侧下载（多源测速、断点续传、校验）；与 core-bridge 同一版本，不增加 APK 体积。
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
     // 本地单测需要真实的 org.json（android.jar 里是桩）；仅测试依赖，公有领域许可。
     testImplementation("org.json:json:20250517")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // 预览截图测试（仅测试依赖，Apache-2.0 / MIT）。
     testImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
     testImplementation("androidx.compose.ui:ui-test-junit4")

@@ -201,6 +201,9 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             "notifications" -> return app.hoshino.harness.phone.AgentNotifications.handle(context,body)
             "intents" -> return app.hoshino.harness.phone.AgentIntents.handle(context,body)
             "tweaks" -> return app.hoshino.harness.phone.AgentTweaks.handle(context,body)
+            // m2.29：内核（AI 工具 / 未缓存的索引）请 App 下载；报错原样带回（含步骤与逐源记录）。
+            "market-index" -> return marketIndexCallback(body)
+            "market-fetch" -> return marketService.fetchPackage(body)
             "restart-after-turn" -> {restartAfter.add(body.getString("sessionId"));return JSONObject()}
             "context-notice" -> {contextNotice(body)?.let{publish(it)};return JSONObject()}
             "file-diff" -> {
@@ -814,37 +817,40 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     override suspend fun removePlugin(pluginId:String) {require(plugins.value.none{it.id==pluginId && it.source==PluginSource.BuiltIn});control("remove-plugin",JSONObject().put("id",pluginId));refreshControl()}
     override suspend fun installPluginFromGit(spec:String):Result<Plugin> = runCatching{val result=m2Control("install-plugin",JSONObject().put("spec",spec));check(result.optBoolean("ok")){result.optString("error","插件安装失败")+"\n"+result.optString("detail")};val id=result.getString("id");control("reload",JSONObject().put("plugin",id));refreshControl();plugins.value.first{it.id==id}}
     override suspend fun linkLocalPlugin(path:String):Result<Plugin> = installPluginFromGit(path)
-    // 插件市场：内核（proot 里的 Node）直连读取索引；Node 不走 Android 的系统代理，失败时改由 Android 网络栈（系统代理/VPN）下载索引交给内核解析。
+    // m2.29 插件市场：索引与插件包都由 App 下载（MarketService：多源测速、断点续传、SRI 校验、禁局域网），
+    // 内核只解析索引与解压安装；内核缺索引时经回调 market-index 让 App 下载，AI 工具安装经回调 market-fetch。
+    val marketService by lazy { app.hoshino.harness.market.MarketService(context) }
     override suspend fun market(op:String,args:JSONObject):JSONObject{
-        val request=JSONObject(args.toString()).put("op",op);systemProxy()?.let{request.put("proxy",it)}
-        return try{m2Control("market",request)}catch(first:Exception){
-            val url=request.optString("url");if(url.isBlank()||op !in setOf("query","plugin","install","source-add"))throw first
-            val file=runCatching{androidDownloadIndex(url)}.getOrElse{throw IllegalStateException((first.message?:"索引读取失败")+"\n系统网络也失败："+(it.message?:it.javaClass.simpleName))}
-            m2Control("market",JSONObject().put("op","load-file").put("url",url).put("file",file))
-            request.remove("refresh");m2Control("market",request)
+        val request=JSONObject(args.toString()).put("op",op)
+        // 刷新：App 先强制重新下载索引，内核再读文件（内核自己 30 分钟缓存）。
+        if(request.optBoolean("refresh")&&request.optString("url").isNotBlank()){
+            val got=marketService.fetchIndex(request.getString("url"),force=true)
+            m2Control("market",JSONObject().put("op","load-file").put("url",request.getString("url")).put("file",got.rel));request.remove("refresh")
+            return m2Control("market",request).put("stale",got.stale).put("indexHost",got.host)
         }
+        return m2Control("market",request)
     }
-    private fun systemProxy():String?{val info=runCatching{(context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).defaultProxy}.getOrNull()?:return null;val host=info.host;return if(host.isNullOrBlank()||info.port<=0)null else "http://$host:${info.port}"}
-    private suspend fun androidDownloadIndex(url:String):String=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
-        val candidates=listOf(url)+if(java.net.URI(url).host=="cdn.jsdelivr.net")listOf("fastly.jsdelivr.net","gcore.jsdelivr.net","testingcf.jsdelivr.net").map{url.replaceFirst("cdn.jsdelivr.net",it)} else emptyList()
-        val hash=java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString(""){"%02x".format(it)}
-        val dir=java.io.File(context.filesDir,"hoshino/market-cache").also{it.mkdirs()};val target=java.io.File(dir,"$hash.json");val tmp=java.io.File(dir,"$hash.tmp")
-        val errors=mutableListOf<String>()
-        for(candidate in candidates){
-            try{
-                var current=java.net.URL(candidate)
-                fun open(u:java.net.URL)=(u.openConnection() as java.net.HttpURLConnection).apply{connectTimeout=15000;readTimeout=30000;instanceFollowRedirects=false;setRequestProperty("Accept","application/json");setRequestProperty("User-Agent","Hoshino-Harness/0.2 (DSH plugin market)")}
-                var conn=open(current);var hops=0
-                while(conn.responseCode in 300..399){val location=conn.getHeaderField("Location")?:error("HTTP ${conn.responseCode} 无跳转地址");check(hops++<5){"跳转次数过多"};val next=java.net.URL(current,location);conn.disconnect();check(!(current.protocol=="https"&&next.protocol!="https")){"拒绝从 https 跳转到 http"};current=next;conn=open(current)}
-                check(conn.responseCode in 200..299){"HTTP ${conn.responseCode}"}
-                conn.inputStream.use{input->tmp.outputStream().use{out->val b=ByteArray(65536);var total=0L;while(true){val n=input.read(b);if(n<0)break;total+=n;check(total<=128L*1024*1024){"索引超过 128 MiB"};out.write(b,0,n)}}}
-                conn.disconnect();check(tmp.renameTo(target)||run{target.delete();tmp.renameTo(target)}){"无法写入索引缓存"}
-                return@withContext "market-cache/$hash.json"
-            }catch(e:Exception){tmp.delete();errors+=java.net.URL(candidate).host+" "+(e.message?:e.javaClass.simpleName)}
-        }
-        error(errors.joinToString("；"))
+    private suspend fun marketIndexCallback(body:JSONObject):JSONObject{val got=marketService.fetchIndex(body.getString("url"));return JSONObject().put("file",got.rel).put("stale",got.stale).put("host",got.host)}
+    override suspend fun installFromMarket(source:String,name:String,version:String?,force:Boolean):Result<Plugin> = runCatching{
+        val task=app.hoshino.harness.market.MarketActivity
+        try{
+            task.set(app.hoshino.harness.market.MarketTask(name,app.hoshino.harness.market.MarketTask.Phase.Resolving))
+            val spec=market("resolve",JSONObject().put("url",source).put("name",name).put("force",force).apply{if(version!=null)put("version",version)})
+            val got=marketService.fetchPackage(spec)
+            val args=JSONObject(spec.toString());got.keys().forEach{args.put(it,got.get(it))};args.put("source",source)
+            val result=market("install-archive",args)
+            check(result.optBoolean("ok")){"【${result.optString("step","安装")}】"+result.optString("error","插件安装失败")+result.optString("detail").takeIf{it.isNotBlank()}?.let{"\n"+it.takeLast(1200)}.orEmpty()}
+            val id=result.getString("id");control("reload",JSONObject().put("plugin",id));refreshControl()
+            task.set(app.hoshino.harness.market.MarketTask(name,app.hoshino.harness.market.MarketTask.Phase.Done))
+            plugins.value.firstOrNull{it.id==id}?:error("已安装，但内核未能加载 $id；可在已安装中查看或移除")
+        }catch(e:Exception){task.set(app.hoshino.harness.market.MarketTask(name,app.hoshino.harness.market.MarketTask.Phase.Failed,error=vault.redact(e.message.orEmpty())));throw e}
     }
-    override suspend fun installFromMarket(source:String,name:String,version:String?):Result<Plugin> = runCatching{val args=JSONObject().put("url",source).put("name",name);if(version!=null)args.put("version",version);val result=market("install",args);check(result.optBoolean("ok")){result.optString("error","插件安装失败")+"\n"+result.optString("detail").takeLast(1200)};val id=result.getString("id");control("reload",JSONObject().put("plugin",id));refreshControl();plugins.value.firstOrNull{it.id==id}?:error("已安装，但内核未能加载 $id；可在已安装中查看或移除")}
+    override suspend fun uninstallFromMarket(name:String):Result<Unit> = runCatching{
+        val id=name.removePrefix("@").replace(Regex("[^a-zA-Z0-9-]"),"-").lowercase()
+        if(plugins.value.any{it.id==id})removePlugin(id)
+        market("forget",JSONObject().put("name",name));app.hoshino.harness.market.MarketActivity.clear(name);refreshControl()
+    }
+    override suspend fun marketReadme(name:String):String? = marketService.readme(name)
     override suspend fun installPluginFromZip(archive:java.io.File,name:String):Result<Plugin> = runCatching{
         val id=java.util.UUID.randomUUID().toString();val root=java.io.File(context.filesDir,"hoshino/plugin-sources/$id").also{it.mkdirs()}.canonicalFile
         try{

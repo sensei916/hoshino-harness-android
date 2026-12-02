@@ -19,7 +19,7 @@ export const defaults:Record<string,Data>={
  'search.json':{sources:['duckduckgo','bing','baidu','wikipedia','github','arxiv','npm','stackexchange','hackernews'],searxng:[],timeoutMs:18000,cacheSeconds:300,proxy:'system'},
  'build.json':{repository:'',workflow:'m2.yml',branch:'hoshino/self-update',allowLocal:false},
  'routing.json':{main:null,compact:null,approval:null,vision:null,fallback:[]},
- 'market.json':{sources:[{url:'https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json'},{url:'https://dshopen.org/index.json'}],installs:{}},
+ 'market.json':{sources:[],hidden:[],installs:{}},
  'preferences.json':{process:'collapsed',typeDefaults:{},concurrency:2},
 };
 export class Configuration {
@@ -98,7 +98,7 @@ export function resolveApproval(policy:Data,action:Data):ApprovalResult{
  }
  // 手机不可逆步骤（发送/删除/下单/提交，android-phone 的 phone_irreversible）算高危：开着「高危确认」时，自动档或 allow 规则也要逐步问一次。
  // 付款不在这里：付款步骤永远不会被送来审批（android-phone 直接交给用户，Android 侧也不接受付款授权）。
- const risky=/\b(rm|reboot|shutdown|mkfs|dd|su|pm\s+uninstall|git\s+reset|chmod)\b|self_update|self_build|plugin_install/.test(String(action.command ?? '')+' '+String(action.tool ?? ''))||action.tool===PHONE_IRREVERSIBLE_TOOL;
+ const risky=/\b(rm|reboot|shutdown|mkfs|dd|su|pm\s+uninstall|git\s+reset|chmod)\b|self_update|self_build|plugin_install|plugin_market_(?:install|update|uninstall)/.test(String(action.command ?? '')+' '+String(action.tool ?? ''))||action.tool===PHONE_IRREVERSIBLE_TOOL;
  if(policy.highRiskAsk!==false && risky)return {decision:'ask',reason:'High-risk confirmation is enabled'};
  for(const rule of policy.rules ?? [])if(matchRule(rule,action))return {decision:['allow','deny','ask'].includes(rule.decision)?rule.decision:'ask',reason:String(rule.reason ?? 'Matched rule')};
  if(policy.mode==='auto')return {decision:'allow',reason:'User selected automatic approval'};

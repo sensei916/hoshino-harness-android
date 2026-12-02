@@ -7,7 +7,7 @@ import {stopSummary,exportSession,forgetSessions} from './sessions.js';
 import {approval,isNoApproval,policyFor} from './approval.js';
 import {fetchPage,search,webUrl} from './web.js';
 import {safePublicPath,checkpoint,restoreCheckpoint,installPlugin,installPluginZip,gitOperation,ensureTools,exportBackup,restoreBackup,selfSnapshot,command} from './operations.js';
-import {marketInvoke} from './market.js';
+import {marketInvoke,agentQuery,type MarketHooks} from './market.js';
 import {deliverRequest} from './deliver.js';
 import {UI_SCHEMA,validateOverrides} from '../hoshino-self/overrides.js';
 import {createHash} from 'node:crypto';
@@ -110,6 +110,13 @@ export async function apply(ctx:Context){
   const branch=String(cfg.branch??'hoshino/self-update')+'-'+Date.now();await github(repo+'/git/refs','POST',{ref:'refs/heads/'+branch,sha:next.sha});await github(repo+'/actions/workflows/'+encodeURIComponent(cfg.workflow??'m2.yml')+'/dispatches','POST',{ref:branch});
   await atomic(join(root,'config','last-build.json'),{repository:cfg.repository,branch,sha:next.sha,snapshot:snap,selfSnapshot:selfSnap});return {repository:cfg.repository,branch,sha:next.sha,snapshot:snap,selfSnapshot:selfSnap,url:`https://github.com/${cfg.repository}/actions`,status:'queued'};
  }
+ const control=()=>{const c=ctx.get('hoshinoControl') as {invoke(action:string,request:Data):Promise<any>}|undefined;if(!c)throw Error('Hoshino control unavailable');return c;};
+ const marketHooks:MarketHooks={
+  fetchIndex:async(url)=>{const r=await originalCall('market-index',{url}) as Data;return typeof r?.file==='string'?r.file:null;},
+  fetchPackage:async(spec)=>await originalCall('market-fetch',spec) as Data,
+  reload:async(id)=>{await control().invoke('reload',{plugin:id});},
+  remove:async(id)=>{await control().invoke('remove-plugin',{id});await originalCall('self-changed',{}).catch(()=>{});},
+ };
  const invoke=async(action:string,args:Data):Promise<any>=>{
   switch(action){
    case 'state':return {version:'0.2.0-m2',modes:config.get('modes.json').modes,configuration:Object.fromEntries(config.values),errors:Object.fromEntries(config.errors),schema:UI_SCHEMA,safeMode:ctx.androidBridge.bootstrap.safeMode??false};
@@ -138,8 +145,12 @@ export async function apply(ctx:Context){
    case 'deliver':{const path=await workspacePath(workspace,String(args.path));const s=await lstat(path);if(!s.isFile())throw Error('Deliver a regular workspace file');return bridge('file.deliver',deliverRequest(args,path,s.size));}
    case 'ensure-tools':return ensureTools(String(args.group),workspace);
    case 'install-plugin':return installPlugin(ctx,config,String(args.spec));
-   case 'market':return marketInvoke(ctx,config,String(args.op),args);
-   case 'plugin-market':{const src=(config.get('market.json').sources??[])[0]?.url;const url=String(args.source??src??'');if(!url)throw Error('No plugin index source configured');return args.name?marketInvoke(ctx,config,'plugin',{url,name:args.name}):marketInvoke(ctx,config,'query',{url,q:args.query??'',limit:args.limit??20});}
+   case 'market':return marketInvoke(ctx,config,String(args.op),args,marketHooks);
+   // m2.29：AI 可调用的插件市场（搜索/详情/已装 · 安装 · 更新 · 卸载）。下载走 App（多源测速 + 校验），安装后热加载。
+   case 'plugin-market':return agentQuery(ctx,config,args,marketHooks);
+   case 'plugin-market-install':return marketInvoke(ctx,config,'agent-install',args,marketHooks);
+   case 'plugin-market-update':return marketInvoke(ctx,config,'agent-update',args,marketHooks);
+   case 'plugin-market-uninstall':return marketInvoke(ctx,config,'agent-uninstall',args,marketHooks);
    case 'install-plugin-zip':return installPluginZip(ctx,config,String(args.dir),String(args.name??''));
    case 'plugin-search':return fetchPage('https://registry.npmjs.org/-/v1/search?text='+encodeURIComponent(String(args.query??'dsh-plugin'))+'&size=20',config.get('search.json'));
    case 'git':return gitOperation(workspace,String(args.operation),args);
@@ -207,7 +218,10 @@ export async function apply(ctx:Context){
   ['ask_user','Ask the user a question with optional choices; the card and notification remain outside process folding.',{question:{type:'string',required:true},options:{type:'array',items:{type:'string'}}},'question'],
   ['deliver_file','Deliver a generated workspace file as a native file card.',{path:{type:'string',required:true},name:{type:'string'}},'deliver'],
   ['ensure_tools','Install optional free local media/document/speech/git/native-build tools on demand.',{group:{type:'string',required:true}},'ensure-tools'],
-  ['plugin_market','Read-only: search the configured DSH plugin index (Plugins → Discover) or show one listed plugin with its versions and install source.',{query:{type:'string'},name:{type:'string'},source:{type:'string'},limit:{type:'number'}},'plugin-market'],
+  ['plugin_market','Read-only plugin market: search every configured DSH plugin index (query, category, sort=popular|latest), show one plugin by exact name (versions, install source, compatibility), or list market-installed plugins with available updates (installed=true). Web-UI-only plugins are hidden unless include_web=true.',{query:{type:'string'},name:{type:'string'},source:{type:'string'},category:{type:'string'},sort:{type:'string'},limit:{type:'number'},installed:{type:'boolean'},include_web:{type:'boolean'}},'plugin-market'],
+  ['plugin_market_install','Install a plugin listed in the plugin market by exact package name (from plugin_market). The app downloads it from the fastest reachable mirror with integrity check, then it is installed and hot-loaded. Optional version, source (index URL), force=true to install a version whose DSH engine range does not match.',{name:{type:'string',required:true},version:{type:'string'},source:{type:'string'},force:{type:'boolean'}},'plugin-market-install'],
+  ['plugin_market_update','Update market-installed plugins to their recommended version: name for one plugin, or all=true for every plugin with an update.',{name:{type:'string'},all:{type:'boolean'}},'plugin-market-update'],
+  ['plugin_market_uninstall','Uninstall a market-installed plugin by package name (unloads it and deletes its files).',{name:{type:'string',required:true}},'plugin-market-uninstall'],
   ['plugin_install','Install an original Cordis/dsh plugin from npm, git, local directory or tgz.',{spec:{type:'string',required:true}},'install-plugin'],
  ];
  for(const [tool,description,parameters,action]of tools)ctx.tools.register(defineTool({name:tool,description,parameters:parameters as any,output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},async execute(args,exec){return JSON.stringify(await invoke(action,{...args,sessionId:exec.agent?.id,...(action==='deliver'?{callId:exec.rootCallId??exec.callId}:{})}));}}));

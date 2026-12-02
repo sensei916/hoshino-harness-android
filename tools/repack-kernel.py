@@ -5,12 +5,16 @@ Used because rootfs/prepare.py (Docker + NDK) cannot run in every build environm
 opt/hoshino/node-host/dist/ that differ from the archive (or are new) are replaced; every other member keeps its exact
 bytes and metadata. The manifest fingerprint is the SHA-256 of the uncompressed tar, which makes the app re-extract.
 
-usage: repack-kernel.py <compiled dist dir> [--abi arm64-v8a]
+usage: repack-kernel.py <compiled dist dir> [--abi arm64-v8a] [--with-self]
+
+--with-self: also take dist/self-input.json and everything under dist/generated-self-root/ (the self manuals TOOLS.md,
+PLUGINS.md, manifest.json … written by tools/generate-self.mjs), so the AI's self manual matches the repacked tools.
 """
 import hashlib, io, json, lzma, os, sys, tarfile, time
 
 dist = sys.argv[1]
 abi = sys.argv[sys.argv.index('--abi') + 1] if '--abi' in sys.argv else 'arm64-v8a'
+with_self = '--with-self' in sys.argv
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 asset = os.path.join(root, 'app/src/main/assets/kernel', f'{abi}.txz')
 manifest = os.path.join(root, 'app/src/main/assets/kernel/manifest.json')
@@ -19,8 +23,9 @@ prefix = 'opt/hoshino/node-host/dist/'
 compiled = {}
 for d, _, files in os.walk(dist):
     for f in files:
-        if f.endswith('.js'):
-            p = os.path.join(d, f)
+        p = os.path.join(d, f)
+        rel = os.path.relpath(p, dist).replace(os.sep, '/')
+        if f.endswith('.js') or (with_self and (rel == 'self-input.json' or rel.startswith('generated-self-root/'))):
             compiled[prefix + os.path.relpath(p, dist).replace(os.sep, '/')] = open(p, 'rb').read()
 
 src = tarfile.open(fileobj=lzma.open(asset))

@@ -82,7 +82,6 @@ fun PluginsScreen(vm: ConfigViewModel, onBack: () -> Unit) {
     var localDialog by remember { mutableStateOf(false) }
     var installing by remember { mutableStateOf(false) }
     var configFor by remember { mutableStateOf<Plugin?>(null) }
-    var removeFor by remember { mutableStateOf<Plugin?>(null) }
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     CollectToasts(vm)
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -104,12 +103,9 @@ fun PluginsScreen(vm: ConfigViewModel, onBack: () -> Unit) {
         }
     }
 
-    val shown = plugins.filter {
-        (category == null || it.category == category) &&
-            (query.isBlank() || it.name.contains(query, true) || it.pkg.contains(query, true))
-    }
-
-    PageScaffold("插件", onBack, scrollable = tab == 0, actions = {
+    // m2.29：发现 / 已安装 两页；「已安装」里市场插件可更新/卸载，Git/本地 与内置组件分组（内置默认收起）。
+    val updates by produceUpdates(vm)
+    PageScaffold("插件", onBack, scrollable = false, actions = {
         Box {
             var menu by remember { mutableStateOf(false) }
             IconBtn(HIcons.Plus, "安装插件", { menu = true })
@@ -120,11 +116,10 @@ fun PluginsScreen(vm: ConfigViewModel, onBack: () -> Unit) {
             }
         }
     }) {
-        Segmented(listOf(0, 1), tab, { if (it == 0) "已安装" else "发现" }, { tab = it }, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).fillMaxWidth())
-        if (tab == 1) PluginMarketTab(vm) else {
+        Segmented(listOf(0, 1), tab, { if (it == 0) "发现" else if (updates > 0) "已安装 · $updates" else "已安装" }, { tab = it }, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp).fillMaxWidth())
         AnimatedVisibility(restart) {
             Row(
-                Modifier.padding(16.dp).fillMaxWidth().hairlineCard(c.warning.copy(alpha = 0.08f), c.warning.copy(alpha = 0.4f)).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).fillMaxWidth().hairlineCard(c.warning.copy(alpha = 0.08f), c.warning.copy(alpha = 0.4f)).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 HIcon(HIcons.Warning, size = 18.dp, tint = c.warning)
@@ -133,22 +128,8 @@ fun PluginsScreen(vm: ConfigViewModel, onBack: () -> Unit) {
                 HButton("重启内核", { vm.run("内核已重启") { restartKernel() } }, style = BtnStyle.Primary, compact = true)
             }
         }
-        HTextField(query, { query = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), placeholder = "搜索插件名或包名", leading = HIcons.Search)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("全部", selected = category == null, onClick = { category = null })
-            PluginCategory.entries.forEach { cat -> Pill(cat.label, selected = category == cat, onClick = { category = cat }) }
-        }
         if (installing) Text("正在安装…", style = t.caption, color = c.accent, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        Spacer(Modifier.height(8.dp))
-        if (shown.isEmpty()) {
-            EmptyState("没有匹配的插件", icon = HIcons.Plug)
-        } else GroupCard {
-            shown.forEachIndexed { i, p ->
-                if (i > 0) Hairline()
-                PluginRow(p, onToggle = { on -> vm.run { setPluginEnabled(p.id, on) } }, onConfig = { configFor = p }, onRemove = { removeFor = p })
-            }
-        }
-        }
+        if (tab == 0) PluginMarketTab(vm) else MarketInstalledTab(vm, onDiscover = { tab = 0 }, onConfig = { configFor = it })
     }
 
     if (gitDialog) {
@@ -188,47 +169,13 @@ fun PluginsScreen(vm: ConfigViewModel, onBack: () -> Unit) {
         )
     }
     configFor?.let { p -> PluginConfigSheet(vm, p, onDismiss = { configFor = null }) }
-    removeFor?.let { p ->
-        HDialog("移除插件？", onDismiss = { removeFor = null }, confirmText = "移除", danger = true, onConfirm = {
-            removeFor = null
-            vm.run("已移除 ${p.name}") { removePlugin(p.id) }
-        }) {
-            Text("${p.name}（${p.pkg}）将被卸载，需重启内核生效。", style = t.body, color = c.text2)
-        }
-    }
 }
 
+/** 可更新数量（「已安装」页签上的角标）。 */
 @Composable
-private fun PluginRow(p: Plugin, onToggle: (Boolean) -> Unit, onConfig: () -> Unit, onRemove: () -> Unit) {
-    val c = HoshinoTheme.colors
-    val t = HoshinoTheme.type
-    var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(p.name, style = t.body, color = c.text, maxLines = 1)
-                Spacer(Modifier.width(6.dp))
-                Tag(p.source.label, color = if (p.source == PluginSource.BuiltIn) c.text2 else c.accent, bg = if (p.source == PluginSource.BuiltIn) c.surface2 else c.accentSoft)
-                Spacer(Modifier.width(4.dp))
-                Tag(p.category.label)
-            }
-            Text("${p.pkg} · ${p.version}", style = t.codeSmall, color = c.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(p.description, style = t.caption, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        HSwitch(p.enabled, onToggle)
-        Box {
-            IconBtn(HIcons.More, "更多", { menu = true }, tint = c.text3)
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("打开配置文件", style = t.body, color = c.text) }, leadingIcon = { HIcon(HIcons.File, size = 18.dp) }, onClick = { menu = false; onConfig() })
-                DropdownMenuItem(
-                    text = { Text("移除", style = t.body, color = if (p.source == PluginSource.BuiltIn) c.text3 else c.danger) },
-                    leadingIcon = { HIcon(HIcons.Trash, size = 18.dp, tint = c.danger) },
-                    enabled = p.source != PluginSource.BuiltIn,
-                    onClick = { menu = false; onRemove() },
-                )
-            }
-        }
-    }
+private fun produceUpdates(vm: ConfigViewModel): androidx.compose.runtime.State<Int> {
+    val plugins by vm.plugins.collectAsStateWithLifecycle()
+    return androidx.compose.runtime.produceState(0, plugins.size) { value = runCatching { vm.client.market("installed").optInt("updates") }.getOrDefault(0) }
 }
 
 @Composable
