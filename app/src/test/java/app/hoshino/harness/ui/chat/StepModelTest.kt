@@ -105,6 +105,12 @@ class StepModelTest {
         assertEquals("编辑 Foo.kt", step.title)
         assertEquals("+12 −3", step.meta)
         assertEquals("d1", step.diff?.id)
+        // 待确认的改动是事后复核：不算等你处理，这一轮照常折叠
+        val pending = diff.copy(id = "d2", state = DiffState.Pending)
+        assertFalse(StepRules.of(pending).needsUser)
+        val p = TurnPresenter.presentTurn(TurnItems("u", listOf(ChatItem.User("u", "x", emptyList(), false), edit, pending)), emptyList(), true)
+        assertFalse(p.rows.filterIsInstance<ChatRow.ProcessRow>().single().waiting)
+        assertEquals(listOf("d2"), p.actions.map { it.id })
     }
 
     @Test fun approvalsAndQuestionsAreInlineSteps() {

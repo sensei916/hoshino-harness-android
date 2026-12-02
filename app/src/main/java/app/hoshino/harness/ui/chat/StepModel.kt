@@ -149,7 +149,8 @@ object StepRules {
         is ChatItem.Terminal -> command(item)
         is ChatItem.Tool -> tool(item, diff)
         is ChatItem.Diff -> Step(
-            item.id, StepKind.Edit, "编辑", basename(item.path), if (item.state == DiffState.Pending) StepState.Waiting else StepState.Done,
+            // 改动已落盘，「接受 / 撤销」是事后复核、不阻塞 AI：不算「等你处理」，展开即见按钮。
+            item.id, StepKind.Edit, "编辑", basename(item.path), StepState.Done,
             meta = diffMeta(item), item = item, diff = item,
         )
         is ChatItem.Approval -> {
@@ -392,9 +393,9 @@ data class OutputPreview(val lines: List<String>, val omitted: Int) {
     }
 }
 
-/** 步骤耗时：<10s 带一位小数（0.4s、3.2s），再长按 1m 23s。 */
+/** 步骤耗时：<0.1s 不显示，<10s 带一位小数（0.4s、3.2s），再长按 1m 23s。 */
 fun formatStepDuration(ms: Long): String = when {
-    ms <= 0L -> ""
+    ms < 100L -> ""
     ms < 10_000L -> String.format(Locale.US, "%.1fs", ms / 1000.0)
     else -> formatElapsed(ms)
 }

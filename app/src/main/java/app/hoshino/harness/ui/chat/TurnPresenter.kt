@@ -163,7 +163,8 @@ class TurnPresenter {
                     }
                 }
             }
-            val waiting = actions.isNotEmpty()
+            // 待确认的 diff 是事后复核，不算「等你处理」（否则这一轮永远不折叠）。
+            val waiting = actions.any { it is ChatItem.Approval || it is ChatItem.Question }
             val usage = finals.filterIsInstance<ChatItem.UsageFooter>().lastOrNull()?.usage?.durationMs ?: 0L
             val rows = ArrayList<ChatRow>(items.size + 2)
             user?.let { rows.add(ChatRow.UserRow(group.key, it)) }
