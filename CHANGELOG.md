@@ -1,0 +1,253 @@
+# 更新日志
+
+每个版本的 APK 都在 [Releases](https://github.com/sensei916/hoshino-harness-android/releases)。所有 0.2.1-m2.11 及之后的版本使用同一签名证书（SHA-256 `6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502`），可以直接覆盖升级。
+
+## 0.2.1-m2.29.1（versionCode 239，2026-12-02）
+
+**应用内更新与全部链接迁移到新仓库 sensei916/hoshino-harness-android**
+
+- 应用内「检查更新」改为只查询本仓库 sensei916/hoshino-harness-android 的 Releases（原仓库账号已被封）。
+- 关于页 GitHub 链接、README、文档、工作流里的旧仓库地址全部替换为新仓库。
+- m0 验收工作流改为只手动触发；新增手动触发的「上传 Release 附件」工作流。
+- 其余功能与 0.2.1-m2.29 相同（Codex 式步骤流、白底主题、插件市场国内多源下载，见下方 m2.29）。
+- 注意：0.2.1-m2.29 及更早版本的应用内更新仍指向旧仓库，需要手动下载安装一次本版；之后应用内更新即可正常使用。
+- 下载：[Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29.1/Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.29.1)
+
+## 0.2.1-m2.29（versionCode 238，2026-12-02）
+
+**Codex 式步骤流 + 白底主题 + 插件市场（国内多源下载）**
+
+- Codex 式步骤流（ui/chat/StepModel.kt + StepStream.kt）：命令按 Codex ParsedCommand 归类（读取/列出/搜索/运行，搜索退出码 1 = 无结果不算失败）、工具动词摘要（含 phone_* 点击/输入/截图/读屏、web、插件「调用 名 · 参数」）、编辑工具与 FileDiff 配对「编辑 X +a −r」、思考取推理第一个粗体为标题；进行中展开实时计时，结束自动折叠「已完成 N 步 · 用时」；审批/提问/待确认 diff 内联常驻展开；中间回复不计步。
+- ChatItem.Tool/Terminal 加 startedAt/durationMs，TurnMark 加 finishedAt，SessionStore 时钟可注入；TurnPresenter 不再把审批/提问拆出流外。
+- 主题：浅色页面白、primary 墨色、fill 实色 #F2F2F7/#2C2C2E、用户气泡浅灰、warning/danger 新值、卡片 24/chip 20、全局去阴影；侧栏「新对话」改浅灰胶囊；空状态去光晕；虚拟屏页主按钮墨色；悬浮卡待决定时「接管」退为次按钮。
+- 运动令牌 MotionTokens（120/180/240/320）+ reveal()/disclosure()，步骤流不做高度动画；app/src/main/baseline-prof.txt。
+- 删除：ThinkingBlock/ToolCallCard/TerminalCard/DiffCard/ApprovalCard/QuestionCard/StatusChip/ProcessTimeline 过程卡/ProcessSummary、设置「审批后折叠」、开发者提示文案、用量脚注里重复的用时。
+- 合并 m2-29-market（插件市场）；内核 txz 换成市场重打版（含 phone_intent、plugin_market*）；prompt-surface budgets 调到实测 ×1.05。
+- 新单测 StepModelTest（13）；phone.* + ui.* + market.* + ui.extensions.* 及三个展示集成测试共 415 例全过。
+- 详细说明：[m2.29-codex-ui.md](docs/m2.29-codex-ui.md)、[m2.29-plugin-market.md](docs/m2.29-plugin-market.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.29-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29/Hoshino-Harness-0.2.1-m2.29-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.29)
+
+## 0.2.1-m2.28（versionCode 237，2026-12-02）
+
+**phone_intent：AI 直接设闹钟、导航、开设置页、分享、写剪贴板等系统动作**
+
+- 新工具 phone_intent：open_url（打开链接）、dial（拨号界面）、sms / email（只开草稿，不发送）、map / navigate（地图与导航）、alarm（静默设闹钟）、timer（计时器）、calendar_event（日历事件）、share（分享）、settings（26 个系统设置页，list_settings 可列出）、app_info（应用详情）、camera、copy（写剪贴板）、intent（任意 action / data / package / type / extras）。
+- 安全：拒绝 file: / content: 数据和卸载类 intent；每次调用写入审计记录。
+- 价值：AI 不用再点界面去设闹钟、开设置页、发起导航，又快又稳。
+- 新单测 IntentSpecTest。
+- 详细说明：[m2.28-phone-intent.md](docs/m2.28-phone-intent.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.28-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.28/Hoshino-Harness-0.2.1-m2.28-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.28)
+
+## 0.2.1-m2.27（versionCode 236，2026-12-01）
+
+**修复添加图片后悬浮球消失；全局崩溃记录；悬浮层状态机**
+
+- 修复「点添加图片后悬浮球消失」：选附件挂起状态机 CapsulePickFlow（Idle/Launching/Open/Returning），挂起与回传宽限期内卡片一律保留；蹦床 AttachPickActivity 窗口不再算 Hoshino 在前台；启动超时只看蹦床有没有起来（不再按选择器包名猜），被系统拦时提示开「后台弹出界面」；结果写 filesDir/capsule/pick-result.json + StateFlow，进程被杀重建后取回；挂起中被收起不再留下隐形不可点的卡片窗口。
+- 全局崩溃记录：CrashRecorder（串上 M2SafeMode 与系统 handler）写 filesDir/crash/*.txt（版本、设备、栈、最近悬浮层事件 OverlayLog）；设置 → 关于 → 崩溃记录（查看/复制/分享/清空）；self_inspect 带 recentCrashes。
+- 悬浮层唯一状态机 OverlayState，所有转移校验并记录；形变帧耗时 FrameStats 写进 OverlayLog。
+- 视觉：主按钮墨色实心、用户气泡浅灰，蓝色只作点缀；「更多」删帧率 ±、零拷贝诊断行、显示模式循环按钮。设计令牌定稿（文档第五节）。
+- 新单测 CapsulePickFlowTest / OverlayStateTest / FrameStatsTest / CrashRecorderTest；phone.* + ui.* + CrashRecorderTest 共 358 例全过。详见 docs/m2.27-overlay-rewrite.md。
+- 详细说明：[m2.27-overlay-rewrite.md](docs/m2.27-overlay-rewrite.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.27-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.27/Hoshino-Harness-0.2.1-m2.27-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.27)
+
+## 0.2.1-m2.26（versionCode 235，2026-12-01）
+
+**悬浮卡添加照片 / 文件 / 此刻屏幕，四角自由缩放，灵动岛式形变**
+
+- 悬浮卡输入框旁「添加图片或文件」：照片（系统照片选择器）/ 文件（任意类型）多选 ≤9、此刻屏幕；透明蹦床 AttachPickActivity（独立 taskAffinity，选完回原 App）；附件 chip（缩略图/文件名、可删）、发送键；复用主对话 AppMedia→Attachment→promptContent 链路，任务中插话带附件；主对话页照片/文件改多选。
+- 悬浮卡全界面自由缩放：四角拖动（对角固定）+ 双指捏合，宽高上下限、不出屏、按模式（对话/虚拟屏/接管 × 横竖屏）持久化，「更多 → 恢复默认大小」；内容自适应（CardColumn 自动长高、AspectBox 画面等比、「更多」可压矮滚动）。
+- 治本「缩放卡」：舞台窗口内只改 translation / 布局 / 轮廓，Android 14+ 铺满 + setTouchableRegion，10–13 手势起止各一次 updateViewLayout；拖动标题栏同样不再逐事件挪窗口。
+- 灵动岛式形变：球 ⇄ 卡片同一形状（位置/宽高/圆角/底色/球上字由一个进度驱动），吐出 = 欠阻尼弹簧（0.45s、0.78、初速 4，≈2% 过冲），吸入 = 三次方加速 280ms；收起入口 ✕ / 双击 / 标题栏下甩 / 点卡片外 / 更多→收起 都走吸入；单一 outline 圆角不回退。
+- 新单测 CapsuleMorphTest / CapsuleSizeTest / CapsuleAttachmentsTest；phone.* + ui.* 共 338 例全过。详见 docs/m2.26-capsule-attach-resize.md。
+- 详细说明：[m2.26-capsule-attach-resize.md](docs/m2.26-capsule-attach-resize.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.26-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.26/Hoshino-Harness-0.2.1-m2.26-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.26)
+
+## 0.2.1-m2.25（versionCode 234，2026-12-01）
+
+**虚拟屏全前端重做，悬浮球圆角闪烁治本**
+
+- 虚拟屏全前端重做（悬浮球、悬浮迷你卡、对话页状态条与小窗、虚拟屏页）：悬浮球 R 角闪治本（自绘圆 + 窗口留边 + 吸边不逐帧挪窗口），卡片 Mika 式展开收起（只动图层、原点夹在卡片内、240ms 减速 / 180ms 加速 / 0.6 起），按钮统一 44dp 胶囊、每屏一个主操作，接管橙框与缩放把手改为同心圆弧；小窗/状态条点开从原处放大进入虚拟屏页。
+- 顺手修 m2.23 遗留：权限胶囊短名 + 行尾渐隐、Markdown 圆点、「过程」工具名带摘要、内核状态如实显示、代理占位。
+- 新单测 OverlayMotionTest / ToolLabelTest / KernelStatusLabelTest；详见 docs/m2.25-virtual-screen-ui.md。
+- 详细说明：[m2.25-virtual-screen-ui.md](docs/m2.25-virtual-screen-ui.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.25-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.25/Hoshino-Harness-0.2.1-m2.25-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.25)
+
+## 0.2.1-m2.24（versionCode 233，2026-12-01）
+
+**AI 通知管理：读取 / 清除 / 点开 / 点按钮 / 直接回复**
+
+- 新增通知监听服务（仅内存，不落盘）。
+- phone_notifications：列出通知、按 App / 关键词筛选、自动识别验证码、卡号打码。
+- phone_notification_act：自动授予通知使用权、查看状态、清除、点开、点通知按钮、直接回复（回复只在用户要求时）；音乐、下载等常驻通知永不清除。
+- 内核 txz 重打（android-tweaks / android-policy / hoshino-turn-policy）。
+- 详细说明：[m2.24-notifications.md](docs/m2.24-notifications.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.24-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.24/Hoshino-Harness-0.2.1-m2.24-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.24)
+
+## 0.2.1-m2.23（versionCode 232，2026-11-30）
+
+**设计收敛：分段选择撑满修复、配色克制、新图标、极简悬浮球**
+
+- 修复：所有分段选择在底部面板里撑满整屏（Segmented 滑块改 matchParentSize）；侧栏左滑删除红底常驻；设置主页缺分隔线。
+- 配色收敛：去紫粉渐变、彩虹图标块、彩色阴影；强调色 #0071E3/#0A84FF；深色底 #0B0B0C。
+- 新图标（brand/gen_icon_m2_22.py 统一生成 launcher/mono/mark/splash）。
+- 悬浮球极简（灰胶囊 + H + 5dp 状态点）；迷你卡 Mika 式；虚拟屏画面 18dp 圆角。
+- 动效：页面弹簧 + 视差压暗、换会话容器展开、面板内容淡入、侧栏错峰、悬浮卡从球心展开收回。
+- 新增 UI 截图测试（Robolectric + Roborazzi）。
+- 详细说明：[m2.23-design-polish.md](docs/m2.23-design-polish.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.23-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.23/Hoshino-Harness-0.2.1-m2.23-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.23)
+
+## 0.2.1-m2.22（versionCode 231，2026-11-30）
+
+**内核秒连接：proot seccomp 加速 + Node 编译缓存，进程启动即预热**
+
+- 内核秒连接（治本）：查清冷启动链（docs/m2.22-instant-kernel.md「根因」）；proot 去掉 PROOT_NO_SECCOMP（seccomp 加速）+ NODE_COMPILE_CACHE + 预加载脚本定时 flushCompileCache；三档（加速/兼容/旧版）就绪前连续失败 2 次自动降档、120s 未就绪也降档；换版本回加速档。
+- 进程一启动（Application.onCreate）就后台拉起内核，与界面首帧并行；onResume 发现内核停了立即重拉；清理旧进程的固定 sleep 改轮询。
+- 设置 → 内核 → 启动与常驻：最近一次冷启动分段耗时、启动加速开关/重新尝试、打开应用即预热、后台保活（一直/2 小时/30 分/10 分/退出即停）。
+- UI 不等内核：未连接时打开任意会话直接读本地 dsh 日志显示历史；消息照旧排队连上自动发；顶栏状态「内核预热中」。
+- AI 可查：self_inspect 结果带 kernelStartup；/root/.hoshino/runtime/startup.json。只改 Kotlin，未重打 txz。单测 KernelStartupTest、KernelKeepAliveTest（app 390 例全过）。
+- 详细说明：[m2.22-instant-kernel.md](docs/m2.22-instant-kernel.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.22-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.22/Hoshino-Harness-0.2.1-m2.22-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.22)
+
+## 0.2.1-m2.21（versionCode 230，2026-11-30）
+
+**虚拟屏操作提速 + 全新设计系统与动效强度**
+
+- 虚拟屏提速：无事件无变化 1.2s 即判（原 2.5s）、输入读回与取焦点去掉固定 sleep、截图长边 ≤1280 + JPEG72（体积约 1/5）、会话首次进入 App 时结果自动附该 App 经验（app_notes，省一次模型往返）、steps 结果带 total_ms。单测 PhoneSpeedTest。
+- 前端重做（参考 Mika 源码 + apple.com，不做毛玻璃）：新配色/字级/圆角/间距/动效 token；大标题页面（滚动收进顶栏）、彩色图标块、柔和阴影卡片、iOS 分段滑块与开关、空状态浮动图标；页面推入视差转场、按压弹簧回弹、新消息淡入上移；对话空状态（渐变问候 + 建议卡）、实色用户气泡、悬浮输入栏；侧栏强调色新对话卡；设置品牌卡。
+- 设置 → 外观 → 动效强度（关闭/简洁/标准/丰富），AI 可经界面定制 tokens.motion 调；系统移除动画时自动关闭。
+- 新页 App 经验库（查看/逐条删/整 App 清空）；悬浮球迷你对话卡按 Mika 参考图改浅色卡、蓝色气泡、弹出动画（跟随主题与动效强度）。
+- 详细说明：[m2.21-speed-and-design.md](docs/m2.21-speed-and-design.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.21-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.21/Hoshino-Harness-0.2.1-m2.21-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.21)
+
+## 0.2.1-m2.20（versionCode 229，2026-11-30）
+
+**App 知识库：AI 自学习每个 App 的操作经验**
+
+- 新内核工具 phone_app_note_get / phone_app_note_save / phone_app_note_forget：AI 操作 App 前先查该 App 的经验，做完或失败后记一条（howto / pitfall，≤300 字，去重计次，每 App 最多 40 条，常用排前）。
+- 经验保存在本机（filesDir/app-knowledge.json），不上传。
+- 新单测 AppKnowledgeTest。
+- 详细说明：[m2.20-app-knowledge.md](docs/m2.20-app-knowledge.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.20-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.20/Hoshino-Harness-0.2.1-m2.20-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.20)
+
+## 0.2.1-m2.19（versionCode 228，2026-11-29）
+
+**悬浮球迷你对话卡（Mika 式），有虚拟屏时直接显示画面**
+
+- 点悬浮球展开迷你对话卡：顶部会话状态 / 标题 +「新对话」+「×」，中间最近 8 条对话气泡，底部输入框（左侧「发此刻屏幕」）+「回到 Hoshino」。
+- 有虚拟屏在跑时，卡片中间自动换成虚拟屏画面（可接管），底部输入框不变；虚拟屏关掉自动回到对话。
+- 「新对话」在当前会话同一工作区、同预设 / 权限下新建会话。
+- 新单测 MiniChatLogTest。
+- 详细说明：[m2.19-mini-chat-card.md](docs/m2.19-mini-chat-card.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.19-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.19/Hoshino-Harness-0.2.1-m2.19-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.19)
+
+## 0.2.1-m2.18（versionCode 227，2026-11-29）
+
+**虚拟屏后台隔离：音频焦点隔离、同 App 让行、保活；悬浮面板精简**
+
+- 音频焦点隔离：Agent 在虚拟屏打开的 App 同时禁掉 TAKE_AUDIO_FOCUS（任务结束 / 助手重连后恢复）——它暂停不了你前台的视频，你前台的视频也不会让它暂停或重载。
+- 同 App 让行（SharedAppGuard）：你在主屏打开 Agent 正在用的 App 时，Agent 立即让出声音和焦点、原地等待（最多 3 分钟，不乱点）；你切走后把任务搬回虚拟屏、重新静音并继续这一步。
+- 保活：虚拟屏上的 App 加 Doze 临时白名单 30 分钟、取消 app standby 闲置，减少被系统当后台清理。
+- 悬浮球面板只留「停止 / 接管 / 更多」，帧率、横竖屏、缩放复位、发此刻屏幕、插话、隐藏、显示模式收进「更多」。
+- 新单测 SharedAppGuardTest。
+- 详细说明：[m2.18-virtual-screen-isolation.md](docs/m2.18-virtual-screen-isolation.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.18-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.18/Hoshino-Harness-0.2.1-m2.18-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.18)
+
+## 0.2.1-m2.17（versionCode 226，2026-11-29）
+
+**澎湃 OS 免 root 冻结系统应用（PackageInstaller API，保留数据）**
+
+- 根因（有出处）：小米在 canBeDisabled 中拒绝 shell uid 禁用系统应用；HyperOS 4 的 `pm uninstall --user 0` 限制只在命令行里，同样的卸载走 PackageInstaller API 不受限。
+- 新增 core-bridge PackageOps：以 shell uid 调 IPackageInstaller.uninstall(DELETE_KEEP_DATA) 隐藏系统应用（保留数据），`cmd package install-existing` 恢复。
+- 冻结「自动」：普通应用禁用；系统应用先试禁用 → 安装器接口隐藏 → 挂起兜底；每一步回读包状态，失败给出系统原话。
+- 冻结方式可手动选：自动 / 禁用 / 挂起 / 隐藏；关键组件黑名单补上 HyperOS 核心应用；自动冻结不再依赖 `pm list packages -d`。
+- 详细说明：[m2.17-hyperos-freeze.md](docs/m2.17-hyperos-freeze.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.17-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.17/Hoshino-Harness-0.2.1-m2.17-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.17)
+
+## 0.2.1-m2.16（versionCode 225，2026-11-29）
+
+**无线配对重做：不用 mDNS、不扫局域网，本机 127.0.0.1 端口自动探测**
+
+- 根因：Android 16+ 本地网络保护下，用 NsdManager 浏览 mDNS 或连 Wi-Fi 地址会弹「选择要连接的设备」并一直转圈；旧流程要等 mDNS 找到配对端口后才出现输入框。
+- 不再使用 NsdManager，端口只扫本机 127.0.0.1，不触发局域网权限框。
+- 配对一开始通知栏就出现填码框；填码后先试已知端口，否则从高到低逐个尝试本机端口（单次 8 秒、最多 12 个），配对码错误即停。
+- 新增 3 个 BuiltinShellEngineTest 单测。
+- 详细说明：[m2.16-pairing.md](docs/m2.16-pairing.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.16-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.16/Hoshino-Harness-0.2.1-m2.16-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.16)
+
+## 0.2.1-m2.15（versionCode 224，2026-11-29）
+
+**AI 全自动玩机：android-tweaks 内核插件（phone_apps / phone_tweak / phone_setting 等）**
+
+- AI 全自动玩机：新内核插件 android-tweaks（phone_apps / phone_device_status / phone_tweak / phone_tweak_destructive / phone_setting），20+ 系统开关、13 类权限管理、按名字批量操作、执行后回读状态。
+- 可选 root 通道。首次重打内核 txz（tools/repack-kernel.py）。
+- 详细说明：[m2.15-agent-tweaks.md](docs/m2.15-agent-tweaks.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.15-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.15/Hoshino-Harness-0.2.1-m2.15-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.15)
+
+## 0.2.1-m2.14（versionCode 223，2026-11-29）
+
+**玩机工具箱：冻结 / 挂起 / 禁后台 / 卸载与恢复系统应用、自动冻结**
+
+- 玩机工具箱：冻结/解冻/挂起/禁后台/强停/清数据/卸载与恢复系统应用、批量、自动冻结（锁屏冻结、一键冻结快捷开关）、DPI/动画/触摸点；关键组件保护 + 审计。
+- 竞品调研：work/competitor-intel-2026-11-29.md（路线图已并入下方）。
+- 详细说明：[m2.14-tweaks.md](docs/m2.14-tweaks.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.14-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.14/Hoshino-Harness-0.2.1-m2.14-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.14)
+
+## 0.2.1-m2.13（versionCode 222，2026-11-29）
+
+**会话回放离线网页导出；横屏 / 平板 / 折叠屏侧栏常驻**
+
+- 会话回放网页：一键导出离线 HTML，逐条回放/调速/拖进度/搜索，去密钥，无服务器（超过 DSH Go 的回放链接方案）。
+- 横屏/平板/折叠屏：屏宽 ≥840dp 侧栏常驻、内容居中（DSH Go 同类功能）。
+- 签名固定 SHA-256 6189d0fe…（用户 2026-11-29 决定以后一直用这把）。
+- 详细说明：[m2.13-replay-wide.md](docs/m2.13-replay-wide.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.13-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.13/Hoshino-Harness-0.2.1-m2.13-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.13)
+
+## 0.2.1-m2.12（versionCode 221，2026-11-29）
+
+**悬浮球显示本次任务步数与状态，淡出后吸边半隐藏**
+
+- 悬浮球球心显示本次任务已做步数（1…99+）/ 完成 ✓ / 等你 ! / 等解锁 🔒，读屏描述同步；淡出后吸边半隐藏（只露半个，按下/需要你/面板打开立即弹出），设置里可关。PhoneTaskState 加 stepCount。
+- 单测 BallFaceTest；phone 包测试全过。
+- 详细说明：[m2.12-ball-face-tuck.md](docs/m2.12-ball-face-tuck.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.12-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.12/Hoshino-Harness-0.2.1-m2.12-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.12)
+
+## 0.2.1-m2.11（versionCode 220，2026-11-29）
+
+**悬浮球显示方式：智能 / 常驻 / 关闭，完成闪 ✓，下拉快捷开关**
+
+- 悬浮球显示方式：智能（默认）/ 常驻 / 关闭；智能模式只在手机任务时出现，45 秒没碰手机即收起，完成闪 ✓；控制面板「本次任务隐藏」「显示：xx」；设置两处入口 + 下拉快捷开关。
+- 签名：Hark 新 keystore（不能覆盖原版安装）。
+- 详细说明：[m2.11-ball-mode.md](docs/m2.11-ball-mode.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.11-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.11/Hoshino-Harness-0.2.1-m2.11-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.11)
+
+## 更早版本（本仓库无 APK 附件）
+
+以下版本发布在已被封禁的旧仓库，源码历史与 tag（`v0.1.0-m1-preview.1` … `v0.2.1-m2.10`）保留在本仓库 `codex/m2` 分支的旧历史中，但 APK 附件未能迁移。它们使用旧签名证书（SHA-256 `e20b0b97…`），与 0.2.1-m2.11 起的新证书不同。当前 `main` 的源码由 0.2.1-m2.10（vc219，rev 18f1eee）APK 内置的源码包还原（提交 `e76a4d7`）。
+
+### 0.2.1-m2.10（vc219，2026-11）
+- 关于页与应用内检查更新、技能保存（docs/m2.10-about-update-skillsave.md）；锁屏门（docs/m2.10-lock-gate.md）；插话撤回与重试（docs/m2.10-steer-withdraw-retry.md）；语音输入（docs/m2.10-voice-input.md）；手机操作与 Mika 对标修复（docs/m2.10-phone-mika-fixes.md）。
+
+### 0.2.1-m2.9.5（vc218，2026-10-31）
+- 局域网 Ollama：拉取模型失败不再闪退；测试连接超时放宽、地址自动补全、回退 /api/tags、中文错误原因；开代理时局域网地址不走代理。
+
+### 0.2.1-m2.9.4（vc217，2026-10-31）
+- 只有按「接管」才接管：触摸画面不再自动接管、不再 4 秒自动交还；应用内虚拟屏与悬浮球显示层分开；捏合调整虚拟屏窗口大小（25%–100%）。
+
+### 0.2.1-m2.9.3（vc216，2026-10-31）
+- 修复无法打开 App（意图误判）：无审批会话跳过意图门、22 个常用 App 别名、启动被拒时 `--display` 重试；应用内虚拟屏（全屏 / 小窗、1×–8× 捏合、平移、横竖屏、帧率）。
+
+### 0.2.1-m2.9.2 / m2.9.1 / m2.9（2026-10-31）
+- m2.9：上下文循环与压缩、评测门、复合读工具、剪贴板打字、首配与无障碍自愈、悬浮球面板与接管、帧率可调、国内不开代理连接修复。
+- m2.9.1：会话被占用与内核断线自动恢复。m2.9.2：彻底无审批、虚拟屏预览缩放、横竖屏、自由操作。
+
+### 0.2.1-m2.8 / m2.8.1 / m2.8.2（2026-10-31）
+- m2.8：**手机操作**——后台虚拟屏、无障碍读屏、开源 OCR、接管与悬浮胶囊（docs/m2.8-phone-acceptance.md）。
+- m2.8.1：悬浮胶囊稳定、系统命令权限与报错。m2.8.2：`phone_*` 工具加载、主屏命令守卫、虚拟屏任务保活。
+
+### 0.2.1-m2.7（2026-10-31）
+- 流畅度、无审批档、插话与停止交代、会话管理、ChatGPT 订阅登录、模型自带联网搜索（docs/m2.7-perf-files.md）。
+
+### 0.2.0-m2（2026-10-27）及 M1 / M0
+- M2：审批、模式、系统提示词、UI DSL、搜索、插件、配置同步与源码构建（docs/m2-report.md）。
+- M1 preview.1–5（2026-10-24）：原生 Compose 宿主 + 原版 DSH 0.2.1-rc.2 / Cordis，双协议流式聊天与思考、工具审批、工作区、终端、Shizuku 系统命令（docs/m1-report.md、docs/delivery-report-2026-10-24.md）。
+- M0：Android 验收基线（docs/m0-report.md）。
