@@ -14,8 +14,9 @@ fun attachmentPicker(vm:ChatViewModel):(AttachmentKind)->Unit {
     val context=LocalContext.current;val media=remember{AppMedia(context)};val scope=rememberCoroutineScope()
     var camera by remember{mutableStateOf<java.io.File?>(null)}
     fun receive(uri:android.net.Uri?,kind:AttachmentKind) {if(uri!=null)scope.launch{runCatching{media.import(uri,kind)}.onSuccess{vm.attach(it.attachment)}.onFailure{vm.toast(it.message ?: "附件导入失败")}}}
-    val file=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){receive(it,AttachmentKind.File)}
-    val photo=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()){receive(it,AttachmentKind.Image)}
+    // m2.26：照片、文件都可多选（与悬浮卡一致，最多 9 个）。
+    val file=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->uris.take(9).forEach{receive(it,AttachmentKind.File)}}
+    val photo=rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(9)){uris->uris.forEach{receive(it,AttachmentKind.Image)}}
     val take=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()){ok->if(ok)camera?.let{receive(media.uri(it),AttachmentKind.Camera)}}
     return {kind->
         if((kind==AttachmentKind.Image || kind==AttachmentKind.Camera) && vm.modelInfo(vm.composer.value.model)?.vision!=true)vm.toast("当前模型未开启视觉，请在模型设置开启")

@@ -4,14 +4,14 @@
 
 ## 交付结果
 
-源码仓库：[senseixiaomisensei-sudo/hoshino-harness-android](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android)。交付分支为 `codex/m1`，仓库默认分支指向本次源码；`main` 保留 M0 历史基线。
+源码仓库：[sensei916/hoshino-harness-android](https://github.com/sensei916/hoshino-harness-android)。交付分支为 `codex/m1`，仓库默认分支指向本次源码；`main` 保留 M0 历史基线。
 
-发布版本：[v0.1.0-m1-preview.5](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/releases/tag/v0.1.0-m1-preview.5)，versionCode `104`。APK 对应源码提交 `53e842dce73cb009693edf3f59d22c7848b8ddea`；后续收尾提交整理说明及测试夹具，APK 内容不变。
+发布版本：[v0.1.0-m1-preview.5](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.1.0-m1-preview.5)，versionCode `104`。APK 对应源码提交 `53e842dce73cb009693edf3f59d22c7848b8ddea`；后续收尾提交整理说明及测试夹具，APK 内容不变。
 
 | 产物 | 大小 | SHA256 |
 |---|---:|---|
-| [arm64-v8a 手机包](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/releases/download/v0.1.0-m1-preview.5/Hoshino-Harness-0.1.0-m1-arm64-v8a-debug.apk) | 109,620,802 字节 | `b5a2803513ddf2fa0eee336a38de9bca135fee3d8ea9aee63d368949f2bf8406` |
-| [x86_64 测试包](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/releases/download/v0.1.0-m1-preview.5/Hoshino-Harness-0.1.0-m1-x86_64-debug.apk) | 114,512,420 字节 | `45bda29722cf945dca32f19629c7ddfc1c182a9fe39bc3b32e7f876fcc58b586` |
+| [arm64-v8a 手机包](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.1.0-m1-preview.5/Hoshino-Harness-0.1.0-m1-arm64-v8a-debug.apk) | 109,620,802 字节 | `b5a2803513ddf2fa0eee336a38de9bca135fee3d8ea9aee63d368949f2bf8406` |
+| [x86_64 测试包](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.1.0-m1-preview.5/Hoshino-Harness-0.1.0-m1-x86_64-debug.apk) | 114,512,420 字节 | `45bda29722cf945dca32f19629c7ddfc1c182a9fe39bc3b32e7f876fcc58b586` |
 
 两包均低于 150 MB。原 Debug 证书 SHA256 为 `e20b0b97868f158e8570f712b4d488b4f7671ecfc7f5ad72cd66b04a8a5e8fd1`，apksigner 核验成功；GitHub 附件 digest 与本地一致，可覆盖此前相同签名的测试版。
 
@@ -32,10 +32,10 @@
 |---|---|
 | 最终双 ABI APK、单测与仪器 APK 构建 | 本地成功，`.research/m1-max-final-build.log`：`BUILD SUCCESSFUL in 56s` |
 | 原版 dsh 集成 | 本地 mock-llm 经原版内核跑 11 轮，2 项通过，2 项可选真实接口因无凭据跳过；`.research/m1-full-regression-node-test.log` |
-| 同一发布 APK 的现有 8 项 Android 回归 | 226.002 秒、`OK (8 tests)`；`.research/m1-full-regression-native.log`，[公开原始记录](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/releases/download/v0.1.0-m1-preview.5/Hoshino-preview5-regression-8.txt) |
+| 同一发布 APK 的现有 8 项 Android 回归 | 226.002 秒、`OK (8 tests)`；`.research/m1-full-regression-native.log`，[公开原始记录](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.1.0-m1-preview.5/Hoshino-preview5-regression-8.txt) |
 | 回归范围 | 截图/复制/PTY/长图；双协议流式与 thinking、设备工具、write/Diff、切换；Shizuku 检测及真实执行；发送失败保留草稿；冷重启归档搜索；UI 覆盖/回滚；max 实发、32K 预算、上下文与全文折叠 |
 | 源码与 APK 对应 | 重新计算两种 APK 的 SHA256，与已发布附件及保留副本一致；收尾测试修正未改 APK 内容 |
-| 最近已完成远端 CI | [40077416444](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/actions/runs/40077416444)，源码 `53e842dce73cb009693edf3f59d22c7848b8ddea`：**失败**。内核/运行时/构建成功，8 项仪器中 Diff 事件检查与归档结果滚动定位两项失败 |
+| 最近已完成远端 CI | [40077416444](https://github.com/sensei916/hoshino-harness-android/actions/runs/40077416444)，源码 `53e842dce73cb009693edf3f59d22c7848b8ddea`：**失败**。内核/运行时/构建成功，8 项仪器中 Diff 事件检查与归档结果滚动定位两项失败 |
 | CI 后的本地收尾 | 改进可重复运行的文件写入夹具，保留严格 Diff 检查；同一 APK 本地 8 项全部通过。没有以本地结果替换远端失败状态 |
 | 用户真机反馈 | 用户表示其余功能正常、模型支持 max、手机支持 Shizuku；属于对会话中已有版本的使用反馈，新包未现场逐项复测，未替代正式真机签认 |
 

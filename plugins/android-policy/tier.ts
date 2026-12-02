@@ -3,7 +3,7 @@
  * so no approval mode (including the user-enabled no-approval mode) can widen a tier:
  * read-only still refuses writes, and workspace paths are still confined by `workspacePath`.
  */
-export const READ_TOOLS:ReadonlySet<string>=new Set(['get_device_info','read','read_image','skill','self_inspect','self_config_read','self_read','self_diff','self_doctor','ask_user']);
+export const READ_TOOLS:ReadonlySet<string>=new Set(['get_device_info','read','read_image','skill','self_inspect','self_config_read','self_read','self_diff','self_doctor','ask_user','phone_apps','phone_device_status','phone_app_note_get','phone_app_note_save','phone_app_note_forget','phone_notifications']);
 export type TierDecision={kind:'continue'}|{kind:'deny';reason:string};
 /**
  * Shown to the model when system_shell is refused. It must not send the user off to install Shizuku:
@@ -26,4 +26,5 @@ export function tierHiddenTools(tier:string|undefined):string[]{
 /** Session prompt for an authorized full-access session. The executor is Shizuku or the built-in wireless-debugging helper. */
 export const FULL_ACCESS_PROMPT='Full-access is authorized. For Android system commands use system_shell; it runs through Shizuku or the built-in wireless-debugging helper and returns its real uid and cwd. '+
   'Ordinary bash remains inside Alpine and file tools remain in the private workspace. System commands still require approval. '+
-  'To open or operate other apps prefer the phone_* tools (phone_launch_app, phone_do_steps) over system_shell.';
+  'To open or operate other apps use only the phone_* tools (phone_launch_app, phone_do_steps): they work on the background agent display, concurrently with the user\'s main screen. '+
+  'Never use system_shell for that: monkey, am start, cmd activity start, input and cmd statusbar act on the user\'s main screen and are refused.';

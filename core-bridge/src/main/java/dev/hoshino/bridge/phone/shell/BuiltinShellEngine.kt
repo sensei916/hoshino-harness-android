@@ -31,6 +31,11 @@ interface BuiltinShellPlatform {
     /** Turns wireless debugging on with WRITE_SECURE_SETTINGS (granted only with consent). False when not allowed. */
     fun turnOnWirelessDebugging(): Boolean
     suspend fun findPairingPort(timeoutMs: Long): Int?
+    /**
+     * m2.16: when mDNS never announces the pairing service (common on HyperOS / some routers), local listening ports
+     * that may be the pairing window, newest-looking first. The engine tries pairing on each until one answers.
+     */
+    suspend fun pairingPortCandidates(budgetMs: Long): List<Int> = emptyList()
     fun pair(port: Int, code: String)
     suspend fun launchHelper()
     fun stopHelper()
@@ -74,6 +79,7 @@ class BuiltinShellEngine(
     private val handoffTimeoutMs: Long = 15_000,
     private val discoveryTimeoutMs: Long = 10 * 60_000L,
     private val pairingPortTimeoutMs: Long = 5_000,
+    private val pairingScanBudgetMs: Long = 12_000,
     private val autoOnSettleMs: Long = 3_000,
 ) : BuiltinShellControl {
     private val _status = MutableStateFlow(initialStatus())
@@ -216,7 +222,9 @@ class BuiltinShellEngine(
 
     override fun startDiscovery() {
         synchronized(this) {
-            if (discoveryJob?.isActive == true) return
+            // Already searching: start again so the search window counts from now (the user came back to pairing,
+            // Mika dc7965b). A found service is searched for again too: reopening the dialog gives a new port.
+            discoveryJob?.cancel()
             _discovery.value = PairingDiscovery.Searching
             discoveryJob = scope.launch {
                 val port = withContext(io) { platform.findPairingPort(discoveryTimeoutMs) }
@@ -232,23 +240,30 @@ class BuiltinShellEngine(
 
     override suspend fun startPairing(code: String, port: Int?) {
         _status.value = BuiltinShellStatus.Connecting
-        val target = port ?: (_discovery.value as? PairingDiscovery.Found)?.port ?: withContext(io) { platform.findPairingPort(pairingPortTimeoutMs) }
-        if (target == null) {
+        val known = port ?: (_discovery.value as? PairingDiscovery.Found)?.port ?: withContext(io) { platform.findPairingPort(pairingPortTimeoutMs) }
+        // m2.16: the user only types the code; when mDNS found nothing, scan this phone's own ports and try each one.
+        val targets = if (known != null) listOf(known) else withContext(io) { platform.pairingPortCandidates(pairingScanBudgetMs) }
+        if (targets.isEmpty()) {
             lastError = "pairing port not found"
             _status.value = BuiltinShellStatus.Failed(BuiltinShellFailure.PairingWindowClosed)
             return
         }
-        val failure = try {
-            withContext(io) { platform.pair(target, code) }
-            null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: AdbPairingException) {
-            lastError = "pair:${e.reason}"
-            BuiltinShellFailures.ofPairing(e.reason)
-        } catch (e: Exception) {
-            lastError = e.javaClass.simpleName
-            BuiltinShellFailure.Unknown
+        var failure: BuiltinShellFailure? = BuiltinShellFailure.PairingWindowClosed
+        for (target in targets) {
+            failure = try {
+                withContext(io) { platform.pair(target, code) }
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AdbPairingException) {
+                lastError = "pair:${e.reason}"
+                BuiltinShellFailures.ofPairing(e.reason)
+            } catch (e: Exception) {
+                lastError = e.javaClass.simpleName
+                BuiltinShellFailure.Unknown
+            }
+            // Success, or the pairing window itself said the code is wrong: stop. Anything else: that was not the window.
+            if (failure == null || failure == BuiltinShellFailure.WrongCode) break
         }
         if (failure != null) {
             _status.value = BuiltinShellStatus.Failed(failure)

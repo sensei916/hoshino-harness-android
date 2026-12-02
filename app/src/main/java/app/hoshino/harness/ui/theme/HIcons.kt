@@ -57,6 +57,7 @@ object HIcons {
     val ArrowDown by lazy { line("arrow_down", "M12 5v14M6 13l6 6 6-6") }
     val Stop by lazy { solid("stop", "M8 7h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z") }
     val Play by lazy { solid("play", "M8 5.5v13a.8.8 0 0 0 1.2.7l10-6.5a.8.8 0 0 0 0-1.4l-10-6.5A.8.8 0 0 0 8 5.5z") }
+    val Mic by lazy { line("mic", "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6") }
     val Pause by lazy { line("pause", "M8 5v14M16 5v14", 2f) }
     val ChevronDown by lazy { line("chevron_down", "M6 9l6 6 6-6") }
     val ChevronUp by lazy { line("chevron_up", "M6 15l6-6 6 6") }
@@ -141,4 +142,8 @@ object HIcons {
     val Sort by lazy { line("sort", "M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4") }
     val Flag by lazy { line("flag", "M5 21V4M5 4h11l-2 4 2 4H5") }
     val Edit2 by lazy { line("pen_square", "M4 4h9M4 4v16h16v-9M17 3l4 4-9 9H8v-4z") }
+    /** m2.29 步骤流：点击（手指 + 触点）。 */
+    val Tap by lazy { line("Tap", "M9 11V5.5a1.5 1.5 0 0 1 3 0V11 M12 10.5a1.5 1.5 0 0 1 3 0V12 M15 11.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a5 5 0 0 1-4.2-2.3L4.6 14.9a1.5 1.5 0 0 1 2.4-1.8L9 15V11") }
+    /** m2.29 步骤流：输入文字（键盘）。 */
+    val Keyboard by lazy { line("Keyboard", "M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z M7 10h.01 M10.5 10h.01 M14 10h.01 M17 10h.01 M8 14h8") }
 }

@@ -6,6 +6,8 @@ object Routes {
     const val M2 = "settings/m2"
     const val APPEARANCE = "settings/appearance"
     const val MODELS = "settings/models"
+    /** 设置 › 模型 › 语音转文字（按住说话用的转写模型，单独一种用途）。 */
+    const val SPEECH = "settings/speech"
     const val PROVIDER = "settings/provider/{id}"
     fun provider(id: String) = "settings/provider/$id"
     const val PRESETS = "settings/presets"
@@ -15,6 +17,11 @@ object Routes {
     const val SHIZUKU = "settings/shizuku"
     const val PHONE = "settings/phone"
     const val PHONE_SETUP = "settings/phone-setup"
+    /** m2.9.3: the agent display inside the app (zoom, free operation, takeover). */
+    const val VIRTUAL_SCREEN = "phone/screen"
+    const val TWEAKS = "tools/tweaks"
+    /** m2.21：App 经验库（m2.20 自学习的查看 / 删除界面）。 */
+    const val APP_KNOWLEDGE = "settings/app-knowledge"
     const val KERNEL = "settings/kernel"
     const val DATA = "settings/data"
     const val CREDENTIALS = "settings/credentials"

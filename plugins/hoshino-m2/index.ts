@@ -4,20 +4,25 @@ import {readFile,writeFile,mkdir,readdir,lstat,appendFile} from 'node:fs/promise
 import {join,dirname,relative} from 'node:path';
 import {Configuration,modes,defaults,interpolate,treeStamp,atomic,scopePolicy,withApprovalMode,APPROVAL_MODES,type ApprovalMode,type Data} from './config.js';
 import {stopSummary,exportSession,forgetSessions} from './sessions.js';
-import {approval} from './approval.js';
+import {approval,isNoApproval,policyFor} from './approval.js';
 import {fetchPage,search,webUrl} from './web.js';
 import {safePublicPath,checkpoint,restoreCheckpoint,installPlugin,installPluginZip,gitOperation,ensureTools,exportBackup,restoreBackup,selfSnapshot,command} from './operations.js';
-import {marketInvoke} from './market.js';
+import {marketInvoke,agentQuery,type MarketHooks} from './market.js';
 import {deliverRequest} from './deliver.js';
 import {UI_SCHEMA,validateOverrides} from '../hoshino-self/overrides.js';
+import {createHash} from 'node:crypto';
+// 与 hoshino-self/skill-check.ts skillVersion 同口径（跨插件不做值导入，见 architecture.test）：整份 SKILL.md 的 SHA-256 前 12 位。
+const SKILL_FILE=/^skills\/[^/]+\/SKILL\.md$/i;const skillVersion=(markdown:string)=>createHash('sha256').update(markdown,'utf8').digest('hex').slice(0,12);
 import {workspacePath} from '../android-policy/paths.js';
 import type {} from '@deepseek-ai/dsh-goal';
 import type {} from '@deepseek-ai/dsh-schedule';
 import type {} from '@deepseek-ai/dsh-subagent';
 import {createRequire} from 'node:module';
 import {createScope,type Scope} from '@deepseek-ai/dsh-scope';
-import {sessionToolDeny} from './tool-mask.js';
-export interface MobileM2 {config:Configuration;syncTools(sessionId:string):void;invoke(action:string,args:Data):Promise<any>;approve(action:Data,ask:()=>Promise<{approved:boolean;remember?:boolean}>):Promise<{approved:boolean;remember?:boolean}>}
+import {sessionToolDeny,modeAllows,inactiveBuiltinPlugins} from './tool-mask.js';
+export interface MobileM2 {config:Configuration;syncTools(sessionId:string):void;invoke(action:string,args:Data):Promise<any>;approve(action:Data,ask:()=>Promise<{approved:boolean;remember?:boolean}>):Promise<{approved:boolean;remember?:boolean}>;
+ /** m2.9.2: the user-enabled no-approval mode governs this session (own override, else the nearest parent's, else the default). */
+ noApproval(sessionId:string):boolean}
 declare module '@deepseek-ai/cordis'{interface Context{mobileM2:MobileM2}}
 export const name='hoshino-m2';
 export const inject=['androidBridge','mobilePolicy','systemPrompt','tools','agents'];
@@ -42,7 +47,7 @@ export async function apply(ctx:Context){
  ctx.effect(()=>()=>{ctx.androidBridge.call=originalCall;});
  const modeFor=(sid:string)=>{const o=ctx.mobilePolicy.options.get(sid) as Data|undefined;return (config.get('modes.json').modes??modes).find((m:Data)=>m.id===o?.mode)??modes[1]!;};
  const toolMasks=new Map<string,{scope:Scope;release?:()=>void}>();let syncingTools=false;
- const syncTools=(id:string)=>{if(syncingTools)return;const item=toolMasks.get(id);if(!item)return;syncingTools=true;try{item.release?.();item.release=undefined;const mode=modeFor(id);const deny=sessionToolDeny(ctx.tools.definitions().map(t=>t.name),mode.tools,ctx.mobilePolicy.options.get(id)?.tier);if(deny.length)item.release=item.scope.ctx.tools.restrict({deny});}finally{syncingTools=false;}};
+ const syncTools=(id:string)=>{if(syncingTools)return;const item=toolMasks.get(id);if(!item)return;syncingTools=true;try{item.release?.();item.release=undefined;const mode=modeFor(id);const deny=sessionToolDeny(ctx.tools.definitions().map(t=>t.name),mode,ctx.mobilePolicy.options.get(id)?.tier);if(deny.length)item.release=item.scope.ctx.tools.restrict({deny});}finally{syncingTools=false;}};
  ctx.on('agent/created',({agent})=>{toolMasks.set(agent.id,{scope:createScope(ctx,agent)});syncTools(agent.id);return undefined;});
  ctx.on('agent/disposed',({agent})=>{const item=toolMasks.get(agent.id);toolMasks.delete(agent.id);if(item)void item.scope.dispose();});
  ctx.on('tools/change',()=>{if(!syncingTools)for(const id of toolMasks.keys())syncTools(id);});
@@ -74,13 +79,13 @@ export async function apply(ctx:Context){
   const variables={date:new Date().toISOString().slice(0,10),time:new Date().toISOString(),workspace,mode:mode.id,model:String((ctx.mobilePolicy.options.get(sid) as Data)?.model??''),device:'Android',language:'zh-CN',memory:'',...p.variables};
   const layers=[{source:'base-custom',...(p.base??{})},{source:'global',...(p.global??{})},...Array.from(workspacePrompts,([source,text])=>({source,operation:'append',text})),{source:'mode:'+mode.id,operation:mode.promptOperation??'append',text:mode.systemPrompt??''},{source:'session',...(p.sessions?.[sid]??{})}];
   for(const layer of layers){if(layer.operation==='replace')assembly.sections=[];if(layer.text)assembly.sections.push({name:'hoshino-'+layer.source,text:interpolate(String(layer.text),variables),interpolate:false});}
-  if(p.injectTools!==false)assembly.sections.push({name:'hoshino-tool-protocol',text:'Call available tools using the model provider native tool-call protocol and declared JSON schemas. Never invent tool results.',interpolate:false});
+  if(p.injectTools!==false)assembly.sections.push({name:'hoshino-tool-protocol',text:'Call available tools using the model provider native tool-call protocol and declared JSON schemas. Never invent tool results or claim a create, save or change that no result confirmed.',interpolate:false});
   assembly.variables={cwd:workspace,home:workspace,os:'Android',platform:'android',...assembly.variables,...Object.fromEntries(Object.entries(variables).map(([k,v])=>[k,String(v)]))};
   // A persona/agent text carrying a {{name}} this Android kernel never registers (e.g. {{cwd}} from a desktop preset) must not fail the whole turn: keep it literal.
   const tolerate=(target:Data)=>{if(!target||typeof target!=='object')return;const vars=(target.variables??={}) as Record<string,string>;for(const item of [...(target.sections??[]),...(target.contexts??[])] as Data[]){if(item?.interpolate===false||typeof item?.text!=='string')continue;for(const m of item.text.matchAll(/\{\{([a-z][a-z0-9_]*)\}\}/g))if(!Object.hasOwn(vars,m[1]))vars[m[1]]='{{'+m[1]+'}}';}};
   tolerate(assembly as Data);const result=await next();tolerate(result as Data);return result;
  });
- ctx.on('tools/pre-execute',async(exec,next)=>{const mode=modeFor(exec.agent?.id??'');if(Array.isArray(mode.tools)&&!mode.tools.includes(exec.name))return {kind:'deny',reason:'Tool excluded by Agent mode'};if(mode.readOnly&&!['read','read_image','get_device_info','self_read','self_inspect','self_doctor','self_diff','skill','self_config_read','plugin_market'].includes(exec.name))return {kind:'deny',reason:'Read-only mode'};return next();});
+ ctx.on('tools/pre-execute',async(exec,next)=>{const mode=modeFor(exec.agent?.id??'');if(!modeAllows(mode,exec.name))return {kind:'deny',reason:'Tool excluded by Agent mode'};if(mode.readOnly&&!['read','read_image','get_device_info','self_read','self_inspect','self_doctor','self_diff','skill','self_config_read','plugin_market'].includes(exec.name))return {kind:'deny',reason:'Read-only mode'};return next();});
  let stamp='';let checking=false;let backgroundReady=false;void ctx.androidBridge.whenReady.then(async()=>{stamp=await treeStamp(root);backgroundReady=true;}).catch(()=>{});
  const timer=setInterval(()=>{if(!backgroundReady||checking)return;checking=true;void(async()=>{const current=await treeStamp(root);if(current!==stamp){const previous=stamp;stamp=current;await refresh();if(!safe){const control=ctx.get('hoshinoControl');if(control){await control.invoke('reload',{plugin:'skills'});const disabled=JSON.parse(await readFile(join(root,'config/disabled-plugins.json'),'utf8').catch(()=>'[]'));for(const entry of await readdir(join(root,'plugins'),{withFileTypes:true}).catch(()=>[])){if(!entry.isDirectory()||disabled.includes(entry.name))continue;const prefix=join(root,'plugins',entry.name);if(current.split('\n').filter(s=>s.startsWith(prefix)).join('\n')!==previous.split('\n').filter(s=>s.startsWith(prefix)).join('\n'))await control.invoke('reload',{plugin:entry.name}).catch(()=>{});}}}await originalCall('self-changed',{});}})().catch(()=>{}).finally(()=>{checking=false;});},1500).unref();
  ctx.effect(()=>()=>clearInterval(timer));
@@ -105,11 +110,22 @@ export async function apply(ctx:Context){
   const branch=String(cfg.branch??'hoshino/self-update')+'-'+Date.now();await github(repo+'/git/refs','POST',{ref:'refs/heads/'+branch,sha:next.sha});await github(repo+'/actions/workflows/'+encodeURIComponent(cfg.workflow??'m2.yml')+'/dispatches','POST',{ref:branch});
   await atomic(join(root,'config','last-build.json'),{repository:cfg.repository,branch,sha:next.sha,snapshot:snap,selfSnapshot:selfSnap});return {repository:cfg.repository,branch,sha:next.sha,snapshot:snap,selfSnapshot:selfSnap,url:`https://github.com/${cfg.repository}/actions`,status:'queued'};
  }
+ const control=()=>{const c=ctx.get('hoshinoControl') as {invoke(action:string,request:Data):Promise<any>}|undefined;if(!c)throw Error('Hoshino control unavailable');return c;};
+ const marketHooks:MarketHooks={
+  fetchIndex:async(url)=>{const r=await originalCall('market-index',{url}) as Data;return typeof r?.file==='string'?r.file:null;},
+  fetchPackage:async(spec)=>await originalCall('market-fetch',spec) as Data,
+  reload:async(id)=>{await control().invoke('reload',{plugin:id});},
+  remove:async(id)=>{await control().invoke('remove-plugin',{id});await originalCall('self-changed',{}).catch(()=>{});},
+ };
  const invoke=async(action:string,args:Data):Promise<any>=>{
   switch(action){
    case 'state':return {version:'0.2.0-m2',modes:config.get('modes.json').modes,configuration:Object.fromEntries(config.values),errors:Object.fromEntries(config.errors),schema:UI_SCHEMA,safeMode:ctx.androidBridge.bootstrap.safeMode??false};
-   case 'read':{const path=await safePublicPath(root,String(args.path));const s=await lstat(path);if(s.size>2*1024*1024)throw Error('Read in smaller pages');return {path:args.path,content:await readFile(path,'utf8')};}
+   case 'read':{const path=await safePublicPath(root,String(args.path));const s=await lstat(path);if(s.size>2*1024*1024)throw Error('Read in smaller pages');const content=await readFile(path,'utf8');
+    // 技能文件附带版本指纹：self_create_skill 改已有技能时要带上它（hoshino-self/skill-check.ts）。
+    return SKILL_FILE.test(String(args.path))?{path:args.path,content,version:skillVersion(content)}:{path:args.path,content};}
    case 'write':case 'apply':{
+    // 技能只能经 self_create_skill 写（结构校验、版本指纹、读回核对），不能用通用写入绕过。
+    if(SKILL_FILE.test(String(args.path)))throw Error('Skills are saved with self_create_skill (validated, versioned, read back); self_write cannot write SKILL.md');
     const path=await safePublicPath(root,String(args.path));const content=String(args.content??'');if(Buffer.byteLength(content)>2*1024*1024)throw Error('Public text edit exceeds 2 MiB');
     if(/(?:api[_-]?key|authorization|access[_-]?token|password)\s*["']?\s*:/i.test(content))throw Error('Store credentials in Android Keystore');
     if(String(args.path).endsWith('.json')){const parsed=JSON.parse(content);if(args.path==='ui/overrides.json')validateOverrides(parsed);}
@@ -119,8 +135,8 @@ export async function apply(ctx:Context){
    case 'reload':await refresh();await originalCall('self-changed',{});return {reloaded:true,errors:Object.fromEntries(config.errors)};
    case 'snapshot':return {id:await selfSnapshot(root),workspaceCheckpoint:await checkpoint(root,workspace)};
    case 'rollback-workspace':{try{await lstat(join(root,'checkpoints',String(args.id)));return restoreCheckpoint(root,workspace,String(args.id));}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;return ctx.hoshinoControl.invoke('rollback',{id:args.id});}}
-   case 'doctor':return {kernel:'ready',dsh:'0.2.2-alpha.2',node:process.version,configErrors:Object.fromEntries(config.errors),bridge:await bridge('capabilities'),safeMode:ctx.androidBridge.bootstrap.safeMode??false};
-   case 'config':{const name=String(args.name);if(args.value!==undefined){await config.write(name,args.value);await originalCall('self-changed',{});}return config.get(name);}
+   case 'doctor':{const inactive=inactiveBuiltinPlugins(ctx.tools.definitions().map(t=>t.name));return {kernel:inactive.length?'degraded':'ready',inactivePlugins:inactive,...(inactive.length?{inactiveHint:'These built-in plugins did not activate (their tools are missing from every session). The kernel stderr has the original error ("did not activate"); report it instead of telling the user the feature does not exist.'}:{}),dsh:'0.2.2-alpha.2',node:process.version,configErrors:Object.fromEntries(config.errors),bridge:await bridge('capabilities'),safeMode:ctx.androidBridge.bootstrap.safeMode??false};}
+   case 'config':{const name=String(args.name);if(args.value!==undefined){await config.write(name,args.value);if(name==='modes.json')for(const id of toolMasks.keys())syncTools(id);await originalCall('self-changed',{});}return config.get(name);}
    case 'prompt-preview':{const sid=String(args.sessionId??'');const assembly=await ctx.systemPrompt.assemble({hoshinoSessionId:sid} as any);return {layers:await promptLayers(sid),sections:assembly.sections,contexts:assembly.contexts,tools:assembly.tools.map(t=>t.name),variables:assembly.variables,tokenEstimate:Math.ceil(JSON.stringify(assembly.sections).length/4),tokenCountKind:'estimate'};}
    case 'search':return search(String(args.query),config.get('search.json'));
    case 'fetch':return fetchPage(String(args.url),{...config.get('search.json'),workspace});
@@ -129,8 +145,12 @@ export async function apply(ctx:Context){
    case 'deliver':{const path=await workspacePath(workspace,String(args.path));const s=await lstat(path);if(!s.isFile())throw Error('Deliver a regular workspace file');return bridge('file.deliver',deliverRequest(args,path,s.size));}
    case 'ensure-tools':return ensureTools(String(args.group),workspace);
    case 'install-plugin':return installPlugin(ctx,config,String(args.spec));
-   case 'market':return marketInvoke(ctx,config,String(args.op),args);
-   case 'plugin-market':{const src=(config.get('market.json').sources??[])[0]?.url;const url=String(args.source??src??'');if(!url)throw Error('No plugin index source configured');return args.name?marketInvoke(ctx,config,'plugin',{url,name:args.name}):marketInvoke(ctx,config,'query',{url,q:args.query??'',limit:args.limit??20});}
+   case 'market':return marketInvoke(ctx,config,String(args.op),args,marketHooks);
+   // m2.29：AI 可调用的插件市场（搜索/详情/已装 · 安装 · 更新 · 卸载）。下载走 App（多源测速 + 校验），安装后热加载。
+   case 'plugin-market':return agentQuery(ctx,config,args,marketHooks);
+   case 'plugin-market-install':return marketInvoke(ctx,config,'agent-install',args,marketHooks);
+   case 'plugin-market-update':return marketInvoke(ctx,config,'agent-update',args,marketHooks);
+   case 'plugin-market-uninstall':return marketInvoke(ctx,config,'agent-uninstall',args,marketHooks);
    case 'install-plugin-zip':return installPluginZip(ctx,config,String(args.dir),String(args.name??''));
    case 'plugin-search':return fetchPage('https://registry.npmjs.org/-/v1/search?text='+encodeURIComponent(String(args.query??'dsh-plugin'))+'&size=20',config.get('search.json'));
    case 'git':return gitOperation(workspace,String(args.operation),args);
@@ -167,7 +187,7 @@ export async function apply(ctx:Context){
    case 'sync-pull':{const cfg=config.get('build.json');const result=await github('/repos/'+cfg.repository+'/contents/hoshino-config.json');return invoke('import-config',{content:Buffer.from(result.content,'base64').toString('utf8')});}
    case 'bridge':return bridge(String(args.action),args.request??{});
    // ---- approval level (incl. user-enabled no-approval) and session management; see sessions.ts
-   case 'approval-state':{const sid=String(args.sessionId??'');const policy=config.get('approval.json');const mode=String((ctx.mobilePolicy.options.get(sid) as Data|undefined)?.mode??'standard');return {defaultMode:String(policy.mode??'manual'),sessionMode:sid?policy.scopes?.sessions?.[sid]?.mode??null:null,effective:String(scopePolicy(policy,sid,workspace,mode).mode??'manual'),modes:APPROVAL_MODES};}
+   case 'approval-state':{const sid=String(args.sessionId??'');const policy=config.get('approval.json');const mode=String((ctx.mobilePolicy.options.get(sid) as Data|undefined)?.mode??'standard');return {defaultMode:String(policy.mode??'manual'),sessionMode:sid?policy.scopes?.sessions?.[sid]?.mode??null:null,effective:String((sid?policyFor(ctx,config,sid).policy:scopePolicy(policy,sid,workspace,mode)).mode??'manual'),modes:APPROVAL_MODES};}
    case 'approval-mode':{
     const sid=typeof args.sessionId==='string'&&args.sessionId?args.sessionId:undefined;const scope=String(args.scope??'session');const mode=args.mode==null?null:String(args.mode) as ApprovalMode;
     let next=config.get('approval.json');
@@ -181,7 +201,7 @@ export async function apply(ctx:Context){
    default:throw Error('Unknown M2 operation');
   }
  };
- ctx.provide('mobileM2',{config,invoke,syncTools,approve:(action,ask)=>approval(ctx,config,action,ask)});
+ ctx.provide('mobileM2',{config,invoke,syncTools,approve:(action,ask)=>approval(ctx,config,action,ask),noApproval:(sid:string)=>isNoApproval(ctx,config,sid)});
  const tools:Array<[string,string,Data,string]>=[
   ['self_read','Read a public self file, including source working copy.',{path:{type:'string',required:true}},'read'],
   ['self_write','Write public self configuration, DSL, plugin or source, with checkpoint.',{path:{type:'string',required:true},content:{type:'string',required:true}},'write'],
@@ -198,7 +218,10 @@ export async function apply(ctx:Context){
   ['ask_user','Ask the user a question with optional choices; the card and notification remain outside process folding.',{question:{type:'string',required:true},options:{type:'array',items:{type:'string'}}},'question'],
   ['deliver_file','Deliver a generated workspace file as a native file card.',{path:{type:'string',required:true},name:{type:'string'}},'deliver'],
   ['ensure_tools','Install optional free local media/document/speech/git/native-build tools on demand.',{group:{type:'string',required:true}},'ensure-tools'],
-  ['plugin_market','Read-only: search the configured DSH plugin index (Plugins → Discover) or show one listed plugin with its versions and install source.',{query:{type:'string'},name:{type:'string'},source:{type:'string'},limit:{type:'number'}},'plugin-market'],
+  ['plugin_market','Read-only plugin market: search every configured DSH plugin index (query, category, sort=popular|latest), show one plugin by exact name (versions, install source, compatibility), or list market-installed plugins with available updates (installed=true). Web-UI-only plugins are hidden unless include_web=true.',{query:{type:'string'},name:{type:'string'},source:{type:'string'},category:{type:'string'},sort:{type:'string'},limit:{type:'number'},installed:{type:'boolean'},include_web:{type:'boolean'}},'plugin-market'],
+  ['plugin_market_install','Install a plugin listed in the plugin market by exact package name (from plugin_market). The app downloads it from the fastest reachable mirror with integrity check, then it is installed and hot-loaded. Optional version, source (index URL), force=true to install a version whose DSH engine range does not match.',{name:{type:'string',required:true},version:{type:'string'},source:{type:'string'},force:{type:'boolean'}},'plugin-market-install'],
+  ['plugin_market_update','Update market-installed plugins to their recommended version: name for one plugin, or all=true for every plugin with an update.',{name:{type:'string'},all:{type:'boolean'}},'plugin-market-update'],
+  ['plugin_market_uninstall','Uninstall a market-installed plugin by package name (unloads it and deletes its files).',{name:{type:'string',required:true}},'plugin-market-uninstall'],
   ['plugin_install','Install an original Cordis/dsh plugin from npm, git, local directory or tgz.',{spec:{type:'string',required:true}},'install-plugin'],
  ];
  for(const [tool,description,parameters,action]of tools)ctx.tools.register(defineTool({name:tool,description,parameters:parameters as any,output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},async execute(args,exec){return JSON.stringify(await invoke(action,{...args,sessionId:exec.agent?.id,...(action==='deliver'?{callId:exec.rootCallId??exec.callId}:{})}));}}));

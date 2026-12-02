@@ -1,5 +1,8 @@
 package app.hoshino.harness.ui.drawer
 
+import app.hoshino.harness.ui.theme.pressScale
+import app.hoshino.harness.ui.theme.appear
+import androidx.compose.ui.draw.shadow
 import app.hoshino.harness.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -66,7 +69,7 @@ import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoShapes
 import app.hoshino.harness.ui.theme.HoshinoTheme
 
-enum class SessionAction { Rename, Fork, Export, ExportJson, Pin, Unpin, Archive, Unarchive, Delete }
+enum class SessionAction { Rename, Fork, Export, ExportJson, ExportReplay, Pin, Unpin, Archive, Unarchive, Delete }
 private data class SidebarNav(val route:String,val icon:ImageVector?,val label:String)
 
 enum class SessionSort(val label: String) { Updated("按更新时间"), Created("按创建时间"), Title("按标题") }
@@ -150,22 +153,27 @@ fun Sidebar(
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             item {
+                // m2.29：「新对话」= 侧栏唯一主操作：浅灰实色填充 + 墨色字 + 蓝色图标点缀，无阴影。
+                val newInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 Row(
-                    Modifier.padding(horizontal = 12.dp).fillMaxWidth().heightIn(min = 44.dp).clip(HoshinoShapes.card)
-                        .background(c.surface).clickable(onClick = onNewSession).padding(horizontal = 12.dp),
+                    Modifier.padding(horizontal = 12.dp).fillMaxWidth().heightIn(min = 48.dp)
+                        .pressScale(newInteraction)
+                        .clip(HoshinoShapes.pill)
+                        .background(c.fill).clickable(newInteraction, androidx.compose.foundation.LocalIndication.current, role = androidx.compose.ui.semantics.Role.Button, onClick = onNewSession).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HIcon(HIcons.Edit2, size = 18.dp, tint = c.text)
-                    Spacer(Modifier.width(12.dp))
-                    Text(stringResource(R.string.new_session), style = t.bodyMedium, color = c.text)
+                    HIcon(HIcons.Edit2, size = 18.dp, tint = c.accent)
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.new_session), style = t.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = c.text)
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 val navItems=ordered(listOf(
                     SidebarNav(Routes.PLUGINS,HIcons.Plug,stringResource(R.string.nav_plugins)),
                     SidebarNav(Routes.SKILLS,HIcons.Sparkle,stringResource(R.string.nav_skills)),
                     SidebarNav(Routes.MCP,HIcons.Server,stringResource(R.string.nav_mcp)),
                     SidebarNav(Routes.SCHEDULES,HIcons.Clock,stringResource(R.string.nav_schedules)),
                     SidebarNav(Routes.GOALS,HIcons.Target,stringResource(R.string.nav_goals)),
+                    SidebarNav(Routes.TWEAKS,HIcons.Wrench,"玩机"),
                 ))+listOf(SidebarNav(Routes.M2,HIcons.Settings,"M2 配置"))
                 val columns=customization.raw.optInt("sidebarColumns",1).coerceIn(1,4)
                 if(columns==1)navItems.forEach{entry->NavEntry(entry.icon,entry.label){onNavigate(entry.route)}}
@@ -175,7 +183,7 @@ fun Sidebar(
                 if (showTools) {
                     ordered(listOf(
                         SidebarNav(Routes.TERMINAL,null,stringResource(R.string.nav_terminal)),
-                        SidebarNav(Routes.FILES,null,"文件"),SidebarNav(Routes.SCREENSHOT,null,"截图预览"),
+                        SidebarNav(Routes.FILES,null,"文件"),SidebarNav(Routes.SCREENSHOT,null,"截图预览"),SidebarNav(Routes.VIRTUAL_SCREEN,null,"虚拟屏"),
                         SidebarNav(Routes.HOOKS,null,stringResource(R.string.nav_hooks)),
                         SidebarNav(Routes.INSPECTOR,null,stringResource(R.string.nav_inspector)),
                         SidebarNav(Routes.WEB,null,stringResource(R.string.nav_web)),
@@ -189,7 +197,7 @@ fun Sidebar(
                 if(results.hasMore)Text("还有更多结果，请输入更具体的关键词",style=t.caption,color=c.text3,modifier=Modifier.padding(horizontal=20.dp,vertical=4.dp))
                 if(onlyRunning)Text("仅看运行中 · 点击清除此筛选",style=t.caption,color=c.accent,modifier=Modifier.clickable{onlyRunning=false}.padding(horizontal=20.dp,vertical=4.dp))
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.workspaces), style = t.caption.copy(fontWeight = FontWeight.Medium), color = c.text3, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.workspaces), style = t.eyebrow, color = c.text2, modifier = Modifier.weight(1f))
                     Box {
                         IconBtn(HIcons.Sort, "排序与筛选", { sortMenu = true }, tint = c.text3, iconSize = 18.dp)
                         DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
@@ -225,11 +233,11 @@ fun Sidebar(
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         HIcon(HIcons.Flag, size = 15.dp, tint = c.text3)
                         Spacer(Modifier.width(8.dp))
-                        Text("置顶", style = t.caption, color = c.text2)
+                        Text("置顶", style = t.eyebrow, color = c.text2)
                     }
                 }
                 items(pinned, key = { "p-${it.id}" }) { s ->
-                    SessionRow(s, s.id == currentId, onClick = { rowClick(s) }, onLongClick = { rowLongClick(s) }, selecting = selection.active, checked = s.id in selection.ids, onSwipeDelete = { onDeleteSessions(listOf(s)) })
+                    SessionRow(s, s.id == currentId, onClick = { rowClick(s) }, onLongClick = { rowLongClick(s) }, selecting = selection.active, checked = s.id in selection.ids, onSwipeDelete = { onDeleteSessions(listOf(s)) }, stagger = pinned.indexOf(s))
                     hits[s.id]?.snippet?.takeIf{it.isNotBlank()}?.let{Text(it,style=t.caption,color=c.text3,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(horizontal=20.dp,vertical=4.dp))}
                 }
             }
@@ -245,13 +253,13 @@ fun Sidebar(
                         ) {
                             HIcon(HIcons.Folder, size = 15.dp, tint = c.text3)
                             Spacer(Modifier.width(8.dp))
-                            Text(ws.name, style = t.caption, color = c.text2, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(ws.name, style = t.eyebrow, color = c.text2, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             HIcon(if (isCollapsed) HIcons.ChevronRight else HIcons.ChevronDown, size = 14.dp, tint = c.text3)
                         }
                     }
                     if (ws.id !in collapsed || needle.isNotBlank()) {
                         items(list, key = { it.id }) { s ->
-                            SessionRow(s, s.id == currentId, onClick = { rowClick(s) }, onLongClick = { rowLongClick(s) }, selecting = selection.active, checked = s.id in selection.ids, onSwipeDelete = { onDeleteSessions(listOf(s)) })
+                            SessionRow(s, s.id == currentId, onClick = { rowClick(s) }, onLongClick = { rowLongClick(s) }, selecting = selection.active, checked = s.id in selection.ids, onSwipeDelete = { onDeleteSessions(listOf(s)) }, stagger = list.indexOf(s))
                             hits[s.id]?.snippet?.takeIf{it.isNotBlank()}?.let{Text(it,style=t.caption,color=c.text3,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(horizontal=20.dp,vertical=4.dp))}
                         }
                     }
@@ -271,7 +279,7 @@ fun Sidebar(
                 }
                 if (showArchived || needle.isNotBlank()) {
                     items(archived, key = { "a-${it.id}" }) { s ->
-                        SessionRow(s, s.id == currentId, onClick = { rowClick(s) }, onLongClick = { rowLongClick(s) }, selecting = selection.active, checked = s.id in selection.ids, onSwipeDelete = { onDeleteSessions(listOf(s)) })
+                        SessionRow(s, s.id == currentId, onClick = { rowClick(s) }, onLongClick = { rowLongClick(s) }, selecting = selection.active, checked = s.id in selection.ids, onSwipeDelete = { onDeleteSessions(listOf(s)) }, stagger = archived.indexOf(s))
                         hits[s.id]?.snippet?.takeIf{it.isNotBlank()}?.let{Text(it,style=t.caption,color=c.text3,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(horizontal=20.dp,vertical=4.dp))}
                     }
                 }
@@ -283,7 +291,7 @@ fun Sidebar(
                 Modifier.weight(1f).heightIn(min = 44.dp).clip(HoshinoShapes.card).clickable { onNavigate(Routes.SETTINGS) }.padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HIcon(HIcons.Settings, size = 20.dp)
+                app.hoshino.harness.ui.components.IconTile(HIcons.Settings, c.text2, size = 28.dp)
                 Spacer(Modifier.width(12.dp))
                 Text(stringResource(R.string.settings), style = t.body, color = c.text)
             }
@@ -298,6 +306,7 @@ fun Sidebar(
                 if (s.archived) null else if (s.pinned) MenuEntry("取消置顶", HIcons.Flag) { onSessionAction(s, SessionAction.Unpin) }
                 else MenuEntry("置顶", HIcons.Flag) { onSessionAction(s, SessionAction.Pin) },
                 MenuEntry("重命名", HIcons.Edit) { onSessionAction(s, SessionAction.Rename) },
+                MenuEntry("分享回放网页（离线 HTML）", HIcons.Download) { onSessionAction(s, SessionAction.ExportReplay) },
                 MenuEntry("导出为 Markdown", HIcons.Download) { onSessionAction(s, SessionAction.Export) },
                 MenuEntry("导出为 JSON", HIcons.Braces) { onSessionAction(s, SessionAction.ExportJson) },
                 MenuEntry("分叉会话", HIcons.Fork) { onSessionAction(s, SessionAction.Fork) },
@@ -332,12 +341,12 @@ fun Sidebar(
 private fun NavEntry(icon: ImageVector?, label: String, indent: Boolean = false, trailing: ImageVector? = null, onClick: () -> Unit) {
     val c = HoshinoTheme.colors
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClick = onClick)
-            .padding(start = if (indent) 54.dp else 24.dp, end = 20.dp),
+        Modifier.padding(horizontal = 8.dp).fillMaxWidth().heightIn(min = 44.dp).clip(HoshinoShapes.small).clickable(onClick = onClick)
+            .padding(start = if (indent) 50.dp else 12.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            HIcon(icon, size = 19.dp, tint = c.text2)
+            app.hoshino.harness.ui.components.IconTile(icon, app.hoshino.harness.ui.components.tileTint(label), size = 28.dp)
             Spacer(Modifier.width(12.dp))
         }
         Text(label, style = HoshinoTheme.type.body, color = if (indent) c.text2 else c.text, modifier = Modifier.weight(1f))
@@ -356,6 +365,20 @@ private fun SessionRow(
     selecting: Boolean = false,
     checked: Boolean = false,
     onSwipeDelete: (() -> Unit)? = null,
+    /** m2.22：首次出现时按序号错峰淡入（每行 +45ms，最多 8 行），只动 graphicsLayer。 */
+    stagger: Int = 0,
+) = Box(Modifier.appear(stagger.coerceAtLeast(0), distance = 8.dp, key = "row-${s.id}")) { SessionRowInner(s, selected, onClick, onLongClick, selecting, checked, onSwipeDelete) }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SessionRowInner(
+    s: SessionInfo,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    selecting: Boolean,
+    checked: Boolean,
+    onSwipeDelete: (() -> Unit)?,
 ) {
     val c = HoshinoTheme.colors
     if (onSwipeDelete == null || selecting) { SessionRowContent(s, selected, onClick, onLongClick, selecting, checked); return }
@@ -367,7 +390,8 @@ private fun SessionRow(
         state = state,
         enableDismissFromStartToEnd = false,
         backgroundContent = {
-            Row(Modifier.fillMaxSize().padding(horizontal = 8.dp).clip(HoshinoShapes.small).background(c.danger).padding(end = 18.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            // 只在真正左滑时画红色删除底：静止时也画（哪怕 35% 透明）会从当前会话的半透明强调底、圆角缝里透出红色。
+            if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) Row(Modifier.fillMaxSize().padding(horizontal = 8.dp).clip(HoshinoShapes.small).background(c.danger.copy(alpha = (0.35f + state.progress * 0.65f).coerceIn(0f, 1f))).padding(end = 18.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 HIcon(HIcons.Trash, size = 18.dp, tint = c.onAccent)
                 Spacer(Modifier.width(6.dp))
                 Text("删除", style = HoshinoTheme.type.caption, color = c.onAccent)
@@ -380,15 +404,17 @@ private fun SessionRow(
 private fun SessionRowContent(s: SessionInfo, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, selecting: Boolean, checked: Boolean) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
+    // m2.21：当前会话淡强调底 + 强调色标题（颜色过渡），其余透明。
+    val rowBg by androidx.compose.animation.animateColorAsState(if (selected || checked) c.accentSoft else c.bg, app.hoshino.harness.ui.theme.HoshinoMotion.tween(HoshinoTheme.motion), label = "session-row")
     Row(
         Modifier
             .padding(horizontal = 8.dp)
             .fillMaxWidth()
             .clip(HoshinoShapes.small)
-            .background(if (selected || checked) c.surface2 else c.bg)
+            .background(rowBg)
             .longPressClickable(onClick = onClick, onLongClick = onLongClick)
             .heightIn(min = 44.dp)
-            .padding(start = if (selecting) 8.dp else 36.dp, end = 12.dp),
+            .padding(start = if (selecting) 8.dp else 20.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selecting) {
@@ -398,7 +424,7 @@ private fun SessionRowContent(s: SessionInfo, selected: Boolean, onClick: () -> 
             Spacer(Modifier.width(8.dp))
         }
         if (s.pinned && !selecting) { HIcon(HIcons.Flag, size = 12.dp, tint = c.text3); Spacer(Modifier.width(4.dp)) }
-        Text(s.title, style = t.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(s.title, style = if (selected) t.body.copy(fontWeight = FontWeight.SemiBold) else t.body, color = if (selected) c.accent else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
         if (s.running) {
             Spinner(10.dp)

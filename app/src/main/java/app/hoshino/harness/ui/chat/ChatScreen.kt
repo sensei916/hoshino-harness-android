@@ -2,6 +2,24 @@ package app.hoshino.harness.ui.chat
 
 import app.hoshino.harness.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import app.hoshino.harness.ui.theme.appear
+import app.hoshino.harness.ui.theme.containerEnter
+import app.hoshino.harness.ui.components.cardSurface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,6 +44,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -124,7 +143,14 @@ fun ChatScreen(
     var input by remember { mutableStateOf(TextFieldValue("")) }
     val shared by app.hoshino.harness.core.M2Intents.pending.collectAsStateWithLifecycle()
     LaunchedEffect(shared?.id){shared?.let{task->if(task.newTask)vm.newSession();if(task.text.isNotBlank())input=TextFieldValue(if(input.text.isBlank())task.text else input.text+"\n"+task.text);task.attachment?.let{vm.attach(it)};app.hoshino.harness.core.M2Intents.pending.value=null}}
-    val voice=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()){result->if(result.resultCode==android.app.Activity.RESULT_OK){val text=result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty();if(text.isNotBlank())input=TextFieldValue(if(input.text.isBlank())text else input.text+" "+text)}}
+    // 按住说话：任务在跑时松手就是插话（整句「停止」按停止处理），不在跑时接在输入框后面；拖到改一改总是填进输入框
+    val voiceHold=rememberVoiceHold(onDone={ text, edit ->
+        when(val r=dev.hoshino.bridge.voice.VoiceRouting.route(text,input.text,running,edit)){
+            is dev.hoshino.bridge.voice.VoiceRouting.Route.Fill->input=TextFieldValue(r.text,androidx.compose.ui.text.TextRange(r.text.length))
+            is dev.hoshino.bridge.voice.VoiceRouting.Route.Interject->vm.interject(r.text)
+            dev.hoshino.bridge.voice.VoiceRouting.Route.Stop->{vm.stop();vm.toast("已按你说的停止当前任务")}
+        }
+    },onProblem={vm.toast(it)})
     var showTier by remember { mutableStateOf(false) }
     var showRisk by remember { mutableStateOf(false) }
     var showShizuku by remember { mutableStateOf(false) }
@@ -140,7 +166,18 @@ fun ChatScreen(
     LaunchedEffect(Unit) { vm.exports.collect { e -> runCatching { e.shareFile?.let { f -> app.hoshino.harness.core.AppMedia(ctx).shareFile(f, e.format.mime) } } } }
     var openTask by remember { mutableStateOf<SubTask?>(null) }
 
-    LaunchedEffect(Unit) { vm.messages.collect { toast(ctx, it) } }
+    // Kernel/long errors: show the full text (a Toast clips it to "session … is …") with 重试.
+    var errorText by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { vm.messages.collect { if (vm.isFullError(it)) errorText = it else toast(ctx, it) } }
+    errorText?.let { text ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { errorText = null },
+            title = { Text("请求未完成") },
+            text = { androidx.compose.foundation.text.selection.SelectionContainer { Text(text) } },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { errorText = null; vm.retryLast() }, enabled = vm.canRetry()) { Text("重试") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { errorText = null }) { Text("关闭") } },
+        )
+    }
 
     val tier = (current?.tier ?: composer.tier).takeIf { it in vm.supportedPermissionTiers } ?: PermissionTier.WorkspaceWrite
     val presetName = presets.firstOrNull { it.id == composer.presetId }?.name ?: "Standard"
@@ -154,7 +191,11 @@ fun ChatScreen(
 
     fun pickTier(t: PermissionTier) {
         showTier = false
-        if (t == PermissionTier.FullAccess && tier != PermissionTier.FullAccess) showRisk = true else vm.setTier(t)
+        // m2.9.2: in a no-approval session switching to full access asks nothing (system access must still be authorized).
+        if (t == PermissionTier.FullAccess && tier != PermissionTier.FullAccess) {
+            if (!app.hoshino.harness.core.ApprovalModeRules.fullAccessNeedsRiskDialog(approval)) { if (SystemAccess.authorized(systemAccess)) vm.setTier(PermissionTier.FullAccess) else showShizuku = true }
+            else showRisk = true
+        } else vm.setTier(t)
     }
 
     fun sessionAction(s: SessionInfo, a: SessionAction) {
@@ -163,6 +204,7 @@ fun ChatScreen(
             SessionAction.Fork -> vm.fork(s.id)
             SessionAction.Export -> vm.export(s.id, app.hoshino.harness.core.SessionExportFormat.Markdown)
             SessionAction.ExportJson -> vm.export(s.id, app.hoshino.harness.core.SessionExportFormat.Json)
+            SessionAction.ExportReplay -> vm.export(s.id, app.hoshino.harness.core.SessionExportFormat.Replay)
             SessionAction.Pin -> vm.setPinned(s.id, true)
             SessionAction.Unpin -> vm.setPinned(s.id, false)
             SessionAction.Archive -> vm.setArchived(s.id, true)
@@ -200,15 +242,14 @@ fun ChatScreen(
         vm.send(text) { accepted -> if(accepted && input.text.trim()==text)input=TextFieldValue("") }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        drawerContent = {
-            ModalDrawerSheet(
-                drawerShape = RectangleShape,
-                drawerContainerColor = c.bg,
-                drawerTonalElevation = 0.dp,
-                windowInsets = WindowInsets(0, 0, 0, 0),
-            ) {
+    // m2.13 横屏 / 平板 / 折叠屏展开：屏宽 ≥ 840dp 时侧栏常驻在左边（菜单键收起 / 展开），内容居中；窄屏照旧抽屉。
+    val wideScreen = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= WIDE_SCREEN_DP
+    var sidePinned by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    AdaptiveDrawer(
+        permanent = wideScreen && sidePinned,
+        drawer = drawer,
+        sheetColor = c.bg,
+        side = {
                 DiySlot("sidebar",onNavigate={navigate(it)},onPrompt={input=TextFieldValue(it)}) { Sidebar(
                     customization = custom,
                     onSearchSessions = vm::searchSessions,
@@ -225,16 +266,15 @@ fun ChatScreen(
                     onToggleTheme = onToggleTheme,
                 )
                 }
-            }
         },
     ) {
-        Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding()) {
+        // m2.21：聊天页浅色下纯白（Mika forChat），侧栏是 #F5F5F7，层次分明。
+        Column(Modifier.fillMaxSize().background(if (c.isDark) c.bg else c.surface).statusBarsPadding()) {
             // ---------------- 顶栏
             DiySlot("topbar",onNavigate={navigate(it)},onPrompt={input=TextFieldValue(it)}) { Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconBtn(HIcons.Menu, stringResource(R.string.cd_sidebar), { scope.launch { drawer.open() } })
-                app.hoshino.harness.ui.components.HButton("语音",{runCatching{voice.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))}.onFailure{vm.toast("系统没有可用的语音识别应用")}},compact=true)
+                IconBtn(HIcons.Menu, stringResource(R.string.cd_sidebar), { if (wideScreen) sidePinned = !sidePinned else scope.launch { drawer.open() } })
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(current?.title ?: stringResource(R.string.new_session), style = HoshinoTheme.type.bodyMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(current?.title ?: stringResource(R.string.new_session), style = HoshinoTheme.type.bodyMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ConnectionDot(connection == ConnectionState.Connected, connection == ConnectionState.Connecting)
                         Spacer(Modifier.width(5.dp))
@@ -263,6 +303,7 @@ fun ChatScreen(
                             MenuEntry(stringResource(R.string.menu_rename), HIcons.Edit) { s?.let { renameTarget = it } },
                             MenuEntry(stringResource(R.string.menu_fork), HIcons.Fork) { s?.let { vm.fork(it.id) } },
                             MenuEntry(stringResource(R.string.menu_export), HIcons.Download) { s?.let { vm.export(it.id) } },
+                            MenuEntry("分享回放网页（离线 HTML）", HIcons.Download) { s?.let { vm.export(it.id, app.hoshino.harness.core.SessionExportFormat.Replay) } },
                             MenuEntry(stringResource(R.string.menu_trajectory), HIcons.Layers) { navigate(Routes.TRAJECTORY) },
                             MenuEntry(stringResource(R.string.menu_context), HIcons.Gauge) { showContext = true },
                             MenuEntry(stringResource(R.string.menu_stats), HIcons.Chart) { showStats = true },
@@ -317,6 +358,8 @@ fun ChatScreen(
                     approval = approval,
                     onOpenApproval = { showApproval = true },
                     summarizing = currentId != null && currentId in summarizingSessions,
+                    voice = voiceHold,
+                    onVoiceProblem = { vm.toast(it) },
                 )
                 }
             }
@@ -352,18 +395,24 @@ fun ChatScreen(
                                 onOpenGoals = { navigate(Routes.GOALS) },
                                 onOpenSchedules = { navigate(Routes.SCHEDULES) },
                                 onScreenshot = {app.hoshino.harness.ui.tools.CaptureRequests.selection.value=app.hoshino.harness.ui.tools.CaptureSelection(items=listOf(it));navigate(Routes.SCREENSHOT)},
+                                // m2.10 T1：撤回 / 编辑模型还没取走的插话；编辑 = 撤回成功后把原话放回（仍空着的）输入框。
+                                onWithdrawSteer = { steer -> vm.withdrawSteer(steer.id) },
+                                onEditSteer = { steer -> vm.withdrawSteer(steer.id) { ok -> if (ok && input.text.isBlank()) input = TextFieldValue(steer.text, TextRange(steer.text.length)) } },
+                                canEditSteer = { steer -> vm.canEditSteer(input.text, steer) },
                             )
                         }
+                        app.hoshino.harness.ui.phone.PhoneScreenBar(onOpen = { navigate(Routes.VIRTUAL_SCREEN) })
                         SessionMessages(
                             session = sessionState,
                             sessionId = currentId.orEmpty(),
                             actions = messageActions,
                             modifier = Modifier.fillMaxWidth().weight(1f),
                         )
+                        RunSummary(currentId.orEmpty())
                         composerUi(Modifier.padding(horizontal = 12.dp).padding(top = 4.dp, bottom = 10.dp).navigationBarsPadding())
                     }
                 }
-                PhonePip()
+                PhonePip(onExpand = { navigate(Routes.VIRTUAL_SCREEN) })
             }
         }
     }
@@ -441,7 +490,7 @@ fun ChatScreen(
     riskFor?.let { (mode, scope) ->
         NoApprovalRiskDialog(
             scope = scope,
-            onConfirm = { never -> vm.acknowledgeNoApproval(never); vm.setApprovalMode(mode, scope); riskFor = null },
+            onConfirm = { vm.acknowledgeNoApproval(app.hoshino.harness.core.ApprovalModeRules.NO_APPROVAL_ACK_FOREVER); vm.setApprovalMode(mode, scope); riskFor = null },
             onDismiss = { riskFor = null },
         )
     }
@@ -460,17 +509,33 @@ private fun Hero(
     onChip: (Int) -> Unit,
 ) {
     val c = HoshinoTheme.colors
+    val motion = HoshinoTheme.motion
+    // m2.21 空状态（Mika ChatEmptyState + apple.com 首屏）：发光的星标、按时段问候的大标题（Apple Intelligence 式渐变字）、
+    // 一句副标题、输入框、四张建议卡依次淡入上移。
+    val greeting = remember { heroGreeting(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding(),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Spacer(Modifier.height(48.dp))
-        HoshinoMark(56.dp)
-        Spacer(Modifier.height(20.dp))
-        Text(customization.tagline ?: stringResource(R.string.hero_title), style = HoshinoTheme.type.headline, color = c.text, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(16.dp))
-        Box {
+        Spacer(Modifier.height(40.dp))
+        Box(Modifier.size(88.dp).appear(0), contentAlignment = Alignment.Center) {
+            // m2.29：去掉呼吸光晕与阴影（不做华丽渐变）：白卡细描边托住标志。
+            Box(Modifier.size(68.dp).clip(RoundedCornerShape(20.dp)).background(c.surface).border(androidx.compose.ui.unit.Dp.Hairline, c.edge, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
+                HoshinoMark(44.dp)
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            greeting,
+            style = HoshinoTheme.type.largeTitle, color = c.text,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.appear(1).semantics { heading() },
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(customization.tagline ?: stringResource(R.string.hero_title), style = HoshinoTheme.type.headline.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = c.text2, textAlign = TextAlign.Center, modifier = Modifier.appear(2))
+        Spacer(Modifier.height(18.dp))
+        Box(Modifier.appear(3)) {
             var open by remember { mutableStateOf(false) }
             Pill(
                 workspaces.firstOrNull { it.first == selectedWorkspace }?.second ?: stringResource(R.string.pick_workspace),
@@ -495,23 +560,55 @@ private fun Hero(
                 )
             }
         }
-        Spacer(Modifier.height(24.dp))
-        Box(Modifier.widthIn(max = 640.dp)) { composer() }
-        Spacer(Modifier.height(16.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.widthIn(max = 640.dp),
-        ) {
-            if(customization.capsules!=null)customization.capsules.forEach{capsule->Pill(capsule.label,icon=HIcons.Sparkle,onClick={onCustomPrompt(capsule.prompt)})}
-            else {
-                Pill(stringResource(R.string.chip_plan), icon = HIcons.ListIcon, onClick = { onChip(0) })
-                Pill(stringResource(R.string.chip_goal), icon = HIcons.Target, onClick = { onChip(1) })
-                Pill(stringResource(R.string.chip_mcp), icon = HIcons.Server, onClick = { onChip(2) })
-                Pill(stringResource(R.string.chip_provider), icon = HIcons.Cpu, onClick = { onChip(3) })
+        Spacer(Modifier.height(22.dp))
+        Box(Modifier.widthIn(max = 640.dp).appear(4)) { composer() }
+        Spacer(Modifier.height(18.dp))
+        if (customization.capsules != null) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.widthIn(max = 640.dp).appear(5),
+            ) { customization.capsules.forEach { capsule -> Pill(capsule.label, icon = HIcons.Sparkle, onClick = { onCustomPrompt(capsule.prompt) }) } }
+        } else {
+            val ideas = listOf(
+                Triple(HIcons.ListIcon, stringResource(R.string.chip_plan), "拆步骤、逐项执行"),
+                Triple(HIcons.Target, stringResource(R.string.chip_goal), "长期跟踪，自动推进"),
+                Triple(HIcons.Server, stringResource(R.string.chip_mcp), "接入外部工具"),
+                Triple(HIcons.Cpu, stringResource(R.string.chip_provider), "自带 API Key"),
+            )
+            Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ideas.chunked(2).forEachIndexed { r, pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEachIndexed { k, (icon, title, sub) ->
+                            val i = r * 2 + k
+                            IdeaCard(icon, title.substringBefore(" /"), sub, Modifier.weight(1f).appear(5 + i)) { onChip(i) }
+                        }
+                    }
+                }
             }
         }
         Spacer(Modifier.height(48.dp))
+    }
+}
+
+/** 按时段问候（apple.com 式一句大标题）。 */
+internal fun heroGreeting(hour: Int): String = when (hour) {
+    in 5..10 -> "早上好"
+    in 11..13 -> "中午好"
+    in 14..17 -> "下午好"
+    in 18..22 -> "晚上好"
+    else -> "夜深了"
+}
+
+/** 建议卡：彩色图标块 + 标题 + 一行说明；按压弹簧缩放。 */
+@Composable
+private fun IdeaCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, modifier: Modifier, onClick: () -> Unit) {
+    val c = HoshinoTheme.colors
+    app.hoshino.harness.ui.components.HCard(modifier, onClick = onClick, contentPadding = PaddingValues(14.dp)) {
+        app.hoshino.harness.ui.components.IconTile(icon, app.hoshino.harness.ui.components.tileTint(title), size = 32.dp)
+        Spacer(Modifier.height(10.dp))
+        Text(title, style = HoshinoTheme.type.bodyMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(sub, style = HoshinoTheme.type.footnote, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -549,7 +646,7 @@ fun MessageList(state: app.hoshino.harness.core.SessionState, actions: MessageAc
     val scope = rememberCoroutineScope()
     val presenter = remember(sessionId) { TurnPresenter() }
     val collapse by ChatDisplayPrefs.collapseApprovals.collectAsStateWithLifecycle()
-    val turns = remember(presenter, state.turns, state.deliveries, state.turnMarks, collapse) { presenter.present(state, collapse) }
+    val turns = remember(presenter, state.turns, state.deliveries, state.turnMarks, state.running, collapse) { presenter.present(state, collapse) }
     val rows = remember(turns) { flattenRowsReversed(turns) }
     val custom by Hoshino.client.uiCustomization.collectAsStateWithLifecycle()
     val processDisplay = remember(custom) {
@@ -558,12 +655,19 @@ fun MessageList(state: app.hoshino.harness.core.SessionState, actions: MessageAc
         ProcessDisplay(process?.optString("display", "collapsed") ?: "collapsed", types?.keys()?.asSequence()?.associateWith { types.optBoolean(it, false) }.orEmpty())
     }
     val atBottom by remember { derivedStateOf { listState.firstVisibleItemIndex <= 1 } }
+    val initialKeys = remember(sessionId) { rows.mapTo(HashSet()) { it.key } }
 
-    Box(modifier) {
+    // m2.22：换会话时整块消息区做一次「容器展开」（graphicsLayer，不重组列表）。
+    Box(modifier.then(Modifier.containerEnter(sessionId))) {
         androidx.compose.runtime.CompositionLocalProvider(LocalChatSessionId provides sessionId) {
             LazyColumn(state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize()) {
                 item(key = "bottom-spacer", contentType = "spacer") { Spacer(Modifier.height(8.dp)) }
-                items(rows, key = { it.key }, contentType = { it.contentType }) { row -> ChatRowView(row, actions, processDisplay) }
+                items(rows, key = { it.key }, contentType = { it.contentType }) { row ->
+                    // m2.21：打开会话时已有的行不动；之后新出现的行（新消息、新卡片）淡入上移一次。只动 graphicsLayer，不重排。
+                    val fresh = row.key !in initialKeys
+                    // 宽屏时消息列居中、最宽 820dp（手机竖屏不受影响）。
+                    Box(Modifier.fillMaxWidth().then(if (fresh) Modifier.appear(key = row.key, distance = 18.dp) else Modifier), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = 820.dp).fillMaxWidth()) { ChatRowView(row, actions, processDisplay) } }
+                }
                 item(key = "top-spacer", contentType = "spacer") { Spacer(Modifier.height(12.dp)) }
             }
         }
@@ -588,13 +692,13 @@ fun MessageList(state: app.hoshino.harness.core.SessionState, actions: MessageAc
 
         AnimatedVisibility(
             visible = !atBottom,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+            enter = fadeIn() + scaleIn(initialScale = 0.6f, animationSpec = app.hoshino.harness.ui.theme.HoshinoMotion.spring<Float>(HoshinoTheme.motion)),
+            exit = fadeOut() + scaleOut(targetScale = 0.6f),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
         ) {
             Box(
-                Modifier.size(36.dp).clip(CircleShape).background(c.surface).border(1.dp, c.line, CircleShape)
-                    .clickable { scope.launch { listState.animateScrollToItem(0) } },
+                Modifier.size(40.dp).cardSurface(c, CircleShape)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "回到底部") { scope.launch { listState.animateScrollToItem(0) } },
                 contentAlignment = Alignment.Center,
             ) {
                 HIcon(HIcons.ArrowDown, size = 18.dp, tint = c.text)
@@ -608,8 +712,39 @@ private fun ChatRowView(row: ChatRow, actions: MessageActions, process: ProcessD
     LocalRecomposeProbe.current?.let { probe -> androidx.compose.runtime.SideEffect { probe(row.key) } }
     when (row) {
         is ChatRow.UserRow -> ChatItemView(row.item, actions)
-        is ChatRow.ProcessRow -> ProcessTimeline(row, actions, process.display, process.types)
+        is ChatRow.ProcessRow -> StepStream(row, actions, process.display)
         is ChatRow.ItemRow -> ChatItemView(row.item, actions)
         is ChatRow.FilesRow -> DeliveredFiles(row.files)
     }
+}
+
+
+/** 屏宽达到这个值（dp）时侧栏常驻：横屏手机、平板、折叠屏展开。 */
+const val WIDE_SCREEN_DP = 840
+
+@Composable
+private fun AdaptiveDrawer(
+    permanent: Boolean,
+    drawer: androidx.compose.material3.DrawerState,
+    sheetColor: androidx.compose.ui.graphics.Color,
+    side: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (permanent) {
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.width(320.dp).fillMaxHeight().background(sheetColor)) { side() }
+            app.hoshino.harness.ui.components.VHairline()
+            Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+        }
+    } else ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerShape = RectangleShape,
+                drawerContainerColor = sheetColor,
+                drawerTonalElevation = 0.dp,
+                windowInsets = WindowInsets(0, 0, 0, 0),
+            ) { side() }
+        },
+    ) { content() }
 }

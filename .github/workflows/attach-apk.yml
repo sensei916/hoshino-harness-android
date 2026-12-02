@@ -1,0 +1,42 @@
+name: 上传 Release 附件（手动）
+# 把临时直链上的 APK 下载到 runner、核对 SHA-256 后上传到指定 Release。
+# 只手动触发（workflow_dispatch），不会因 push 自动运行，也不创建 Release。
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已存在的 Release tag，如 v0.2.1-m2.29.1
+        required: true
+      url:
+        description: APK 临时直链（https）
+        required: true
+      filename:
+        description: 附件文件名，如 Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk
+        required: true
+      sha256:
+        description: 期望的 SHA-256（小写十六进制）
+        required: true
+permissions:
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: 下载、校验并上传
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          URL: ${{ inputs.url }}
+          NAME: ${{ inputs.filename }}
+          SHA: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          case "$NAME" in */*|..*|'') echo "非法文件名"; exit 1;; esac
+          case "$URL" in https://*) ;; *) echo "只接受 https 直链"; exit 1;; esac
+          curl --fail --location --retry 4 --retry-delay 5 -o "$NAME" "$URL"
+          ls -l "$NAME"
+          echo "$SHA  $NAME" | sha256sum -c -
+          gh release upload "$TAG" "$NAME" --clobber --repo "${{ github.repository }}"
+          gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[] | "\(.name) \(.size)"'

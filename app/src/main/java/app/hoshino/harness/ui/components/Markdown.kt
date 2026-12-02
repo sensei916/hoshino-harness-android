@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
@@ -99,9 +100,18 @@ private fun MdBlockView(b: MdBlock) {
         )
         is MdBlock.Paragraph -> Text(remember(b, c) { inlineMarkdown(b.text, c) }, style = t.body, color = c.text)
         is MdBlock.ListItem -> Row {
-            Text(b.marker, style = t.body, color = c.text2, modifier = Modifier.widthIn(min = 18.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(remember(b, c) { inlineMarkdown(b.text, c) }, style = t.body, color = c.text)
+            // m2.25：无序列表用画出来的 5dp 实心圆点，竖直对齐首行的中线（m2.23 用「•」字符，正文字号下只有 3px 左右、偏下）；
+            // 有序列表的序号用正文字号、次要色、等宽数字，右对齐到同一列。
+            val lineH = with(androidx.compose.ui.platform.LocalDensity.current) { t.body.lineHeight.toDp() }
+            if (!b.ordered) {
+                Box(Modifier.width(20.dp).height(lineH), contentAlignment = Alignment.CenterStart) {
+                    Box(Modifier.padding(start = 6.dp).size(5.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.text2))
+                }
+            } else {
+                Text(b.marker, style = t.body.copy(fontFeatureSettings = "tnum"), color = c.text2, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.widthIn(min = 20.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(remember(b, c) { inlineMarkdown(b.text, c) }, style = t.body, color = c.text, modifier = Modifier.weight(1f))
         }
         is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
             VHairline(Modifier.padding(vertical = 2.dp), color = c.text3)

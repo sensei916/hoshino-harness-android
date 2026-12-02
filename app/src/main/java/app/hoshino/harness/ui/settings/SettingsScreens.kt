@@ -2,6 +2,11 @@ package app.hoshino.harness.ui.settings
 
 import app.hoshino.harness.ui.chat.ChatDisplayPrefs
 import app.hoshino.harness.R
+import app.hoshino.harness.about.AppUpdates
+import app.hoshino.harness.about.HoshinoRepo
+import app.hoshino.harness.about.InstalledVersion
+import app.hoshino.harness.about.ReleaseInfo
+import app.hoshino.harness.about.UpdateUi
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +40,16 @@ import app.hoshino.harness.core.ApprovalPolicy
 import app.hoshino.harness.core.PermissionTier
 import app.hoshino.harness.ui.AppViewModel
 import app.hoshino.harness.ui.ConfigViewModel
+import app.hoshino.harness.ui.components.HCard
+import app.hoshino.harness.ui.components.IconTile
+import app.hoshino.harness.ui.components.tileTint
+import app.hoshino.harness.ui.theme.appear
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import app.hoshino.harness.ui.components.BtnStyle
 import app.hoshino.harness.ui.components.GroupCard
 import app.hoshino.harness.ui.components.HButton
@@ -61,6 +77,7 @@ import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoShapes
 import app.hoshino.harness.ui.theme.HoshinoTheme
 import app.hoshino.harness.ui.theme.ThemeMode
+import app.hoshino.harness.ui.theme.MotionLevel
 
 /** 统一收集 ConfigViewModel 的 Toast */
 @Composable
@@ -76,10 +93,27 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
     val kernel by vm.kernel.collectAsStateWithLifecycle()
     val startupContext=LocalContext.current
     var prewarm by remember{mutableStateOf(app.hoshino.harness.core.KernelPrewarm.enabled(startupContext))}
+    var proxyText by remember{mutableStateOf(dev.hoshino.bridge.KernelNetwork.appProxy(startupContext).orEmpty())}
+    var inheritProxy by remember{mutableStateOf(dev.hoshino.bridge.KernelNetwork.inheritSystemProxy(startupContext))}
+    var proxySaved by remember{mutableStateOf<String?>(null)}
     PageScaffold(stringResource(R.string.settings), onBack) {
+        // m2.21：顶部品牌卡（apple.com 账户卡式）：大图标 + 名称 + 版本 + 内核状态。
+        HCard(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), onClick = { onNavigate(Routes.ABOUT) }, contentPadding = PaddingValues(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(56.dp).clip(HoshinoShapes.card).background(if (HoshinoTheme.colors.isDark) HoshinoTheme.colors.surface2 else androidx.compose.ui.graphics.Color(0xFFF2F2F7)), contentAlignment = Alignment.Center) { HoshinoMark(36.dp) }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Hoshino Harness", style = HoshinoTheme.type.title, color = HoshinoTheme.colors.text)
+                    Text("v${remember { InstalledVersion.of(startupContext).name }} · 内核 ${kernel.dshVersion}", style = HoshinoTheme.type.caption, color = HoshinoTheme.colors.text2, maxLines = 1)
+                    Text("${providers.size} 个模型供应商 · 全部在本机运行", style = HoshinoTheme.type.footnote, color = HoshinoTheme.colors.text3, maxLines = 1)
+                }
+                HIcon(HIcons.ChevronRight, size = 16.dp, tint = HoshinoTheme.colors.text3)
+            }
+        }
         SectionLabel("通用")
         GroupCard {
             ListRow("M2 · 自由配置", icon = HIcons.Sparkle, subtitle = "审批、模式、提示词、DSL、源码更新", showChevron = true, onClick = { onNavigate(Routes.M2) })
+            Hairline()
             ListRow(stringResource(R.string.settings_appearance), icon = HIcons.Palette, subtitle = "主题、字号、语言", showChevron = true, onClick = { onNavigate(Routes.APPEARANCE) })
             Hairline()
             ListRow(stringResource(R.string.settings_models), icon = HIcons.Cpu, value = "${providers.size} 个供应商", showChevron = true, onClick = { onNavigate(Routes.MODELS) })
@@ -88,12 +122,32 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
         }
         SectionLabel("内核常驻")
         GroupCard{ListRow("开机与更新后预热",subtitle="后台保留本地内核，重新打开立即连接",trailing={HSwitch(prewarm,{value->prewarm=value;app.hoshino.harness.core.KernelPrewarm.set(startupContext,value)})})}
+        SectionLabel("网络与代理")
+        GroupCard{
+            Column(Modifier.padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                HTextField(proxyText,{proxyText=it;proxySaved=null},label="应用内代理（可选）",placeholder="http://127.0.0.1:7890",mono=true,
+                    // m2.25：占位只放一个短示例（m2.23 两个地址拼在一行，窄屏被截断）；socks5 写法放到说明里。
+                    hint=proxySaved ?: "留空即直连。也可填 socks5://127.0.0.1:7891。对话请求走 HTTP 代理；SOCKS5 只对 shell 工具生效。国内直连失败时可换中转站或填代理。")
+                HButton("保存（重启内核后生效）",{
+                    val normalized=dev.hoshino.bridge.KernelNetwork.normalizeProxy(proxyText)
+                    if(proxyText.isNotBlank()&&normalized==null)proxySaved="格式不对：需要 http://主机:端口 或 socks5://主机:端口"
+                    else{dev.hoshino.bridge.KernelNetwork.setProxy(startupContext,normalized,inheritProxy);proxySaved="已保存，重启应用或内核后生效"}
+                },compact=true)
+            }
+            Hairline()
+            ListRow("继承系统代理",subtitle="未填应用内代理时，使用 Wi-Fi/系统设置里的 HTTP 代理",trailing={HSwitch(inheritProxy,{value->inheritProxy=value;dev.hoshino.bridge.KernelNetwork.setProxy(startupContext,dev.hoshino.bridge.KernelNetwork.normalizeProxy(dev.hoshino.bridge.KernelNetwork.appProxy(startupContext)),value)})})
+        }
         SectionLabel("权限与系统")
         GroupCard {
             ListRow(stringResource(R.string.settings_security), icon = HIcons.Shield, value = "Shizuku · ${shizuku.label}", showChevron = true, onClick = { onNavigate(Routes.SECURITY) })
             Hairline()
             ListRow(stringResource(R.string.settings_phone), icon = HIcons.Phone, subtitle = "文件、通知、无障碍、截图、悬浮窗", showChevron = true, onClick = { onNavigate(Routes.PHONE) })
             ListRow("设置手机操作", icon = HIcons.Phone, subtitle = "让 Hoshino 在后台屏上替你操作 App（无线调试/Shizuku、无障碍、开源 OCR）", showChevron = true, onClick = { onNavigate(Routes.PHONE_SETUP) })
+            ListRow("虚拟屏", icon = HIcons.Eye, subtitle = "在应用内查看和操作后台屏：缩放、平移、点按输入、接管", showChevron = true, onClick = { onNavigate(Routes.VIRTUAL_SCREEN) })
+            ListRow("App 经验库", icon = HIcons.Layers, subtitle = "AI 操作各 App 时自动沉淀的经验：可查看、删除", showChevron = true, onClick = { onNavigate(Routes.APP_KNOWLEDGE) })
+            BallModeRow()
+            Hairline()
+            ListRow("玩机工具箱", icon = HIcons.Wrench, subtitle = "冻结 / 解冻应用、锁屏自动冻结、禁止后台、卸载系统应用、DPI 与动画（免 root）", showChevron = true, onClick = { onNavigate(Routes.TWEAKS) })
             Hairline()
             ListRow(stringResource(R.string.settings_kernel), icon = HIcons.Bolt, value = kernel.dshVersion, showChevron = true, onClick = { onNavigate(Routes.KERNEL) })
         }
@@ -107,7 +161,7 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
         GroupCard {
             ListRow(stringResource(R.string.settings_feedback), icon = HIcons.Message, value = "/feedback", showChevron = true, onClick = { onNavigate(Routes.FEEDBACK) })
             Hairline()
-            ListRow(stringResource(R.string.settings_about), icon = HIcons.Info, value = "v0.1.0", showChevron = true, onClick = { onNavigate(Routes.ABOUT) })
+            ListRow(stringResource(R.string.settings_about), icon = HIcons.Info, value = "v${remember { InstalledVersion.of(startupContext).name }}", showChevron = true, onClick = { onNavigate(Routes.ABOUT) })
         }
     }
 }
@@ -118,6 +172,32 @@ fun AppearanceScreen(app: AppViewModel, onBack: () -> Unit) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
     PageScaffold("外观", onBack) {
+        SectionLabel("动效强度")
+        Segmented(
+            options = MotionLevel.entries,
+            selected = prefs.motion,
+            label = { it.label },
+            onSelect = { app.setMotion(it) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        )
+        val effective = HoshinoTheme.motion
+        Text(
+            when {
+                effective != prefs.motion && effective == MotionLevel.Off -> "系统已开启「移除动画」，动效全部关闭。"
+                effective != prefs.motion -> "AI 已通过界面定制把动效设为「${effective.label}」（tokens.motion），回滚界面定制即可恢复这里的设置。"
+                else -> "页面推入、卡片按压回弹、消息淡入上移、空状态浮动。「关闭」最省电，也适合晕动症；系统「移除动画」时自动关闭。AI 可通过界面定制设置 tokens.motion。"
+            },
+            style = t.caption, color = c.text2, modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            repeat(3) { i ->
+                HCard(Modifier.weight(1f).appear(i, key = "motion-${prefs.motion}"), onClick = {}, contentPadding = PaddingValues(12.dp)) {
+                    IconTile(listOf(HIcons.Sparkle, HIcons.Palette, HIcons.Bolt)[i], tileTint("preview$i"), size = 28.dp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(listOf("按一下", "试试", "回弹")[i], style = t.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = c.text)
+                }
+            }
+        }
         SectionLabel("主题")
         Segmented(
             options = ThemeMode.entries,
@@ -134,7 +214,7 @@ fun AppearanceScreen(app: AppViewModel, onBack: () -> Unit) {
         SectionLabel("代码字号 · ${(13 * prefs.codeScale).toInt()}")
         Column(Modifier.padding(horizontal = 20.dp)) {
             HSlider(prefs.codeScale, { app.setCodeScale(it) }, 0.85f..1.3f, steps = 3)
-            Text("val client = FakeHarnessClient()", style = t.code, color = c.text)
+            Text("$ ls -la  ·  编辑 Foo.kt +12 −3", style = t.code, color = c.text)
         }
         SectionLabel("语言")
         Segmented(
@@ -144,17 +224,6 @@ fun AppearanceScreen(app: AppViewModel, onBack: () -> Unit) {
             onSelect = { app.setLanguage(it) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
-        Text("English 文案需在 res/values-en/strings.xml 中补充。", style = t.caption, color = c.text3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        // M2.7：对话显示
-        SectionLabel("对话")
-        val collapseApprovals by ChatDisplayPrefs.collapseApprovals.collectAsStateWithLifecycle()
-        GroupCard {
-            ListRow(
-                "审批后折叠",
-                subtitle = "处理过的审批卡从对话中消失，只在该轮「过程」里留一行小字；关闭则保留卡片（旧样式）",
-                trailing = { HSwitch(collapseApprovals, { ChatDisplayPrefs.setCollapseApprovals(it) }) },
-            )
-        }
     }
 }
 
@@ -282,9 +351,10 @@ fun KernelScreen(vm: ConfigViewModel, onBack: () -> Unit) {
             Hairline()
             ListRow("状态", trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    StatusDot(if (kernel.running) c.success else c.warning, size = 6.dp)
+                    val (label, tone) = kernelStatusLabel(kernel.running, kernel.phase)
+                    StatusDot(when (tone) { 0 -> c.success; 1 -> c.warning; 2 -> c.danger; else -> c.text3 }, size = 6.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (kernel.running) "运行中" else "重启中…", style = HoshinoTheme.type.caption, color = c.text2)
+                    Text(label, style = HoshinoTheme.type.caption, color = c.text2)
                 }
             })
             Hairline()
@@ -293,6 +363,7 @@ fun KernelScreen(vm: ConfigViewModel, onBack: () -> Unit) {
         if (restart) {
             Text("插件或配置已变更，需要重启内核才能生效。", style = HoshinoTheme.type.caption, color = c.warning, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
         }
+        KernelStartupSection(vm.client as? app.hoshino.harness.core.DshHarnessClient)
         Spacer(Modifier.height(16.dp))
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             HButton("重启内核", { confirm = true }, Modifier.fillMaxWidth(), style = BtnStyle.Primary, icon = HIcons.Refresh)
@@ -423,21 +494,108 @@ fun AboutScreen(onBack: () -> Unit) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
     val uri = LocalUriHandler.current
-    val githubUrl = stringResource(R.string.github_url)
+    val context = LocalContext.current
+    val updates = remember { AppUpdates.get(context) }
+    val version = remember { updates.installed }
+    val update by updates.state.collectAsStateWithLifecycle()
     PageScaffold("关于", onBack) {
         Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             HoshinoMark(64.dp)
             Spacer(Modifier.height(16.dp))
             Text("Hoshino Harness", style = t.headline, color = c.text)
-            Text("版本 0.1.0 (1)", style = t.caption, color = c.text3)
+            Text("版本 ${version.label}", style = t.caption, color = c.text3)
         }
+        GroupCard {
+            UpdateRows(update, onCheck = updates::check, onInstall = updates::downloadAndInstall, onOpen = { uri.openUri(it) })
+        }
+        Spacer(Modifier.height(12.dp))
         GroupCard {
             ListRow("开源许可", value = "MIT")
             Hairline()
-            ListRow("GitHub", icon = HIcons.Link, showChevron = true, onClick = { uri.openUri(githubUrl) })
+            ListRow("GitHub", icon = HIcons.Link, showChevron = true, onClick = { uri.openUri(HoshinoRepo.PAGE) })
             Hairline()
-            ListRow("第三方许可", subtitle = "Jetpack Compose、Kotlin Coroutines、Shizuku API 等", showChevron = false)
+            ListRow("第三方许可", subtitle = "Jetpack Compose、Kotlin Coroutines、Shizuku API、Mika（Apache-2.0）等", showChevron = false)
         }
+        RunStatsEntry()
+        CrashLogEntry()
         Spacer(Modifier.heightIn(min = 24.dp))
     }
+}
+
+/** 关于页的检查更新区：检查 → 发现新版本（按 versionCode）→ 下载 → 核对 → 交给系统安装器。 */
+@Composable
+private fun UpdateRows(state: UpdateUi, onCheck: () -> Unit, onInstall: (ReleaseInfo) -> Unit, onOpen: (String) -> Unit) {
+    val busy = state is UpdateUi.Checking || state is UpdateUi.Downloading || state is UpdateUi.Verifying
+    val status = when (state) {
+        UpdateUi.Idle -> null
+        UpdateUi.Checking -> "正在读取 GitHub Releases…"
+        is UpdateUi.UpToDate -> "已是最新版本"
+        is UpdateUi.Available -> "发现新版本"
+        is UpdateUi.Downloading -> "下载中 ${state.percent}%"
+        is UpdateUi.Verifying -> "正在核对安装包…"
+        is UpdateUi.HandedToInstaller -> "已核对通过，请在系统安装界面确认"
+        is UpdateUi.Failed -> "未完成"
+    }
+    ListRow("检查更新", subtitle = "读取本仓库 GitHub Releases（含预发布）", value = status, onClick = if (busy) null else onCheck)
+    val release = when (state) {
+        is UpdateUi.Available -> state.release
+        is UpdateUi.Downloading -> state.release
+        is UpdateUi.Verifying -> state.release
+        is UpdateUi.HandedToInstaller -> state.release
+        is UpdateUi.Failed -> state.release
+        else -> null
+    }
+    if (release != null) {
+        Hairline()
+        val size = "%.1f MB".format(release.apkSize / 1_000_000.0)
+        val retry = state is UpdateUi.Failed
+        val action: (@Composable RowScope.() -> Unit)? = if (state is UpdateUi.Available || retry) {
+            { HButton(if (retry) "重试" else "下载并安装", { onInstall(release) }, style = BtnStyle.Primary, compact = true) }
+        } else null
+        ListRow(
+            release.name,
+            subtitle = "versionCode ${release.versionCode}${if (release.prerelease) " · 预发布" else ""} · ${release.apkName} · $size",
+            onClick = { onOpen(release.pageUrl) },
+            trailing = action,
+        )
+    }
+    if (state is UpdateUi.Failed) {
+        Hairline()
+        Text(state.message, style = HoshinoTheme.type.caption, color = HoshinoTheme.colors.danger, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+    }
+}
+
+
+/** m2.11：悬浮球 智能 / 常驻 / 关闭，一处切换即时生效（也可在下拉快捷开关里切）。 */
+@Composable
+fun BallModeRow() {
+    val context = LocalContext.current
+    val setting = remember { app.hoshino.harness.phone.PhoneBallMode.of(context) }
+    val mode by setting.mode.collectAsStateWithLifecycle()
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text("桌面悬浮球", style = app.hoshino.harness.ui.theme.HoshinoTheme.type.body, color = app.hoshino.harness.ui.theme.HoshinoTheme.colors.text)
+        Text(mode.hint, style = app.hoshino.harness.ui.theme.HoshinoTheme.type.caption, color = app.hoshino.harness.ui.theme.HoshinoTheme.colors.text2, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+        Segmented(app.hoshino.harness.phone.BallMode.entries, mode, { it.label }, { setting.set(it) }, Modifier.fillMaxWidth())
+        // m2.12：淡出后缩进屏幕边只露半个球，不挡 App 的返回键/侧边按钮；需要你时自动完整弹出
+        val tuck = remember { app.hoshino.harness.phone.PhoneBallTuck.of(context) }
+        val tucked by tuck.on.collectAsStateWithLifecycle()
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("吸边半隐藏", style = app.hoshino.harness.ui.theme.HoshinoTheme.type.body, color = app.hoshino.harness.ui.theme.HoshinoTheme.colors.text)
+                Text("不碰它 3 秒后缩进屏幕边，只露半个；球上显示已做步数", style = app.hoshino.harness.ui.theme.HoshinoTheme.type.caption, color = app.hoshino.harness.ui.theme.HoshinoTheme.colors.text2)
+            }
+            HSwitch(tucked, { tuck.set(it) }, enabled = mode != app.hoshino.harness.phone.BallMode.Off)
+        }
+    }
+}
+
+/**
+ * m2.25：内核状态文字 + 色调（0 成功 / 1 进行中 / 2 出错 / 3 未运行）。m2.23 前不论内核是没启动还是在重启，一律显示「重启中…」。
+ */
+internal fun kernelStatusLabel(running: Boolean, phase: String): Pair<String, Int> = when {
+    running -> "运行中" to 0
+    phase == "启动中" -> "启动中…" to 1
+    phase == "重新连接" -> "重新连接中…" to 1
+    phase == "崩溃" -> "已退出，正在自动重启" to 2
+    else -> "未运行" to 3
 }

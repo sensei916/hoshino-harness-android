@@ -1,5 +1,8 @@
 package app.hoshino.harness.ui.chat
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import app.hoshino.harness.ui.theme.pressScale
 import app.hoshino.harness.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
@@ -57,6 +60,7 @@ import app.hoshino.harness.core.SlashCommand
 import app.hoshino.harness.ui.components.HIcon
 import app.hoshino.harness.ui.components.Hairline
 import app.hoshino.harness.ui.components.Pill
+import app.hoshino.harness.ui.components.horizontalFadingEdges
 import app.hoshino.harness.ui.components.Tag
 import app.hoshino.harness.ui.components.UsageRing
 import app.hoshino.harness.ui.components.hairlineCard
@@ -122,6 +126,9 @@ fun Composer(
     approval: app.hoshino.harness.core.ApprovalState? = null,
     onOpenApproval: () -> Unit = {},
     summarizing: Boolean = false,
+    /** 按住说话（null 时只能打字）。 */
+    voice: VoiceHoldController? = null,
+    onVoiceProblem: (String) -> Unit = {},
 ) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
@@ -206,8 +213,12 @@ fun Composer(
             }
         }
 
+        // ---- 按住说话时的听写卡片
+        if (voice != null) VoiceFloat(voice, running)
         // ---- 输入卡
-        Column(Modifier.fillMaxWidth().hairlineCard(c.surface, c.line)) {
+        // m2.21：输入栏 = 悬浮卡（Mika Composer 外壳 24 圆角 + 浮起阴影），不做毛玻璃。
+        Column(Modifier.fillMaxWidth().shadow(if (c.isDark) 0.dp else 14.dp, ComposerShape, clip = false, ambientColor = c.shadow.copy(alpha = 0.10f), spotColor = c.shadow.copy(alpha = 0.14f))
+            .clip(ComposerShape).background(c.surface).border(androidx.compose.ui.unit.Dp.Hairline, if (c.isDark) c.line else c.edge, ComposerShape)) {
             if (state.attachments.isNotEmpty()) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 10.dp),
@@ -257,14 +268,17 @@ fun Composer(
                         onValueChange(TextFieldValue(nt, TextRange(cur + prefix.length)))
                     } else onAddAttachment(kind)
                 })
+                val chipScroll = rememberScrollState()
                 Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    Modifier.weight(1f).horizontalFadingEdges(chipScroll).horizontalScroll(chipScroll),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ModeChip(presets, state.presetId, state.planMode, onPickPreset, onTogglePlan, onManagePresets)
+                    // m2.25：胶囊只放短名（「工作区内修改」→「工作区」），完整名在读屏描述里；不再把后面的模型胶囊挤出可视区。
                     Pill(
-                        tier.label,
+                        tierShortLabel(tier),
+                        modifier = Modifier.semantics { contentDescription = "权限：${tier.label}，点按切换" },
                         icon = if (tier == PermissionTier.FullAccess) HIcons.Warning else if (tier == PermissionTier.ReadOnly) HIcons.Lock else HIcons.Shield,
                         color = if (tier == PermissionTier.FullAccess) c.danger else null,
                         trailing = HIcons.ChevronDown,
@@ -276,28 +290,29 @@ fun Composer(
                 Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onOpenContext), contentAlignment = Alignment.Center) {
                     UsageRing(contextFraction, size = 18.dp)
                 }
+                if (voice != null) VoiceMicButton(voice, onVoiceProblem)
                 Spacer(Modifier.width(4.dp))
                 val canSend = value.text.isNotBlank() || state.attachments.isNotEmpty()
                 val showStop = running && !canSend
+                // m2.21：发送键可发时变强调色并弹簧放大一下；按压缩放。
+                val sendBg by androidx.compose.animation.animateColorAsState(if (showStop) c.text else if (canSend) c.accent else c.fill, app.hoshino.harness.ui.theme.HoshinoMotion.tween(HoshinoTheme.motion), label = "send-bg")
+                val sendScale by androidx.compose.animation.core.animateFloatAsState(if (canSend || showStop) 1f else 0.88f, app.hoshino.harness.ui.theme.HoshinoMotion.spring(HoshinoTheme.motion, damping = 0.6f), label = "send-scale")
+                val sendInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 Box(
                     Modifier
                         .size(36.dp)
+                        .graphicsLayer { scaleX = sendScale; scaleY = sendScale }
+                        .pressScale(sendInteraction, 0.85f)
                         .clip(CircleShape)
-                        .background(
-                            when {
-                                showStop -> c.text
-                                canSend -> c.text
-                                else -> c.surface2
-                            },
-                        )
-                        .clickable(enabled = showStop || canSend) { if (showStop) onStop() else onSend() }
+                        .background(sendBg)
+                        .clickable(sendInteraction, androidx.compose.foundation.LocalIndication.current, enabled = showStop || canSend) { if (showStop) onStop() else onSend() }
                         .semantics { contentDescription = if (showStop) "停止" else "发送" },
                     contentAlignment = Alignment.Center,
                 ) {
                     HIcon(
                         if (showStop) HIcons.Stop else HIcons.ArrowUp,
                         size = 18.dp,
-                        tint = if (showStop || canSend) c.bg else c.text3,
+                        tint = if (showStop) c.bg else if (canSend) c.onAccent else c.text3,
                     )
                 }
             }
@@ -378,4 +393,13 @@ private fun ModeChip(
             )
         }
     }
+}
+
+private val ComposerShape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+
+/** m2.25：输入框工具行里权限胶囊的短名。 */
+internal fun tierShortLabel(t: PermissionTier): String = when (t) {
+    PermissionTier.ReadOnly -> "只读"
+    PermissionTier.WorkspaceWrite -> "工作区"
+    PermissionTier.FullAccess -> "完全访问"
 }

@@ -22,6 +22,19 @@ object OriginalSessionHistory {
             }}.getOrNull()
         }.sortedByDescending{it.updated}
     }
+    /** 只读一个会话（按日志首行 header 的 id 找），给内核未连上时打开会话用。 */
+    fun readOne(context:Context,sessionId:String):Entry?{
+        val root=File(context.filesDir,"dsh-home/sessions");if(!root.isDirectory||sessionId.isBlank())return null
+        val files=root.walkTopDown().filter{it.isFile&&it.name.matches(Regex("session(?:\\.v[0-9]+)?\\.jsonl"))}.filter{f->runCatching{f.bufferedReader().use{JSONObject(it.readLine()?:"{}").optString("id")==sessionId}}.getOrDefault(false)}.toList()
+        val file=files.maxByOrNull{Regex("\\.v([0-9]+)\\.").find(it.name)?.groupValues?.get(1)?.toIntOrNull()?:0}?:return null
+        return parse(file)
+    }
+    fun parse(file:File):Entry?=runCatching{file.bufferedReader().use{reader->
+        val header=JSONObject(reader.readLine()?:return@use null);val id=header.optString("id").takeIf{it.isNotBlank()}?:return@use null
+        var updated=0L;var title="会话 "+id.take(8);val events=ArrayDeque<JSONObject>()
+        reader.forEachLine{line->runCatching{val raw=JSONObject(line);val e=raw.optJSONObject("event")?:raw;val type=e.optString("type");if(type in setOf("user/message","assistant/message"))updated=time(e.opt("time"));if(type=="session/title")title=e.optJSONObject("data")?.optString("title",title)?:title;if(e.has("seq")&&e.has("data")){events.addLast(e);if(events.size>300)events.removeFirst()}}}
+        Entry(id,time(header.opt("createdAt")),updated,title,header.optString("cwd","/root/workspace"),events.toList())
+    }}.getOrNull()
     fun row(e:Entry,metadata:android.content.SharedPreferences)=SessionInfo(e.id,e.title,metadata.getString("workspace:${e.id}","ws-default")?:"ws-default",metadata.getString("preset:${e.id}","standard")?:"standard",PermissionTier.entries.firstOrNull{it.key==metadata.getString("tier:${e.id}",null)}?:PermissionTier.WorkspaceWrite,e.created,e.updated,archived=metadata.getBoolean("archived:${e.id}",false))
 }
 

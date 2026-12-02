@@ -18,7 +18,10 @@ class MainActivity : ComponentActivity() {
         return super.onKeyLongPress(keyCode,event)
     }
     override fun onKeyDown(keyCode:Int,event:android.view.KeyEvent?):Boolean {if(keyCode==android.view.KeyEvent.KEYCODE_VOLUME_DOWN || keyCode==android.view.KeyEvent.KEYCODE_VOLUME_UP){event?.startTracking();return true};return super.onKeyDown(keyCode,event)}
-    override fun onResume(){super.onResume();app.hoshino.harness.core.AppSurface.resume(this);lifecycleScope.launch{app.hoshino.harness.core.Hoshino.client.refreshShizuku()}}
+    override fun onResume(){super.onResume();app.hoshino.harness.core.AppSurface.resume(this)
+        // m2.22：保活到期被停掉后从最近任务回来（Activity 没重建）也立即重新拉起内核。
+        if((app.hoshino.harness.core.Hoshino.client as? app.hoshino.harness.core.DshHarnessClient)?.runtime?.state?.value?.phase.let{it=="未连接"||it=="崩溃"}){app.hoshino.harness.core.KernelKeepAlive.setUserStopped(this,false);runCatching{startForegroundService(Intent(this,KernelService::class.java))};(app.hoshino.harness.core.Hoshino.client as? app.hoshino.harness.core.DshHarnessClient)?.startKernel()}
+        lifecycleScope.launch{app.hoshino.harness.core.Hoshino.client.refreshShizuku()}}
     override fun onPause(){app.hoshino.harness.core.AppSurface.pause(this);super.onPause()}
     override fun onCreate(savedInstanceState: Bundle?) {
         // Android 12+ 系统 SplashScreen（低版本由 core-splashscreen 兼容），主题见 Theme.Hoshino.Starting
@@ -26,6 +29,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        app.hoshino.harness.core.KernelKeepAlive.setUserStopped(this,false)
         startForegroundService(Intent(this,KernelService::class.java))
         setContent { HoshinoApp() }
         var inputRecorded=false

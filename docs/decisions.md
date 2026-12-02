@@ -167,3 +167,56 @@
 - `phone_*` 失败时（`code` 为 helper / accessibility / unsupported）错误文本带「设置 → 设置手机操作」和「Shizuku 与完全访问都不需要」（`phoneError`）；UI（权限弹层、风险确认、引导弹层、设置页、预设页、`PermissionTier.FullAccess` 描述）改为「需要 Shizuku 或 内置无线调试助手」，引导弹层首推「去设置手机操作」。
 
 测试：`node-host/test/m281.test.mjs`（tier gate 文案、system_shell 隐藏、phoneError、手机提示词、callbackError 及端到端 500 消息）；`SystemAccessTest`（执行器判定、内核档位优先、回退顺序）；`BuiltinSystemShellTest`（命令包装/引号、超时钳制、结果形状、执行写文件、取消）；`AndroidCallbackServerTest`（500 带脱敏 JSON 错误）。未真机验证：内置助手执行 system_shell、取消杀进程、Shizuku 绑定超时回退。
+
+## 2026-10-31 M2.9 App 操作只在后台虚拟屏；修复 phone_* 不在会话工具列表
+
+背景：用户在 m2.8.1 上看到两件事：① AI 用 `system_shell` 跑 `monkey -p com.ss.android.ugc.aweme 1`，抖音在**主屏**打开，打断了用户；② AI 回答「当前会话提供给我的工具列表里没有虚拟屏的启动工具」。
+
+根因（② 是 ① 的直接原因）：
+- **android-phone 插件从未激活**。`@deepseek-ai/dsh-tools` 的 `defineTool` 要求每个 `type:'object'` 参数显式写 `additionalProperties: true|false`，否则抛 `JsonSchemaError: unsupported JSON schema: parameters.expect.additionalProperties must be explicitly true or false`。`phone_tap` 等的 `expect` 和 `phone_do_steps` 的 `steps.items` 都没写，`apply()` 抛错；该条目是可选插件，dsh 只在 stderr 打一行「1 entry did not activate」，于是**所有会话里都没有任何 phone_* 工具**（m2.8 / m2.8.1 一直如此；单测只测了 `steps.ts` 纯函数，没加载插件）。模型只剩 system_shell 能「打开 App」，就用了 monkey。新增内核级测试 `node-host/test/m29-phone-tools.test.mjs` 启动真内核 + mock LLM，读取模型实际收到的工具列表，修复前即复现（standard 模式缺 phone_launch_app）。
+- **次要：模式白名单会屏蔽新工具**。`DshHarnessClient.upsertPreset` 总写 `"tools": JSONArray(preset.tools)`，编辑/复制内置预设时空列表写成 `[]`（内核读作「禁用全部工具」）；用户自定义预设的白名单（且预设页 `ALL_TOOLS` 多是 UI 标签而非真实工具名）不含 m2.8 新增的 phone_*。
+
+决定：
+- `android-phone` 的 `expect` / step 参数改为严格 schema（`EXPECT_SCHEMA`、`STEP_SCHEMA`，`additionalProperties:false`，字段与 Android `PhoneStep` / `Expectation` 一致）。
+- 模式白名单语义（`hoshino-m2/tool-mask.ts`）：非数组 = 全部工具；空数组且 `id!=='chat'` = 全部工具（兼容旧 app 写入的 `[]`）；chat 的 `[]` = 无工具；其余白名单照常生效，但 `phone_` 前缀工具族永远放行（`ALWAYS_ALLOWED_PREFIXES`），chat 除外。`syncTools`（隐藏）和 `tools/pre-execute`（拒绝）共用 `modeAllows`。写入 `modes.json` 后立即对现有会话重新 `syncTools`。
+- `upsertPreset` 改用 `PresetRows.row`：空选择不写 `tools` 字段（chat 保留 `[]`），并保留 `readOnly`（原来保存会丢掉只读）。
+- **插件激活失败不再静默**：`self_doctor` 按每个内置插件的标志工具（`BUILTIN_TOOL_MARKERS`）检查，缺失时 `kernel:'degraded'` 并列出 `inactivePlugins`；设置里的 M2 诊断页直接显示该 JSON。
+- **system_shell 不能操作主屏**（`android-policy/shell-guard.ts`，纯函数 `guardSystemShell`）：在 tier gate 之后、审批弹窗之前判定；`android-shizuku` 执行前再判一次。解析普通 shell 语法（引号、`; && || | &`、换行、`$( )`、`sh -c`/`su -c`/`su 0`/`adb shell`/`env`/`nohup`/`timeout`/`busybox` 前缀、绝对路径）。拒绝：`monkey`（没有 display 参数，一律拒绝）、`am start|start-activity` / `cmd activity start…`（指向 phone_launch_app）、`input tap|swipe|text|keyevent…` / `cmd input`（指向 phone_tap / phone_do_steps）、`cmd statusbar`、`am display move-stack` 等跨屏移动（指向 phone_handoff）。只放行显式 `--display <agent>` / `-d <agent>` 且等于当前 agent display 的命令（通过新 bridge 动作 `phone {action:'display'}` 取 id；display 0 永远拒绝）。不自动补 `--display`：直接改写命令会绕过 phone_* 的「主屏正在用该 App」检查、静音与不可逆步骤审批，所以只在拒绝原因里给出 agent display id。这是防模型习惯的护栏，不是沙箱。
+- **phone_launch_app 永远只用 agent display**：`PhoneShellService.startApp` 已校验 display 归属、无主屏回退（反射失败时退到 `am start --display <agent>`）。新增启动后放置检查（纯函数 `LaunchPlacement.verdict`）：若 App 新出现在主屏前台（Android 复用了它在主屏的后台任务），立即 `moveTask` 挪回 agent display；挪不回就报 `opened_on_main_screen` 错误，不重试、不回退。
+- **后台照常运行**：`PhoneController` / `AgentDisplay` 只用 application context，不依赖 Activity；内核由 `KernelService`（specialUse 前台服务）保活。新增 `PhoneTaskService`（specialUse 前台服务，常驻通知「Hoshino 正在后台操作手机 · 包名」+「停止」），**只在 agent display 存在期间运行**（`PhoneController.display` 非空时启动，`phone_finish` / 空闲 5 分钟释放后停止）。Android 12+ 后台启动前台服务可能被拒，失败只记入本地审计，任务本身不受影响（进程仍由 KernelService 保活）。锁屏时步骤仍按原设计等待解锁（`locked` 守卫未改）。
+- 系统提示：`PHONE_PROMPT` 写明所有 App 操作只在后台虚拟屏、与主屏并发、Hoshino 退到后台也继续，不要用 system_shell 操作 App；虚拟屏只在任务运行时创建，看不到额外 display 不代表没有该功能，直接调用 phone_launch_app。`FULL_ACCESS_PROMPT`、`system_shell` 与 `phone_launch_app` 描述同步。`phone_status` 未就绪时返回逐项设置指引（`phoneStatusText`）。
+
+测试：`m29-phone-tools.test.mjs`（真内核：standard / auto / goal 含 phone_*，chat 无工具；旧 `[]` 的 standard 与旧自定义白名单仍含 phone_*，旧白名单其余限制不变）；`m29-vd-guard.test.mjs`（命令守卫各写法、显式 agent display 放行、提示词、phone_status 指引、插件加载、模式白名单、doctor）；`m281.test.mjs` 中「白名单屏蔽 phone_*」的两条断言按新语义改为期望值（未删）；`PresetRowsTest`、`VirtualDisplayGuardTest`。未真机验证：前台服务后台启动是否被系统拒绝、App 复用主屏任务时的挪回、Hoshino 退后台/熄屏时虚拟屏持续渲染。
+
+## 2026-10-31 m2.9.2：无审批 = 彻底无审批（取代 M2.8「付款/密码/验证码任何档位都交给用户」）
+- 用户明确要求：选了无审批的会话（含其子 Agent）里任何审批/确认都不再弹出，全部自动通过并写审计；付款、密码、验证码、人机验证页面在无审批下也不再自动停下交给用户，照常执行（逐条审计，只记原因与包名）。
+- 默认仍是手动审批；无审批只能由用户主动开启，开启时弹一次风险说明，确认后不再问。
+- 不变：权限档、用户自写的 deny 规则、system_shell 主屏守卫、Android 系统自身的确认（APK 安装、运行时权限、Shizuku 授权）。
+- 详见 docs/m2.9.2-noapproval-preview.md。
+
+## 2026-10-31 m2.9.3：意图门不挡明确指令；无审批跳过；DISCUSS 默认软提醒一次
+- 用户真机反馈：无审批会话里「打开微信」被 `DISCUSS_DENIAL` 拒绝。意图门（RT10）只是减少误操作的辅助，不能挡住用户的明确指令。
+- 决定：无审批会话（含子 Agent 继承）完全跳过意图门；其他档位 DISCUSS 默认改为一次性软提醒（同一条用户消息下第二次被拦的工具调用直接放行），旧的硬拒只作为 `config/context.json` 的 `intent.discuss = "deny"` 可选项；本轮每条用户消息都参与判定，新插话会重判；提醒/放行/拒绝写 `audit/intent.jsonl`（不记原话）。
+- 详见 docs/m2.9.3-intent-inapp-screen.md。
+
+## 2026-10-31 m2.9.3：应用内虚拟屏
+- 用户说的缩放/查看是指 App 内（Compose），不是悬浮球。新增全屏页「虚拟屏」与聊天页小窗，复用 m2.9.2 的同一变换（叠加缩放/平移）、同一接管状态机、同一帧源（GL 中继改为多预览面）。悬浮球行为不变。
+
+## 2026-10-31 M2.9.4 只有按「接管」才接管
+- 用户要求：虚拟屏（应用内页面、小窗、悬浮球面板）上的触摸不再自动接管；只有按下「接管」按钮才暂停 AI 并允许操作，按「交还」恢复，不再 4 秒自动交还。
+- 实现：`AutoTakeoverModel(touchTakesOver = false)` 为默认；未接管时触摸只提示「先点「接管」才能操作虚拟屏」（3 秒限一次），捏合缩放/平移照常。旧行为保留为参数，单测显式开启。
+
+## 2026-10-31 M2.9.4 应用内虚拟屏与悬浮球彻底分开、捏合放大的是虚拟屏本身
+- 用户反馈：在软件内操作虚拟屏会再弹出悬浮球的显示层，无法使用；放大应是虚拟屏窗口变大，不是放大画面内容。
+- 根因：悬浮球 `wanted()` 在 Hoshino 前台时只在「未接管」时隐藏，一接管就把悬浮窗盖到应用内页面上。
+- 修复：应用内虚拟屏页面/小窗显示期间（`PhoneCapsule.inAppShown/Hidden`）或 Hoshino 在前台时，悬浮球与面板一律隐藏，且这种隐藏不结束应用内接管；应用内捏合改为调整虚拟屏（页面内画面尺寸 25%–100%、聊天小窗宽度）并记忆，不再放大内容，双击送给 App。
+
+## 2026-10-31 M2.9.5 局域网 Ollama
+- 用户反馈：Ollama 获取不到局域网电脑上的模型；测试连接连不上；点「从接口拉取」直接闪退。
+- 闪退根因：拉取失败的异常从 Compose 协程抛出未捕获。改为捕获并显示原因。
+- 连接：探测超时 2s→连接 6s/读 12s；无 scheme 的地址补 http://；404 时回退 Ollama 原生 /api/tags；错误按类型给出中文原因（连接被拒→提示 OLLAMA_HOST=0.0.0.0 与防火墙、127.0.0.1 是手机自己、超时、TLS 用 http）。
+- 内核：开代理时 NO_PROXY 加入局域网供应商主机（RFC1918/CGNAT/.local），避免局域网模型请求被送进代理。
+
+## 2026-11-01 M2.10 测试连接真调模型、OpenRouter 账号登录
+- 测试连接：以前只拉 `/models` 数个数，死模型、零额度、5xx 都显示通过。改为按候选真调一次（OpenAI 兼容 `chat/completions` 或 Anthropic `messages`，`max_tokens`=16；OpenAI 推理模型要求时改发 `max_completion_tokens`）。候选取草稿里的模型（没有就先拉列表），同一家族版本新的/正式版在前，家族之间轮流取，最多 4 个。401、非模型原因的 403、网络错误立刻判失败；5xx、零额度/没开通/已下线/没有该模型、402、429 换下一个；全 5xx 才判整家暂时不可用，否则逐个列出原因（参照 Mika 19c92ac）。连接超时、不走代理、中文网络原因沿用 m2.9.5，读取放宽到 30 s（Ollama 冷启动）。
+- OpenRouter：官方 PKCE（`https://openrouter.ai/auth?callback_url=…&code_challenge=…` → `POST /api/v1/auth/keys` 换 Key），回调复用 ChatGPT 登录的本机回调（`dev.hoshino.bridge.oauth.LoopbackCallback`，只绑 127.0.0.1，回调地址写 localhost）。Key 存 Keystore，单独存成供应商 `openrouter-oauth`「OpenRouter（账号登录）」，不顶掉手填 Key 的 OpenRouter；首次模型 = `openrouter/auto` + 列表里按版本挑的 6 个，重新登录保留已选模型。退出只清本机（删供应商与 Key），Key 仍在用户 OpenRouter 账号里，界面给出「管理 Key」入口。

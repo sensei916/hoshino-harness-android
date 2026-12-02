@@ -1,100 +1,162 @@
 # Hoshino Harness · Android
 
-开源原生 Android AI Agent：Kotlin Compose 界面 + 原版 DeepSeek Harness（DSH）/ Cordis 内核，本地运行，使用你自己的模型 API Key。MIT。
+**开源的手机端 AI Agent：原版 DeepSeek Harness 内核跑在手机里，能在后台虚拟屏上替你操作任何 App，手机的系统能力全部开放给 AI 调用。**
 
-## 最新版本：0.2.1-m2.8（2026-10-31）
+> 📢 **仓库迁移公告**：原 GitHub 账号已被封，源码已从 APK 内置源码包还原，今后源码、版本与应用内更新都在本仓库。旧版本（0.2.1-m2.29 及更早）请手动安装一次 0.2.1-m2.29.1。→ [阅读公告](ANNOUNCEMENT.md)
 
-包名 `dev.hoshino.app`，versionCode 210，沿用原证书，**直接覆盖安装，配置与会话保留，不要卸载**。
+[![最新版本](https://img.shields.io/github/v/release/sensei916/hoshino-harness-android?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/sensei916/hoshino-harness-android/releases/latest) ![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white) ![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-555) [![MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 
-- [下载 arm64-v8a APK](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/releases/download/v0.2.1-m2.8/Hoshino-Harness-0.2.1-m2.8-arm64-v8a.apk)（非调试 fast 构建）
-- [全部产物、SHA256 与 Release 说明](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/releases/tag/v0.2.1-m2.8)
-- arm64 APK：75,818,353 字节，SHA-256 `33e6ff3f1e78ecd3516afe9fa16ccf41c5caa687515c46f674fe11223cabbacc`；签名证书 SHA-256 `e20b0b97868f158e8570f712b4d488b4f7671ecfc7f5ad72cd66b04a8a5e8fd1`；构建与验收 [Actions run 41157048968](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/actions/runs/41157048968)
+**⬇️ 下载最新版 [0.2.1-m2.29.1（arm64-v8a APK）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29.1/Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk)** · [全部版本](#下载) · [更新日志](CHANGELOG.md)
 
-主要内容：**手机操作**——Hoshino 在后台虚拟屏上替你操作 App，你照常用主屏。
+---
 
-- **设置向导**「设置手机操作」：同意页所有项默认不勾，未保存前不改任何系统设置；内置手机助手（移植 Mika 的无线调试配对与 ADB 连接），已授权 Shizuku 时直接用 Shizuku。
-- **读屏与操作**：无障碍读屏（压缩元素、稳定 ref、差异读屏），一次连续执行 1–20 步并由代码等待结果；开源文字识别 ONNX Runtime + PP-OCRv4，本机运行、模型按需下载并校验，不用 ML Kit / GMS / Firebase。
-- **接管与胶囊**：登录、验证码、密码、付款交给你（我来处理 / 处理好了 / 跳过）；悬浮胶囊可看小画面、停止、审批、插话。
-- **审批**沿用 m2.7 审批档（出厂手动）：不可逆步骤（发送、删除、下单、提交）逐步单独确认；用户主动开「无审批」时直接执行并记审计；**付款、密码、验证码、人机验证任何档位都交给你亲手完成**。
-- **体积代价**：arm64 APK 比 m2.7 大 7,629,108 字节（约 7.3 MiB，主要是 ONNX Runtime 原生库；安装后解压约 +18.3 MB，真机待测）；OCR 模型按需下载，不计入 APK。
+## 它是什么
 
-需小米 15S Pro 真机验收（CI 未覆盖）：见 [docs/m2.8-phone-acceptance.md](docs/m2.8-phone-acceptance.md)。CI 已验证：编译与单测、arm64 真内核启动、x86_64 模拟器从旧版覆盖安装保留会话与配置、聊天与工具调用。
+Hoshino Harness 是一个原生 Android 应用：
 
-构建与发布：推送 `codex/dsh-upgrade` 触发 `.github/workflows/dsh-upgrade.yml`，含 arm64 真内核启动、x86_64 覆盖安装 + 聊天 + 工具调用验收后自动发布。
+- **界面**：Kotlin + Jetpack Compose 原生界面（包名 `dev.hoshino.app`）。
+- **内核**：不 fork、不魔改的原版 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）+ Cordis 插件体系，运行在 App 自带的 proot Alpine Linux 里，免 root、免 Termux。手机能力全部做成 `plugins/` 下的内核插件工具，AI 可以全自动调用。
+- **模型**：用你自己的模型服务和 API Key（Anthropic 与 OpenAI 兼容两种协议，可自填 base URL；支持 ChatGPT 订阅登录、局域网 Ollama）。没有自建服务器，没有遥测。
+- **许可**：MIT。
 
-上一版 [0.2.1-m2.7](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/releases/tag/v0.2.1-m2.7)（2026-10-31）：流畅度、无审批档、插话与停止交代、会话管理、与 Mika 相同的 ChatGPT 登录、模型自带联网搜索。arm64 APK 68,189,245 字节，SHA-256 `67c1340cd44bd03fbdc215833b491ecf6dbcda840b412c2e69892b744a731241`。
+## 核心能力
 
-## M2（2026-10-27，历史）
+### 后台虚拟屏操作手机
+- AI 在一块独立的**虚拟屏**上打开和操作 App，你在主屏照常用手机；无障碍读屏 + 开源 OCR + 截图（长边 ≤1280 降采样）判断下一步。
+- **后台隔离**：虚拟屏 App 的音频焦点被隔离，前台刷视频互不暂停；你在主屏打开同一 App 时 AI 自动让行、等你切走再搬回继续；Doze 白名单保活。
+- **提速**：无事件 1.2 秒即判无效点击、输入读回与取焦点轮询、首次进 App 自动附带该 App 经验。
+- 随时**接管 / 交还**；应用内虚拟屏可全屏或小窗、捏合缩放、横竖屏、帧率可调。
 
-M2 版本为 **0.2.0-m2**，包名 `dev.hoshino.app`，保持原证书。APK 由 GitHub Actions 构建。保留旧 M1 记录供追溯；M2 的实现、未完成项和验证以 [M2 报告](docs/m2-report.md) 为准，不把原型页面或 boot 成功算作全量验收。
+### 悬浮球与迷你对话卡
+- 悬浮球显示本次任务步数与状态（✓ / ! / 🔒），智能 / 常驻 / 关闭三种显示方式，闲置吸边半隐藏，下拉快捷开关。
+- 点开是 **Mika 式迷你对话卡**：最近对话、输入框、新对话、回到 Hoshino；有虚拟屏在跑时中间直接是画面。
+- 卡片里可**添加照片 / 文件 / 此刻屏幕**发给 AI；四角拖动和双指捏合**自由缩放**；球 ⇄ 卡片**灵动岛式形变**。
+- 悬浮层由唯一状态机驱动，所有转移有记录；崩溃自动记录。
 
-- [M2 手机 APK（arm64-v8a）](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/releases/download/v0.2.0-m2/Hoshino-Harness-0.2.0-m2-arm64-v8a-debug.apk)
-- [M2 全部产物与 SHA256](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/releases/tag/v0.2.0-m2)
-- [插件兼容记录](docs/m2-plugin-compat.md) · [资源/体积](docs/m2-slim.md) · [设备清单](docs/m2-device-checklist.md) · [指标](m2-metrics.json)
+### Codex 式过程流
+- AI 的每一轮是一条**步骤流**：每步一行「图标 + 动词式摘要（运行 ls -la / 读取 Foo.kt / 编辑 Foo.kt +12 −3 / 点击 蓝牙 / 截图）+ 耗时」，进行中转圈计时并实时露出命令输出，结束自动折叠；审批和提问内联在流里。
+- 会话可一键导出**离线回放网页**（逐条回放、调速、拖进度、搜索，自动去密钥）。
 
-安装：下载匹配 ABI 的 APK 覆盖安装，无需卸载旧版。设置 → M2 提供审批、模式、系统提示词、UI DSL、搜索、插件、配置同步和源码构建。模型使用用户自己的供应商；免费联网搜索无需额外 Key。
+### AI 可调用的手机能力（内核插件工具）
+- **手机操作** `phone_*`：打开 App、点击、输入、滑动、读屏、截图、多步操作。
+- **系统动作** `phone_intent`：打开链接、拨号界面、短信 / 邮件草稿（只开草稿不发送）、地图导航、静默设闹钟 / 计时器、日历事件、分享、26 个系统设置页、应用详情、相机、写剪贴板、任意 intent。
+- **通知管理** `phone_notifications` / `phone_notification_act`：读取与筛选通知、识别验证码、清除、点开、点通知按钮、直接回复。
+- **玩机** `phone_apps` / `phone_device_status` / `phone_tweak` / `phone_tweak_destructive` / `phone_setting`：20+ 系统开关、13 类权限管理、按名字批量操作，执行后回读状态；可选 root 通道。
+- **App 知识库** `phone_app_note_get / save / forget`：AI 自学习每个 App 的操作经验与坑点，下次直接复用；设置里可查看、删除。
+- **自检** `self_inspect`：内核启动分段耗时、最近崩溃等。
 
-自身源码构建：填写自己的 GitHub token 和仓库，将原签名密钥放入仓库 Secret `HOSHINO_DEBUG_KEYSTORE`；使用 `m2.yml` 工作流。Token 加密保存在 Android Keystore。`self_build` 提交新分支，`self_update` 跟进同一提交的已通过构建并核验下载产物。签名不符的包会被拒绝。
+### 玩机工具箱（免 root）
+- 冻结 / 解冻、挂起、禁后台、强停、清数据、卸载与恢复系统应用，批量操作，锁屏自动冻结，一键冻结快捷开关；关键组件保护与审计。
+- **澎湃 OS 免 root 冻结系统应用**：查清小米对 shell 禁用系统应用的限制后，改走 PackageInstaller API 隐藏（保留数据，可恢复），每步回读确认。
+- 无线调试配对只走本机 127.0.0.1，不用 mDNS，不弹「选择要连接的设备」；通知栏直接填配对码。
 
-开发：`npm --prefix node-host ci --ignore-scripts`、`npm --prefix node-host run build`、`npm --prefix node-host test`；Android 构建见 `.github/workflows/m2.yml`。dsh 固定原版 `0.2.1-rc.2`，主 UI 保留 Compose ZIP 的组件和 Token；不 fork 内核。
+### 插件市场（国内可用）
+- 浏览、安装、更新 DSH 插件；下载全部由 App 完成：索引按 jsDelivr 多线路 → unpkg → npmmirror 依次回退，插件包对 npmmirror / npm 官方 / 腾讯云 / 华为云 registry 测速排序并校验完整性（SHA-512 SRI），缺 npm 时 Alpine 镜像自动选阿里云 / 清华 / 中科大。
+- 修正 DSH 预发布版本号导致的大量误判「不兼容」；AI 也能调用市场工具帮你装插件。
 
-以下为 M1 历史交付说明。
+### 内核秒连接
+- proot seccomp 加速 + Node 编译缓存 + 预加载定时落盘，三档启动（加速 / 兼容 / 旧版）失败自动降档；进程一启动就后台预热内核；后台保活时长可设。
+- 内核未连上时也能立即打开任意会话看历史，消息排队连上自动发。
 
-原生 Compose Android 宿主，原版 DeepSeek Harness 0.2.1-rc.2 + Cordis。
-当前交付为 **M1 preview.5 测试版**，使用原生 Kotlin / Compose / Material 3 界面；模型、工具和手机能力通过原版 dsh / Cordis 接入。本轮已按用户要求发布源码并收尾，完整 M1 里程碑仍有未完成项。
+### 其它
+- 无审批档 / 审批档、插话、停止与撤回、会话管理、模型自带联网搜索、语音输入、横屏 / 平板侧栏常驻、动效强度四档、深浅色主题。
+- 应用内检查更新（只查本仓库 Releases，下载后校验大小、SHA-256、包名、版本号与签名）。
 
-- [手机 APK（arm64-v8a）](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/releases/download/v0.1.0-m1-preview.5/Hoshino-Harness-0.1.0-m1-arm64-v8a-debug.apk)
-- [全部 APK、SHA256 与验证记录](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/releases/tag/v0.1.0-m1-preview.5)
-- [本轮交付报告](docs/delivery-report-2026-10-24.md) · [M1 过程记录](docs/m1-report.md) · [M0 历史基线](docs/m0-report.md)
+各版本的详细设计、根因分析和待真机验证项见 [docs/](docs/) 和 [CHANGELOG.md](CHANGELOG.md)。
 
-测试版包含双协议流式聊天与思考、工具审批、工作区读写、终端、Shizuku 系统命令、历史正文搜索、声明式 UI 覆盖和配置快照回滚。preview.5 修正 max 的真实请求与预算，思考全文可折叠，终端默认折叠，上下文展示原版 token-meter 数据。
+## 安装
 
-同一发布 APK 的本地现有 8 项仪器回归通过（226.002 秒），原版 dsh 11 轮集成通过。交付时远端 CI 未全绿，后续状态以 [Actions](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/actions) 为准。完整 M1AcceptanceTest、真机量化与部分高级功能尚未完成，具体边界见交付报告。旧 preview.1 保留为历史故障复现，安装请使用 preview.5。
+1. 下载 [最新版 APK](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29.1/Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk)（只提供 **arm64-v8a**，适用于绝大多数 64 位安卓手机）。
+2. 系统要求：**Android 10 及以上**（minSdk 29，targetSdk 37）。开发与真机测试主要在小米澎湃 OS（Android 16）上进行。
+3. 允许「安装未知来源应用」后安装。从 0.2.1-m2.11 及之后的版本升级：**直接覆盖安装，不要卸载**（签名证书 SHA-256 `6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502`）。0.2.1-m2.10 及更早使用旧证书，需卸载后重装（会清空本机数据）。
+4. 首次启动会解压内置 Linux 环境并启动内核，之后在设置里添加你的模型服务（协议、base URL、模型、API Key），等顶栏显示已连接即可对话。
 
-## 构建
+**会用到的权限**（都在用到时再申请，可随时关闭）：
+- 通知（前台服务、配对填码）、麦克风（语音输入）、安装应用（应用内更新）。
+- 手机操作需要：**无障碍服务**（读屏与悬浮层）+ **无线调试配对一次**（内置助手，用于虚拟屏与系统命令，也可用 Shizuku）。
+- 通知管理需要通知使用权（可经内置助手自动授予）。root 通道可选，不是必须。
 
-需要 JDK 17、Android SDK `platforms;android-37.0`、Android NDK `27.3.13750724`、Node 24、Python 3、Docker（跨架构需 QEMU）、curl、make。proot 的可复现交叉编译在 Linux 上执行，Windows 可使用 CI 生成的运行资产再本地构建 APK。
+## 下载
+
+**最新版：[0.2.1-m2.29.1](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.29.1)** — [直接下载 APK](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29.1/Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk)
+
+| 版本 | versionCode | 日期 | 亮点 | APK |
+|---|---|---|---|---|
+| [0.2.1-m2.29.1](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.29.1) | 239 | 2026-12-02 | 应用内更新与全部链接迁移到新仓库 sensei916/hoshino-harness-android | [APK（74.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29.1/Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk) |
+| [0.2.1-m2.29](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.29) | 238 | 2026-12-02 | Codex 式步骤流 + 白底主题 + 插件市场（国内多源下载） | [APK（74.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29/Hoshino-Harness-0.2.1-m2.29-arm64-v8a.apk) |
+| [0.2.1-m2.28](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.28) | 237 | 2026-12-02 | phone_intent：AI 直接设闹钟、导航、开设置页、分享、写剪贴板等系统动作 | [APK（74.4 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.28/Hoshino-Harness-0.2.1-m2.28-arm64-v8a.apk) |
+| [0.2.1-m2.27](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.27) | 236 | 2026-12-01 | 修复添加图片后悬浮球消失；全局崩溃记录；悬浮层状态机 | [APK（74.4 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.27/Hoshino-Harness-0.2.1-m2.27-arm64-v8a.apk) |
+| [0.2.1-m2.26](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.26) | 235 | 2026-12-01 | 悬浮卡添加照片 / 文件 / 此刻屏幕，四角自由缩放，灵动岛式形变 | [APK（74.3 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.26/Hoshino-Harness-0.2.1-m2.26-arm64-v8a.apk) |
+| [0.2.1-m2.25](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.25) | 234 | 2026-12-01 | 虚拟屏全前端重做，悬浮球圆角闪烁治本 | [APK（74.2 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.25/Hoshino-Harness-0.2.1-m2.25-arm64-v8a.apk) |
+| [0.2.1-m2.24](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.24) | 233 | 2026-12-01 | AI 通知管理：读取 / 清除 / 点开 / 点按钮 / 直接回复 | [APK（74.2 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.24/Hoshino-Harness-0.2.1-m2.24-arm64-v8a.apk) |
+| [0.2.1-m2.23](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.23) | 232 | 2026-11-30 | 设计收敛：分段选择撑满修复、配色克制、新图标、极简悬浮球 | [APK（74.1 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.23/Hoshino-Harness-0.2.1-m2.23-arm64-v8a.apk) |
+| [0.2.1-m2.22](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.22) | 231 | 2026-11-30 | 内核秒连接：proot seccomp 加速 + Node 编译缓存，进程启动即预热 | [APK（74.1 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.22/Hoshino-Harness-0.2.1-m2.22-arm64-v8a.apk) |
+| [0.2.1-m2.21](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.21) | 230 | 2026-11-30 | 虚拟屏操作提速 + 全新设计系统与动效强度 | [APK（74.0 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.21/Hoshino-Harness-0.2.1-m2.21-arm64-v8a.apk) |
+| [0.2.1-m2.20](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.20) | 229 | 2026-11-30 | App 知识库：AI 自学习每个 App 的操作经验 | [APK（73.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.20/Hoshino-Harness-0.2.1-m2.20-arm64-v8a.apk) |
+| [0.2.1-m2.19](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.19) | 228 | 2026-11-29 | 悬浮球迷你对话卡（Mika 式），有虚拟屏时直接显示画面 | [APK（73.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.19/Hoshino-Harness-0.2.1-m2.19-arm64-v8a.apk) |
+| [0.2.1-m2.18](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.18) | 227 | 2026-11-29 | 虚拟屏后台隔离：音频焦点隔离、同 App 让行、保活；悬浮面板精简 | [APK（73.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.18/Hoshino-Harness-0.2.1-m2.18-arm64-v8a.apk) |
+| [0.2.1-m2.17](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.17) | 226 | 2026-11-29 | 澎湃 OS 免 root 冻结系统应用（PackageInstaller API，保留数据） | [APK（73.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.17/Hoshino-Harness-0.2.1-m2.17-arm64-v8a.apk) |
+| [0.2.1-m2.16](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.16) | 225 | 2026-11-29 | 无线配对重做：不用 mDNS、不扫局域网，本机 127.0.0.1 端口自动探测 | [APK（73.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.16/Hoshino-Harness-0.2.1-m2.16-arm64-v8a.apk) |
+| [0.2.1-m2.15](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.15) | 224 | 2026-11-29 | AI 全自动玩机：android-tweaks 内核插件（phone_apps / phone_tweak / phone_setting 等） | [APK（73.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.15/Hoshino-Harness-0.2.1-m2.15-arm64-v8a.apk) |
+| [0.2.1-m2.14](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.14) | 223 | 2026-11-29 | 玩机工具箱：冻结 / 挂起 / 禁后台 / 卸载与恢复系统应用、自动冻结 | [APK（74.6 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.14/Hoshino-Harness-0.2.1-m2.14-arm64-v8a.apk) |
+| [0.2.1-m2.13](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.13) | 222 | 2026-11-29 | 会话回放离线网页导出；横屏 / 平板 / 折叠屏侧栏常驻 | [APK（74.5 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.13/Hoshino-Harness-0.2.1-m2.13-arm64-v8a.apk) |
+| [0.2.1-m2.12](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.12) | 221 | 2026-11-29 | 悬浮球显示本次任务步数与状态，淡出后吸边半隐藏 | [APK（74.5 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.12/Hoshino-Harness-0.2.1-m2.12-arm64-v8a.apk) |
+| [0.2.1-m2.11](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.11) | 220 | 2026-11-29 | 悬浮球显示方式：智能 / 常驻 / 关闭，完成闪 ✓，下拉快捷开关 | [APK（74.4 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.11/Hoshino-Harness-0.2.1-m2.11-arm64-v8a.apk) |
+
+0.2.1-m2.10 及更早的版本发布在已被封的旧仓库，本仓库没有它们的 APK（tag 与源码历史保留），见 [CHANGELOG.md](CHANGELOG.md#更早版本本仓库无-apk-附件)。
+
+## 与同类项目对比
+
+以下竞品信息来自它们仓库首页 README（[DSH Go](https://github.com/ccch1mneyyy/dsh-go)、[Mika](https://github.com/wangzan101/Mika)，2026-12-02 查阅），README 没写的标「未公开」；各项目更新很快，以对方最新说明为准。
+
+| 维度 | **Hoshino Harness** | **DSH Go** | **Mika** |
+|---|---|---|---|
+| 开源许可 | MIT | AGPL-3.0（`sdk/`、`examples/` 为 MIT；名称、标识与吉祥物不在授权内） | Apache-2.0 |
+| 界面技术 | Kotlin + Jetpack Compose | Flutter + Android Kotlin（iOS 开发中） | 未公开（README 未说明） |
+| Agent 内核 | 原版 DeepSeek Harness + Cordis，跑在 App 内 proot Alpine | DeepSeek Harness（DSH 引擎），App 内 Ubuntu + Node.js 运行环境（PRoot） | 自带 Agent；每个对话一个 Linux 沙箱（arm64）跑 Python / Node / shell |
+| 远程主机 | 不支持（只在本机运行） | 支持：SSH 或 DSHarness Remote 连电脑 / 服务器上的 DSH | 电脑上的 Claude Code / Codex 可给手机派任务；微信、飞书远程下发 |
+| 后台操作 App | ✅ 独立虚拟屏；音频焦点隔离、同 App 让行、保活；随时接管 | ✅ 手机操控（读屏、点按、输入）；「不打扰模式」需 Android 14+ 与 Shizuku 或自连 ADB，实现方式未公开 | ✅ 独立后台屏（操作 App 需 Android 12+，推荐 14+） |
+| 悬浮入口 | 悬浮球 + 迷你对话卡（看虚拟屏画面、接管、附件、自由缩放） | 桌宠（Deepy / 鲸娘）可显示到 App 外；悬浮对话未公开 | 悬浮胶囊：「问这个屏幕」、小窗实时画面；长按电源键唤起 |
+| 过程可视化 | Codex 式步骤流（动词摘要、实时计时、自动折叠、内联审批）；离线 HTML 回放 | 过程折叠成一行；分享卡；对话回放链接（端到端加密） | 回放每一步点了 / 输入了什么；按天、按服务商的 token 用量 |
+| 插件生态 | DSH 插件市场；国内多源下载与完整性校验；AI 可调用市场工具 | 原生插件界面（工具卡、表单、面板），提供 SDK、教程、示例 | MCP 服务器（引导配置）与插件；飞书机器人 |
+| 国内网络 | 插件索引 / 包 / Alpine 镜像均有国内源与自动回退；国内不开代理可连 | 未公开 | 更新检查支持更新镜像（可编辑）；其余未公开 |
+| 免 root 系统能力 | 澎湃 OS 免 root 冻结系统应用、挂起、禁后台、权限管理、20+ 系统开关；可选 root 通道 | 免 Root、免 Termux 运行环境；厂商后台放行引导（vivo / 小米 / 华为 / 荣耀 / OPPO） | 免 root，无线调试配对一次 |
+| 通知 / 系统动作 | 通知读 / 清 / 点 / 按钮 / 回复；`phone_intent`（闹钟、导航、设置页、分享、剪贴板、任意 intent） | 未公开 | 读写短信、日历、联系人，勿扰，App 使用统计；AI 代接 / 拨打电话 |
+| 自学习 | App 知识库（AI 自动沉淀每个 App 的经验） | 未公开 | 偏好记忆；演示一次变技能；内置几十个 App / 网站知识 |
+| 模型支持 | Anthropic 与 OpenAI 兼容协议自填；ChatGPT 订阅登录；局域网 Ollama | 可切换模型（预设列表未公开） | 20+ 服务商预设 + 自定义；ChatGPT、xAI、OpenRouter 账号登录 |
+| 界面语言 | 简体中文 | 中文、英文 | 13 种语言 |
+| 最低系统 | Android 10（arm64-v8a） | Android 8（arm64 / x86_64） | 聊天 Android 10；操作 App Android 12 |
+| 遥测 | 无 | 匿名使用统计默认开启，可关闭 | 无服务器，更新检查只连 GitHub 与更新镜像 |
+
+Hoshino 目前还**没有**的：英文界面、远程主机、通话代接、MCP 目录、iOS 版——都在路线图里。
+
+## 从源码构建
+
+- 环境：JDK 21、Android SDK `platforms;android-37.0` + `build-tools;36.0.0`，`local.properties` 写 `sdk.dir`。aarch64 Linux 需换用静态 aarch64 版 aapt2 并设 `android.aapt2FromMavenOverride`。
+- 运行时资产（内核 `kernel/arm64-v8a.txz`、`jniLibs`、licenses）被 `.gitignore` 排除，需要从 APK 或接手包里拷到 `app/src/main/assets/` 与 `app/src/main/jniLibs/`；完整从零构建 rootfs 见 `rootfs/prepare.py`。
+- 出包（只出 arm64）：
 
 ```sh
-cd node-host
-npm ci --ignore-scripts
-npm run build
-npm test
-cd ..
-python3 rootfs/prepare.py
-python3 rootfs/verify-packed.py
-./gradlew assembleDebug test :app:assembleX86DebugAndroidTest
+export HOSHINO_SIGNING_STORE=<你自己的 keystore>
+./gradlew --no-daemon -x verifyKernelAssets \
+  -x lintVitalAnalyzeArm64Fast -x lintVitalArm64Fast -x lintVitalReportArm64Fast \
+  :app:assembleArm64Fast
+# 产物：app/build/outputs/apk/arm64/fast/app-arm64-fast.apk
 ```
 
-`prepare.py` 校验已锁定的 Termux 依赖与 proot 源码 SHA256，从固定提交编译独立 proot，构建 arm64-v8a / x86_64 Alpine，生成 APK 资产及独立 native executables。**不要只编译 UI 空壳就视为可运行 APK。** 若下载端移除了锁定包，构建应失败，不能自动取未锁定替代版本。`--lock` 仅用于有意更新并审查 `termux-lock.json`。
+- 单测：`./gradlew -x verifyKernelAssets :app:testArm64DebugUnitTest --tests 'app.hoshino.harness.phone.*' --tests 'app.hoshino.harness.ui.*'`
+- 改内核插件（TypeScript，`plugins/` 与 `node-host/`）：`tsc -p node-host` 后用 `python3 tools/repack-kernel.py <node-host/dist>` 重打内核包。
+- 每次提交后 `python3 tools/package-source.py` 生成 APK 内置的源码包（每个 APK 都带一份对应源码）。
+- 用自己的 keystore 签出的包与官方包签名不同，不能覆盖安装官方版本。签名密钥不在仓库里，也请不要提交。
 
-Windows 中文目录运行 Gradle 测试时须使用 ASCII 路径别名，例如空闲盘符 `subst H: E:\手机端Agent` 后从 `H:\` 执行 `gradlew.bat`。这不复制或移动源码。
+项目约定见 [AGENTS.md](AGENTS.md)（不 fork DSH 内核、能力插件化、默认要审批、无遥测）。
 
-## M1 原生冒烟（完整验收仍在补齐）
+## 致谢与许可
 
-```sh
-node tools/mock-llm/server.mjs
-# 在另一个终端，启动 API 36 的 AOSP x86_64 模拟器后：
-adb reverse tcp:8099 tcp:8099
-./gradlew :app:connectedX86DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.hoshino.harness.M1UiSmokeTest
-```
+- 本项目以 [MIT](LICENSE) 许可发布。
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 与 Cordis：Hoshino 运行的内核，保持原版。
+- [Mika](https://github.com/wangzan101/Mika)（Apache-2.0）：部分界面、悬浮层与更新逻辑参考或派生自 Mika，已在对应源文件头注明（[licenses/mika-LICENSE](licenses/mika-LICENSE)）。
+- [OpenAI Codex](https://github.com/openai/codex)（Apache-2.0）：步骤流的命令归类参考 Codex（[licenses/](licenses/)）。
+- 其余第三方组件与许可见 [THIRD_PARTY.md](THIRD_PARTY.md)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)、[docs/third-party.md](docs/third-party.md)。
 
-M1 冒烟覆盖 APK 自带内核、真实 PTY、密钥保护、复制、截图与长图；它不代替完整 M1AcceptanceTest。开发流程见 `.github/workflows/m1.yml`。旧 M0 测试界面已替换，旧 M0 仪器类须迁移后才能重新使用。测试不会把桌面内核转发进手机；`adb reverse` 只连接 mock 模型。正式应用直接连接用户接口。
-
-## 使用
-
-首次启动解压 rootfs，前台服务启动内核。设置里添加 provider、协议、base URL、模型和自己的 key。Anthropic 默认 `https://api.anthropic.com`，OpenAI 兼容的 `/v1` 根地址依服务约定填写。等待“已连接”后聊天。发给已启用模型服务商的请求不单独审批（自 M2.1 起，添加并启用服务商即视为授权）；会改文件、执行 shell、联网抓取等工具调用默认审批，「无审批」档只能由用户在设置或会话中主动开启。终端、文件和 self 的能力边界以交付报告为准。
-
-不要将服务、密钥、用户 workspace 或 `.research` 缓存提交到仓库。JSON 中的 `apiKey` 是 Keystore 凭据引用。无遥测插件、无 Google Play Services、无远程业务后端。
-
-[架构决定](docs/decisions.md) · [插件 DIY](docs/plugins.md) · [第三方许可](THIRD_PARTY.md)
-
-## ABI 包与量化验收
-
-`assembleDebug` 生成 arm64 和 x86 两个 flavor，每包只含对应的 native 库和一个 xz rootfs。产物分别在 `app/build/outputs/apk/arm64/debug/`、`app/build/outputs/apk/x86/debug/`。`python3 tools/check-apks.py` 记录实际字节数、SHA256、最大文件及 150 MB 目标结果。
-
-`rootfs/pack.py` 按锁定依赖图选择运行闭包；M1 包含源码编译的 musl node-pty 及 Sharp/libvips。仅移除包根目录的文档/测试目录，不能误删 `yaml/dist/doc` 等运行代码。相同 tar 同时生成 xz 与 gzip 基线。`verify-packed.py` 对打包后的每个 ABI 导入实际组合的全部模块，Android 冒烟再验证 APK 内执行。
-
-`benchmark-driver` 仅为测试伴随应用，不属于 Agent 内核。它在另一个仪器进程中 force-stop Hoshino，实际点击 Launcher 图标 5 次，记录就绪/首个可见文本 token 的时间与中位数，以及每次空闲/流式阶段的 Java 应用、proot、Node PSS 与 Java/Native heap 分类。计时包含输入、审批操作；rootfs 已安装，不等于首次安装解包时间。最终 JSON 位于伴随应用的 `files/m0-metrics.json`，原始 meminfo 在 `files/m0-memory/`，CI 自动导出为 artifact。
-
-真机操作与厂商后台策略记录见 [arm64 清单](docs/m0-device-checklist.md)。模拟器指标只代表其记录的 ABI、API 与测试条件。
+Hoshino Harness 是社区项目，与 DeepSeek、DSH Go、Mika 均无关联。AI 可能出错，操作手机会产生真实影响；重要操作请保留审批。

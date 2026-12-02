@@ -1,3 +1,5 @@
+// Portions derived from Mika (https://github.com/wangzan101/mika), Copyright 2026 wangzan101, Apache-2.0. Modified by Hoshino Harness contributors.
+// (m2.10 T1 steer withdraw/edit: 0.1.27 · 9bd29de ChatViewModel.withdrawSteer/editSteer, MessageMenu; re-implemented over dsh session/updateQueue.)
 package app.hoshino.harness.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
@@ -103,6 +105,11 @@ data class MessageActions(
     val onOpenGoals: () -> Unit = {},
     val onOpenSchedules: () -> Unit = {},
     val onScreenshot: ((ChatItem) -> Unit)? = null,
+    /** 撤回一句模型还没取走的插话（m2.10 T1）；null = 不提供。 */
+    val onWithdrawSteer: ((ChatItem.User) -> Unit)? = null,
+    /** 编辑插话 = 撤回后把原话放回输入框；[canEditSteer] 为 false（输入框已有草稿等）时不提供。 */
+    val onEditSteer: ((ChatItem.User) -> Unit)? = null,
+    val canEditSteer: (ChatItem.User) -> Boolean = { false },
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -115,14 +122,10 @@ fun ChatItemView(item: ChatItem, actions: MessageActions, modifier: Modifier = M
     Box(modifier.fillMaxWidth().combinedClickable(onClick={},onLongClick={menu=true}).padding(horizontal = 16.dp, vertical = 6.dp)) {
         @Composable fun MessageContent() { when (val item=rendered) {
             is ChatItem.User -> UserBubble(item)
-            is ChatItem.Thinking -> ThinkingBlock(item)
+            // m2.29：思考 / 工具 / 命令 / 改文件 / 审批 / 提问 统一为步骤行（与一轮里的步骤流同一套样式）。
+            is ChatItem.Thinking, is ChatItem.Tool, is ChatItem.Terminal, is ChatItem.Diff, is ChatItem.Approval, is ChatItem.Question -> StandaloneStep(item, actions)
             is ChatItem.Assistant -> AssistantMessage(item)
-            is ChatItem.Tool -> ToolCallCard(item)
-            is ChatItem.Terminal -> TerminalCard(item)
-            is ChatItem.Diff -> DiffCard(item, actions.onDiff)
             is ChatItem.Subagents -> SubagentCard(item, actions.onOpenSubTask)
-            is ChatItem.Approval -> ApprovalCard(item, actions.onApprove)
-            is ChatItem.Question -> QuestionCard(item, actions.onAnswer)
             is ChatItem.Todos -> TodoCard(item)
             is ChatItem.GoalCard -> GoalCardView(item, actions.onOpenGoals)
             is ChatItem.ScheduleCard -> ScheduleCardView(item, actions.onOpenSchedules)
@@ -137,6 +140,12 @@ fun ChatItemView(item: ChatItem, actions: MessageActions, modifier: Modifier = M
             } else app.hoshino.harness.ui.diy.DiySlot(when(item){is ChatItem.Tool->"tool";is ChatItem.Terminal->"terminal";is ChatItem.Thinking->"thinking";else->"message"}){MessageContent()}
         }
         DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
+            // 已发出、模型还没取走的插话：撤回 / 编辑（打开菜单时读一次状态；真正能否撤回由内核裁决）。
+            val steer=(item as? ChatItem.User)?.takeIf { menu && it.steer && app.hoshino.harness.core.Steering.states.value[it.id]?.withdrawable==true }
+            if(steer!=null) {
+                actions.onWithdrawSteer?.let { withdraw -> DropdownMenuItem(text={Text("撤回")},onClick={menu=false;withdraw(steer)}) }
+                actions.onEditSteer?.takeIf { actions.canEditSteer(steer) }?.let { edit -> DropdownMenuItem(text={Text("编辑")},onClick={menu=false;edit(steer)}) }
+            }
             DropdownMenuItem(text={Text("复制全文")},onClick={menu=false;copyToClipboard(context,item.plainText())})
             DropdownMenuItem(text={Text("复制为 Markdown")},onClick={menu=false;copyToClipboard(context,item.markdownText())})
             DropdownMenuItem(text={Text("选择文本")},onClick={menu=false;frozen=item})
@@ -154,7 +163,7 @@ private fun UserBubble(item: ChatItem.User) {
     val c = HoshinoTheme.colors
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         if (item.steer) {
-            Text("插话", style = HoshinoTheme.type.caption, color = c.accent, modifier = Modifier.padding(bottom = 4.dp, end = 4.dp))
+            Text("插话", style = HoshinoTheme.type.footnote.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = c.accent, modifier = Modifier.padding(bottom = 4.dp, end = 6.dp))
         }
         if (item.attachments.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -165,13 +174,14 @@ private fun UserBubble(item: ChatItem.User) {
         if (item.text.isNotEmpty()) {
             Text(
                 item.text,
+                // m2.29：用户气泡 = 浅灰实色（fill）+ 正文墨色，蓝色只作点缀；插话用淡强调底区分。
                 style = HoshinoTheme.type.body,
                 color = c.text,
                 modifier = Modifier
-                    .widthIn(max = 320.dp)
-                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 6.dp))
-                    .background(c.surface2)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .widthIn(max = 300.dp)
+                    .clip(HoshinoShapes.userBubble)
+                    .background(if (item.steer) c.accentSoft else c.fill)
+                    .padding(horizontal = 15.dp, vertical = 10.dp),
             )
         }
         if (item.steer) SteerStatusLine(item.id)
@@ -208,39 +218,6 @@ fun AttachmentThumb(name: String, kind: AttachmentKind, size: String, onRemove: 
     }
 }
 
-// ------------------------------------------------------------ 思考
-
-@Composable
-private fun ThinkingBlock(item: ChatItem.Thinking) {
-    val c = HoshinoTheme.colors
-    val t = HoshinoTheme.type
-    var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().animateContentSize()) {
-        Row(
-            Modifier.clip(HoshinoShapes.small).clickable { expanded = !expanded }.padding(vertical = 6.dp, horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HIcon(HIcons.Bulb, size = 16.dp, tint = c.text3)
-            Spacer(Modifier.width(6.dp))
-            if (item.running) {
-                // 计时只让这一小段文字每 500ms 重组，不牵动整块思考内容。
-                ElapsedLabel(item.startedAt, 500) { secs -> ShimmerText("思考过程 · ${secs}s", t.caption) }
-            } else {
-                Text("思考过程 · ${(item.durationMs / 1000).coerceAtLeast(1)}s", style = t.caption, color = c.text3)
-            }
-            Spacer(Modifier.width(2.dp))
-            HIcon(if (expanded) HIcons.ChevronUp else HIcons.ChevronDown, size = 14.dp, tint = c.text3)
-        }
-        AnimatedVisibility(expanded) {
-            Row(Modifier.padding(start = 8.dp, top = 2.dp, bottom = 4.dp).height(IntrinsicSize.Min)) {
-                VHairline()
-                Spacer(Modifier.width(12.dp))
-                SelectionContainer {Text(item.text, style = t.caption, color = c.text2)}
-            }
-        }
-    }
-}
-
 /** 局部计时：只有 [content] 这一小块随时钟重组。 */
 @Composable
 internal fun ElapsedLabel(startedAt: Long, periodMs: Long = 1000, content: @Composable (Long) -> Unit) {
@@ -262,81 +239,9 @@ private fun AssistantMessage(item: ChatItem.Assistant) {
 
 // ------------------------------------------------------------ 工具调用
 
+/** 转圈（角度在 draw 阶段读，见 [StepSpinner]）。 */
 @Composable
-fun StatusChip(status: ToolStatus) {
-    val c = HoshinoTheme.colors
-    val color = when (status) {
-        ToolStatus.Running -> c.accent
-        ToolStatus.Success -> c.success
-        ToolStatus.Failed -> c.danger
-        ToolStatus.Denied -> c.warning
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (status == ToolStatus.Running) Spinner(10.dp, color) else StatusDot(color, size = 6.dp)
-        Spacer(Modifier.width(5.dp))
-        Text(status.label, style = HoshinoTheme.type.caption, color = color)
-    }
-}
-
-@Composable
-fun Spinner(size: Dp, color: Color = HoshinoTheme.colors.accent) {
-    val tr = rememberInfiniteTransition(label = "spin")
-    val angle by tr.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "angle")
-    Canvas(Modifier.size(size).rotate(angle)) {
-        val w = this.size.width * 0.18f
-        drawArc(color.copy(alpha = 0.2f), 0f, 360f, false, style = Stroke(w))
-        drawArc(color, 0f, 100f, false, style = Stroke(w, cap = StrokeCap.Round))
-    }
-}
-
-@Composable
-private fun ToolCallCard(item: ChatItem.Tool) {
-    val c = HoshinoTheme.colors
-    val t = HoshinoTheme.type
-    var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().hairlineCard(c.surface, c.line).animateContentSize()) {
-        Row(
-            Modifier.fillMaxWidth().clickable { expanded = !expanded }.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HIcon(HIcons.Wrench, size = 16.dp, tint = c.text2)
-            Spacer(Modifier.width(8.dp))
-            Text(item.name, style = t.code, color = c.text, maxLines = 1)
-            Spacer(Modifier.width(8.dp))
-            Text(item.summary, style = t.caption, color = c.text3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            StatusChip(item.status)
-            HIcon(if (expanded) HIcons.ChevronUp else HIcons.ChevronDown, size = 14.dp, tint = c.text3, modifier = Modifier.padding(start = 4.dp))
-        }
-        AnimatedVisibility(expanded) {
-            Column(Modifier.fillMaxWidth()) {
-                Hairline()
-                IoBlock("IN", item.input)
-                if (item.inputLength > item.input.length) TruncatedNote("参数共 ${item.inputLength} 字符，仅显示开头", null)
-                if (item.output.isNotEmpty()) IoBlock("OUT", item.output)
-                if (item.outputTruncated) TruncatedNote("输出共 ${item.outputLength} 字符，内存仅保留末尾 64 KiB", item.callId)
-            }
-        }
-    }
-}
-
-@Composable
-private fun IoBlock(label: String, body: String) {
-    val c = HoshinoTheme.colors
-    val context=LocalContext.current
-    var full by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            Text(label, style = HoshinoTheme.type.codeSmall.copy(fontWeight = FontWeight.SemiBold), color = c.text3,modifier=Modifier.weight(1f))
-            Text("复制",color=c.text3,style=HoshinoTheme.type.caption,modifier=Modifier.clickable { copyToClipboard(context,body) }.padding(4.dp))
-            if(body.length>4000)Text(if(full)"收起" else "展开",color=c.text3,style=HoshinoTheme.type.caption,modifier=Modifier.clickable { full=!full }.padding(4.dp))
-        }
-        Spacer(Modifier.height(4.dp))
-        Box(Modifier.fillMaxWidth().clip(HoshinoShapes.small).background(c.surface2).horizontalScroll(rememberScrollState()).padding(10.dp)) {
-            SelectionContainer { Text(if(full)body else body.take(4000), style = HoshinoTheme.type.codeSmall, color = c.text, softWrap = false) }
-        }
-    }
-}
+fun Spinner(size: Dp, color: Color = HoshinoTheme.colors.accent) = StepSpinner(size, color)
 
 /** 当前消息列表所属会话（「查看完整输出」按需从会话日志读取时使用）。 */
 val LocalChatSessionId = androidx.compose.runtime.staticCompositionLocalOf { "" }
@@ -387,101 +292,10 @@ internal fun FullOutputSheet(sessionId: String, callId: String, onDismiss: () ->
     }
 }
 
-// ------------------------------------------------------------ 终端
-
-@Composable
-private fun TerminalCard(item: ChatItem.Terminal) {
-    val c = HoshinoTheme.colors
-    val t = HoshinoTheme.type
-    val ctx = LocalContext.current
-    var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
-    val shown = item.output
-    Column(Modifier.fillMaxWidth().hairlineCard(c.surface, c.line).animateContentSize()) {
-        Row(Modifier.fillMaxWidth().clickable{expanded=!expanded}.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            HIcon(HIcons.Terminal, size = 16.dp, tint = c.text2)
-            Spacer(Modifier.width(8.dp))
-            Text("$ ${item.command}", style = t.code, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            StatusChip(item.status)
-            IconBtn(if(expanded)HIcons.ChevronUp else HIcons.ChevronDown,if(expanded)"收起终端输出" else "展开终端输出",{expanded=!expanded},iconSize=16.dp)
-            Box(Modifier.size(40.dp).clip(CircleShape).clickable { copyToClipboard(ctx, "$ ${item.command}\n${item.output}") }, contentAlignment = Alignment.Center) {
-                HIcon(HIcons.Copy, size = 16.dp, tint = c.text3)
-            }
-        }
-        if (item.autoApproved || item.exitCode != null) {
-            Row(Modifier.padding(start = 12.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (item.autoApproved) Tag("完全访问 · 自动执行", color = c.danger)
-                if (item.exitCode != null) Tag("exit ${item.exitCode}", color = if (item.exitCode == 0) c.success else c.danger)
-            }
-        }
-        AnimatedVisibility(expanded && (item.output.isNotEmpty() || item.status == ToolStatus.Denied)) {
-          Column {
-            Hairline()
-            Column(
-                Modifier.fillMaxWidth().heightIn(max=280.dp).background(c.surface2).verticalScroll(rememberScrollState())
-                    .horizontalScroll(rememberScrollState()).padding(12.dp),
-            ) {
-                if (item.status == ToolStatus.Denied) {
-                    Text("命令已被拒绝，未执行。", style = t.codeSmall, color = c.warning)
-                }
-                SelectionContainer{Text(shown,style=t.codeSmall,color=c.text2,softWrap=false)}
-            }
-            if (item.outputTruncated) TruncatedNote("输出共 ${item.outputLength} 字符，内存仅保留末尾 64 KiB", item.callId)
-          }
-        }
-    }
-}
-
-// ------------------------------------------------------------ Diff
-
-@Composable
-private fun DiffCard(item: ChatItem.Diff, onResolve: (String, Boolean) -> Unit) {
-    val c = HoshinoTheme.colors
-    val t = HoshinoTheme.type
-    Column(Modifier.fillMaxWidth().hairlineCard(c.surface, c.line)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            HIcon(HIcons.File, size = 16.dp, tint = c.text2)
-            Spacer(Modifier.width(8.dp))
-            Text(item.path, style = t.codeSmall, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text("+${item.added}", style = t.codeSmall, color = c.success)
-            Spacer(Modifier.width(6.dp))
-            Text("−${item.removed}", style = t.codeSmall, color = c.danger)
-        }
-        Hairline()
-        Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            item.lines.forEach { l ->
-                val (bg, fg, sign) = when (l.type) {
-                    DiffLineType.Add -> Triple(c.success.copy(alpha = 0.10f), c.text, "+")
-                    DiffLineType.Remove -> Triple(c.danger.copy(alpha = 0.10f), c.text, "−")
-                    DiffLineType.Hunk -> Triple(c.accentSoft, c.accent, "")
-                    DiffLineType.Context -> Triple(Color.Transparent, c.text2, " ")
-                }
-                Row(Modifier.background(bg).padding(horizontal = 8.dp, vertical = 1.dp)) {
-                    Text((l.oldNo?.toString() ?: "").padStart(3), style = t.codeSmall, color = c.text3)
-                    Spacer(Modifier.width(4.dp))
-                    Text((l.newNo?.toString() ?: "").padStart(3), style = t.codeSmall, color = c.text3)
-                    Spacer(Modifier.width(8.dp))
-                    Text("$sign ${l.text}", style = t.codeSmall, color = fg, softWrap = false)
-                }
-            }
-        }
-        Hairline()
-        Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-            when (item.state) {
-                DiffState.Pending -> {
-                    HButton("撤销", { onResolve(item.id, false) }, style = BtnStyle.Secondary, compact = true)
-                    HButton("接受", { onResolve(item.id, true) }, style = BtnStyle.Primary, compact = true, icon = HIcons.Check)
-                }
-                DiffState.Accepted -> Text("已接受", style = t.caption, color = c.success)
-                DiffState.Reverted -> Text("已撤销", style = t.caption, color = c.text3, textDecoration = TextDecoration.LineThrough)
-            }
-        }
-    }
-}
-
 // ------------------------------------------------------------ 子代理 / Workflow
 
 @Composable
-private fun SubagentCard(item: ChatItem.Subagents, onOpen: (SubTask) -> Unit) {
+internal fun SubagentCard(item: ChatItem.Subagents, onOpen: (SubTask) -> Unit) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
     val done = item.tasks.count { it.status == TaskStatus.Done }
@@ -558,61 +372,18 @@ fun SubTaskSheet(task: SubTask, onDismiss: () -> Unit) {
 
 // ------------------------------------------------------------ 审批
 
-@Composable
-private fun ApprovalCard(item: ChatItem.Approval, onDecide: (String, ApprovalDecision) -> Unit) {
-    val c = HoshinoTheme.colors
-    val t = HoshinoTheme.type
-    Column(Modifier.fillMaxWidth().hairlineCard(c.surface, if (item.decision == null) c.warning.copy(alpha = 0.55f) else c.line).padding(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HIcon(HIcons.Shield, size = 18.dp, tint = c.warning)
-            Spacer(Modifier.width(8.dp))
-            Text("需要审批 · ${item.title}", style = t.bodyMedium, color = c.text)
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(item.detail, style = t.caption, color = c.text2)
-        Spacer(Modifier.height(10.dp))
-        Box(Modifier.fillMaxWidth().clip(HoshinoShapes.small).background(c.surface2).horizontalScroll(rememberScrollState()).padding(10.dp)) {
-            Text("$ ${item.command}", style = t.codeSmall, color = c.text, softWrap = false)
-        }
-        Spacer(Modifier.height(12.dp))
-        val d = item.decision
-        if (d == null) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Same choices as the notification and the phone capsule (approvalChoices).
-                val choices = approvalChoices(item.oneShot)
-                HButton(ApprovalDecision.AllowOnce.label, { onDecide(item.id, ApprovalDecision.AllowOnce) }, Modifier.fillMaxWidth(), style = BtnStyle.Primary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (choice in choices.filter { it != ApprovalDecision.AllowOnce }) {
-                        HButton(choice.label, { onDecide(item.id, choice) }, Modifier.weight(1f), style = BtnStyle.Secondary)
-                    }
-                }
-            }
-        } else {
-            Text(
-                "已处理：${d.label}",
-                style = t.caption,
-                color = if (d == ApprovalDecision.Deny) c.danger else c.success,
-            )
-        }
-    }
-}
-
 // ------------------------------------------------------------ ask_user_question
 
+/** m2.29：提问内联在步骤流里（不再单独成卡）：问题 + 选项 + 自由输入 + 提交。 */
 @Composable
-private fun QuestionCard(item: ChatItem.Question, onAnswer: (String, String) -> Unit) {
+internal fun QuestionBody(item: ChatItem.Question, onAnswer: (String, String) -> Unit) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
     var selected by rememberSaveable(item.id) { mutableStateOf<String?>(null) }
     var free by rememberSaveable(item.id + "free") { mutableStateOf("") }
     val options = remember(item.options) { item.options.sortedByDescending { it.recommended } }
-    Column(Modifier.fillMaxWidth().hairlineCard(c.surface, if (item.answer == null) c.accent.copy(alpha = 0.5f) else c.line).padding(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HIcon(HIcons.Question, size = 18.dp, tint = c.accent)
-            Spacer(Modifier.width(8.dp))
-            Tag(item.header, color = c.accent, bg = c.accentSoft)
-        }
-        Spacer(Modifier.height(8.dp))
+    Column(Modifier.fillMaxWidth()) {
+        if (item.header.isNotBlank() && item.header != "需要你的输入") Text(item.header, style = t.footnote, color = c.text3)
         Text(item.question, style = t.bodyMedium, color = c.text)
         Spacer(Modifier.height(10.dp))
         val answered = item.answer
@@ -629,9 +400,9 @@ private fun QuestionCard(item: ChatItem.Question, onAnswer: (String, String) -> 
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(HoshinoShapes.card)
-                            .background(if (sel) c.accentSoft else c.surface)
-                            .border(1.dp, if (sel) c.accent else c.line, HoshinoShapes.card)
+                            .clip(HoshinoShapes.small)
+                            .background(if (sel) c.accentSoft else c.fill)
+                            .border(1.dp, if (sel) c.accent else Color.Transparent, HoshinoShapes.small)
                             .clickable { selected = o.id; free = "" }
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -663,7 +434,7 @@ private fun QuestionCard(item: ChatItem.Question, onAnswer: (String, String) -> 
                     "提交",
                     { if (answer != null) onAnswer(item.id, answer) },
                     Modifier.align(Alignment.End),
-                    style = BtnStyle.Accent,
+                    style = BtnStyle.Primary,
                     enabled = answer != null,
                     compact = true,
                 )
@@ -675,7 +446,7 @@ private fun QuestionCard(item: ChatItem.Question, onAnswer: (String, String) -> 
 // ------------------------------------------------------------ Todo / Goal / Schedule
 
 @Composable
-private fun TodoCard(item: ChatItem.Todos) {
+internal fun TodoCard(item: ChatItem.Todos) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
     val done = item.items.count { it.done }
@@ -715,7 +486,7 @@ private fun TodoCard(item: ChatItem.Todos) {
 }
 
 @Composable
-private fun GoalCardView(item: ChatItem.GoalCard, onOpen: () -> Unit) {
+internal fun GoalCardView(item: ChatItem.GoalCard, onOpen: () -> Unit) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
     val g = item.goal
@@ -739,7 +510,7 @@ private fun GoalCardView(item: ChatItem.GoalCard, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun ScheduleCardView(item: ChatItem.ScheduleCard, onOpen: () -> Unit) {
+internal fun ScheduleCardView(item: ChatItem.ScheduleCard, onOpen: () -> Unit) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
     val s = item.schedule
@@ -791,7 +562,8 @@ private fun UsageFooterRow(item: ChatItem.UsageFooter) {
             Modifier.clip(HoshinoShapes.small).clickable { expanded = !expanded }.padding(vertical = 4.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("${formatTokens(u.total)} tokens · ${formatDuration(u.durationMs)}", style = t.codeSmall, color = c.text3)
+            // m2.29：用时已在步骤流标题里（「已完成 N 步 · 用时」），这里只留用量。
+            Text("${formatTokens(u.total)} tokens", style = t.footnote, color = c.text3)
             HIcon(if (expanded) HIcons.ChevronUp else HIcons.ChevronDown, size = 12.dp, tint = c.text3, modifier = Modifier.padding(start = 2.dp))
         }
         AnimatedVisibility(expanded) {

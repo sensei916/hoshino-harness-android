@@ -1,5 +1,22 @@
 package app.hoshino.harness.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import app.hoshino.harness.ui.theme.HoshinoMotion
+import app.hoshino.harness.ui.theme.appear
+import app.hoshino.harness.ui.theme.pressScale
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -28,6 +45,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -82,23 +100,37 @@ import java.util.Locale
 
 // ---------------------------------------------------------------- 品牌
 
-private const val STAR_PATH = "M24 11.5Q25.3 22.7 35 24Q25.3 25.3 24 36.5Q22.7 25.3 13 24Q22.7 22.7 24 11.5Z"
+/** m2.22 标志路径（48 坐标系，与 brand/gen_icon_m2_22.py 生成的启动图标同一组）：两根圆角竖杆 + 四分块星。 */
+private val MARK_PATHS = listOf(
+    "M10.90,7.0 L13.10,7.0 Q15.50,7.0 15.50,9.40 L15.50,38.60 Q15.50,41.0 13.10,41.0 L10.90,41.0 Q8.50,41.0 8.50,38.60 L8.50,9.40 Q8.50,7.0 10.90,7.0 Z",
+    "M34.90,7.0 L37.10,7.0 Q39.50,7.0 39.50,9.40 L39.50,38.60 Q39.50,41.0 37.10,41.0 L34.90,41.0 Q32.50,41.0 32.50,38.60 L32.50,9.40 Q32.50,7.0 34.90,7.0 Z",
+    "M24.55,23.45 L24.55,10.95 Q27.55,20.45 30.95,23.45 Z",
+    "M24.55,24.55 L24.55,37.05 Q27.55,27.55 30.95,24.55 Z",
+    "M23.45,24.55 L23.45,37.05 Q20.45,27.55 17.05,24.55 Z",
+    "M23.45,23.45 L23.45,10.95 Q20.45,20.45 17.05,23.45 Z",
+)
+private val MarkGradient = listOf(Color(0xFF6CC6FF), Color(0xFF0A6CF0))
 
-/** H 字母标：两根圆头竖杆 + 四角星（viewBox 48）。 */
+/**
+ * H 字母标（m2.22）：圆角竖杆 + 四分块星，块间留缝，统一浅天蓝→系统蓝渐变（与启动图标一致）。
+ * 传入 [barColor]/[starColor] 时改用纯色（单色场景，如水印）。
+ */
 @Composable
 fun HoshinoMark(
     size: Dp,
     modifier: Modifier = Modifier,
-    barColor: Color = HoshinoTheme.colors.text,
-    starColor: Color = HoshinoTheme.colors.accent,
+    barColor: Color? = null,
+    starColor: Color? = null,
 ) {
-    val star = remember { PathParser().parsePathString(STAR_PATH).toPath() }
+    val parts = remember { MARK_PATHS.map { PathParser().parsePathString(it).toPath() } }
     Canvas(modifier.size(size)) {
         val s = this.size.width / 48f
         scale(s, s, pivot = Offset.Zero) {
-            drawRoundRect(barColor, topLeft = Offset(9f, 7f), size = Size(7f, 34f), cornerRadius = CornerRadius(3.5f, 3.5f))
-            drawRoundRect(barColor, topLeft = Offset(32f, 7f), size = Size(7f, 34f), cornerRadius = CornerRadius(3.5f, 3.5f))
-            drawPath(star, starColor)
+            val brush = androidx.compose.ui.graphics.Brush.linearGradient(MarkGradient, start = Offset(8f, 7f), end = Offset(40f, 41f))
+            parts.forEachIndexed { i, path ->
+                val solid = if (i < 2) barColor else starColor
+                if (solid != null) drawPath(path, solid) else drawPath(path, brush)
+            }
         }
     }
 }
@@ -120,10 +152,13 @@ fun HoshinoWordmark(markSize: Dp = 28.dp, modifier: Modifier = Modifier) {
 
 // ---------------------------------------------------------------- 基础件
 
+/** 分组卡片里的分隔线从文字处开始（Mika / iOS inset 分隔线）；卡片外为通栏。 */
+val LocalHairlineInset = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
+
 @Composable
 fun Hairline(modifier: Modifier = Modifier, color: Color = HoshinoTheme.colors.line) {
     val px = with(LocalDensity.current) { 1f.toDp() }
-    Box(modifier.fillMaxWidth().height(px).background(color))
+    Box(modifier.padding(start = LocalHairlineInset.current).fillMaxWidth().height(px).background(color))
 }
 
 @Composable
@@ -132,26 +167,36 @@ fun VHairline(modifier: Modifier = Modifier, color: Color = HoshinoTheme.colors.
     Box(modifier.fillMaxHeight().width(px).background(color))
 }
 
-/** 卡片：surface + 1px 发丝线 + 12 圆角，无投影 */
+/** 卡片：surface + 1px 发丝线 + 圆角（m2.21：18 圆角，细线更淡）。 */
 fun Modifier.hairlineCard(
     bg: Color,
     line: Color,
     shape: androidx.compose.ui.graphics.Shape = HoshinoShapes.card,
-): Modifier = this.clip(shape).background(bg).border(1.dp, line, shape)
+): Modifier = this.clip(shape).background(bg).border(androidx.compose.ui.unit.Dp.Hairline, line, shape)
+
+/**
+ * 卡片底（Mika cardSurface）：浅色下白底 + 极淡双层阴影 + 细描边；深色下只有描边。
+ * 阴影只画一次（graphicsLayer 的 shadow），不随滚动重组。
+ */
+fun Modifier.cardSurface(c: app.hoshino.harness.ui.theme.HoshinoColors, shape: androidx.compose.ui.graphics.Shape = HoshinoShapes.card, elevated: Boolean = true): Modifier =
+    (if (elevated && c.shadow.alpha > 0f) this.shadow(6.dp, shape, clip = false, ambientColor = c.shadow.copy(alpha = 0.06f), spotColor = c.shadow.copy(alpha = 0.06f)) else this)
+        .clip(shape).background(c.surface).border(androidx.compose.ui.unit.Dp.Hairline, c.edge, shape)
 
 @Composable
 fun HCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    contentPadding: PaddingValues = PaddingValues(14.dp),
+    contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = HoshinoTheme.colors
+    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
             .fillMaxWidth()
-            .hairlineCard(c.surface, c.line)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.pressScale(interaction) else Modifier)
+            .cardSurface(c)
+            .then(if (onClick != null) Modifier.clickable(interaction, LocalIndication.current, onClick = onClick) else Modifier)
             .padding(contentPadding),
         content = content,
     )
@@ -162,7 +207,7 @@ fun HIcon(icon: ImageVector, modifier: Modifier = Modifier, tint: Color = Hoshin
     Icon(icon, contentDescription = null, modifier = modifier.size(size), tint = tint)
 }
 
-/** 44dp 触控目标的图标按钮 */
+/** 44dp 触控目标的图标按钮；按下有弹簧缩放。 */
 @Composable
 fun IconBtn(
     icon: ImageVector,
@@ -173,19 +218,23 @@ fun IconBtn(
     enabled: Boolean = true,
     iconSize: Dp = 20.dp,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier
             .size(44.dp)
+            .pressScale(interaction, 0.88f)
             .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription, Modifier.size(iconSize), tint = if (enabled) tint else tint.copy(alpha = 0.35f))
     }
 }
 
-enum class BtnStyle { Primary, Accent, Secondary, Ghost, Danger }
+/** m2.25：DangerSoft = 浅红底 + 红字（「停止」这类次要但危险的操作，不抢主操作的视觉）。 */
+enum class BtnStyle { Primary, Accent, Secondary, Ghost, Danger, DangerSoft }
 
+/** 胶囊按钮（apple.com 的「了解更多 / 购买」）：实色强调、浅填充次按钮、无描边；按压弹簧缩放。 */
 @Composable
 fun HButton(
     text: String,
@@ -197,38 +246,41 @@ fun HButton(
     compact: Boolean = false,
 ) {
     val c = HoshinoTheme.colors
-    val (bg, fg, border) = when (style) {
-        BtnStyle.Primary -> Triple(c.text, c.bg, Color.Transparent)
-        BtnStyle.Accent -> Triple(c.accent, c.onAccent, Color.Transparent)
-        BtnStyle.Secondary -> Triple(c.surface, c.text, c.line)
-        BtnStyle.Ghost -> Triple(Color.Transparent, c.text, Color.Transparent)
-        BtnStyle.Danger -> Triple(c.danger, c.onAccent, Color.Transparent)
+    val (bg, fg) = when (style) {
+        BtnStyle.Primary -> c.primary to c.onPrimary
+        BtnStyle.Accent -> c.accent to c.onAccent
+        BtnStyle.Secondary -> c.fill to c.text
+        BtnStyle.Ghost -> Color.Transparent to c.accent
+        BtnStyle.Danger -> c.danger to c.onAccent
+        BtnStyle.DangerSoft -> c.dangerSoft to c.danger
     }
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier
-            .heightIn(min = if (compact) 36.dp else 44.dp)
+            .heightIn(min = if (compact) 36.dp else 48.dp)
+            .pressScale(interaction)
             .clip(HoshinoShapes.pill)
-            .background(if (enabled) bg else bg.copy(alpha = 0.4f))
-            .border(1.dp, border, HoshinoShapes.pill)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = if (compact) 14.dp else 18.dp),
+            .background(if (enabled) bg else bg.copy(alpha = bg.alpha * 0.4f))
+            .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = if (compact) 16.dp else 22.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
+        val tint = if (enabled) fg else fg.copy(alpha = 0.5f)
         if (icon != null) {
-            Icon(icon, null, Modifier.size(16.dp), tint = fg)
+            Icon(icon, null, Modifier.size(if (compact) 15.dp else 17.dp), tint = tint)
             Spacer(Modifier.width(6.dp))
         }
         Text(
             text,
-            style = if (compact) HoshinoTheme.type.caption.copy(fontWeight = FontWeight.Medium) else HoshinoTheme.type.bodyMedium,
-            color = fg,
+            style = if (compact) HoshinoTheme.type.caption.copy(fontWeight = FontWeight.SemiBold) else HoshinoTheme.type.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = tint,
             maxLines = 1,
         )
     }
 }
 
-/** 胶囊（快捷入口、筛选、选择器） */
+/** 胶囊（快捷入口、筛选、选择器）：浅填充底，选中为淡强调底；无描边。 */
 @Composable
 fun Pill(
     text: String,
@@ -241,21 +293,23 @@ fun Pill(
 ) {
     val c = HoshinoTheme.colors
     val fg = color ?: if (selected) c.accent else c.text2
+    val interaction = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(if (selected) c.accentSoft else c.fill, HoshinoMotion.tween(HoshinoTheme.motion), label = "pill")
     Row(
         modifier
-            .heightIn(min = 32.dp)
+            .heightIn(min = 34.dp)
+            .then(if (onClick != null) Modifier.pressScale(interaction) else Modifier)
             .clip(HoshinoShapes.pill)
-            .background(if (selected) c.accentSoft else c.surface)
-            .border(1.dp, if (selected) Color.Transparent else c.line, HoshinoShapes.pill)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .background(bg)
+            .then(if (onClick != null) Modifier.clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
             Icon(icon, null, Modifier.size(15.dp), tint = fg)
             Spacer(Modifier.width(6.dp))
         }
-        Text(text, style = HoshinoTheme.type.caption, color = if (selected) c.accent else color ?: c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = HoshinoTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = if (selected) c.accent else color ?: c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (trailing != null) {
             Spacer(Modifier.width(4.dp))
             Icon(trailing, null, Modifier.size(14.dp), tint = c.text3)
@@ -263,13 +317,13 @@ fun Pill(
     }
 }
 
-/** 小标签（来源、状态） */
+/** 小标签（来源、状态）：胶囊形、浅底。 */
 @Composable
-fun Tag(text: String, color: Color = HoshinoTheme.colors.text2, bg: Color = HoshinoTheme.colors.surface2, modifier: Modifier = Modifier) {
+fun Tag(text: String, color: Color = HoshinoTheme.colors.text2, bg: Color = HoshinoTheme.colors.fill, modifier: Modifier = Modifier) {
     Text(
         text,
-        modifier.clip(HoshinoShapes.small).background(bg).padding(horizontal = 6.dp, vertical = 2.dp),
-        style = HoshinoTheme.type.codeSmall.copy(fontFamily = HoshinoTheme.type.caption.fontFamily),
+        modifier.clip(HoshinoShapes.pill).background(bg).padding(horizontal = 8.dp, vertical = 2.dp),
+        style = HoshinoTheme.type.footnote.copy(fontWeight = FontWeight.Medium),
         color = color,
         maxLines = 1,
     )
@@ -280,6 +334,7 @@ fun StatusDot(color: Color, modifier: Modifier = Modifier, size: Dp = 7.dp) {
     Box(modifier.size(size).clip(CircleShape).background(color))
 }
 
+/** iOS 式开关：强调色轨道、白色圆钮、关时浅灰轨道无描边。 */
 @Composable
 fun HSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
     val c = HoshinoTheme.colors
@@ -287,13 +342,17 @@ fun HSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boole
         checked = checked,
         onCheckedChange = onCheckedChange,
         enabled = enabled,
+        thumbContent = null,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = c.onAccent,
+            checkedThumbColor = Color.White,
             checkedTrackColor = c.accent,
             checkedBorderColor = Color.Transparent,
-            uncheckedThumbColor = c.text3,
-            uncheckedTrackColor = c.surface2,
-            uncheckedBorderColor = c.line,
+            uncheckedThumbColor = Color.White,
+            uncheckedTrackColor = if (c.isDark) Color(0x52787880) else Color(0x29787880),
+            uncheckedBorderColor = Color.Transparent,
+            disabledCheckedTrackColor = c.accent.copy(alpha = 0.4f),
+            disabledUncheckedTrackColor = c.fill,
+            disabledUncheckedBorderColor = Color.Transparent,
         ),
     )
 }
@@ -359,7 +418,7 @@ fun UsageRing(fraction: Float, modifier: Modifier = Modifier, size: Dp = 20.dp, 
     }
 }
 
-/** 分段选择（关/低/中/高/max、主题、协议……） */
+/** 分段选择（iOS Segmented Control）：浅填充槽 + 白色滑块，选中项变化时滑块弹簧滑过去。 */
 @Composable
 fun <T> Segmented(
     options: List<T>,
@@ -370,37 +429,51 @@ fun <T> Segmented(
     enabled: Boolean = true,
 ) {
     val c = HoshinoTheme.colors
-    Row(
+    val motion = HoshinoTheme.motion
+    val index = options.indexOf(selected).coerceAtLeast(0)
+    BoxWithConstraints(
         modifier
-            .clip(HoshinoShapes.small)
-            .background(c.surface2)
+            .clip(RoundedSmall)
+            .background(c.fill)
             .padding(3.dp),
     ) {
-        options.forEach { o ->
-            val sel = o == selected
-            Box(
-                Modifier
-                    .weight(1f)
-                    .heightIn(min = 34.dp)
-                    .clip(RoundedSmall)
-                    .background(if (sel) c.surface else Color.Transparent)
-                    .then(if (sel) Modifier.border(1.dp, c.line, RoundedSmall) else Modifier)
-                    .clickable(enabled = enabled) { onSelect(o) }
-                    .padding(horizontal = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label(o),
-                    style = HoshinoTheme.type.caption.copy(fontWeight = if (sel) FontWeight.Medium else FontWeight.Normal),
-                    color = if (!enabled) c.text3 else if (sel) c.text else c.text2,
-                    maxLines = 1,
-                )
+        val n = options.size.coerceAtLeast(1)
+        val w = maxWidth / n
+        val x by animateDpAsState(w * index, HoshinoMotion.spring(motion, stiffness = Spring.StiffnessMedium), label = "seg")
+        if (options.isNotEmpty()) Box(
+            Modifier.matchParentSize().wrapContentWidth(Alignment.Start).offset(x = x).width(w)
+                .shadow(if (c.isDark) 0.dp else 1.5.dp, RoundedThumb, clip = false, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
+                .clip(RoundedThumb).background(if (c.isDark) c.surface2 else c.surface),
+        )
+        Row {
+            options.forEach { o ->
+                val sel = o == selected
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = 34.dp)
+                        .clip(RoundedThumb)
+                        .clickable(enabled = enabled, role = Role.Tab) { onSelect(o) }
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label(o),
+                        style = HoshinoTheme.type.caption.copy(fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium),
+                        color = if (!enabled) c.text3 else if (sel) c.text else c.text2,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
 }
 
-private val RoundedSmall = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
+// 滑块用 matchParentSize：在 Row 测量完后跟随整行高度。之前用 fillMaxHeight 会在 BottomSheet 等
+// 不限高的父布局里撑满整屏（m2.21 回归：模型选择面板推理等级占满全屏、标题顶进状态栏）。
+
+private val RoundedSmall = androidx.compose.foundation.shape.RoundedCornerShape(11.dp)
+private val RoundedThumb = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
 
 /** 输入框：surface + 发丝线 + 12 圆角 */
 @Composable
@@ -423,15 +496,20 @@ fun HTextField(
     var reveal by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth()) {
         if (label != null) {
-            Text(label, style = t.caption, color = c.text2)
-            Spacer(Modifier.height(6.dp))
+            Text(label, style = t.caption.copy(fontWeight = FontWeight.Medium), color = c.text2)
+            Spacer(Modifier.height(8.dp))
         }
+        val focus = remember { MutableInteractionSource() }
+        val focused by focus.collectIsFocusedAsState()
+        val ring by animateColorAsState(if (focused) c.accent.copy(alpha = 0.7f) else Color.Transparent, HoshinoMotion.tween(HoshinoTheme.motion), label = "field-ring")
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .hairlineCard(c.surface, c.line)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .heightIn(min = 48.dp)
+                .clip(HoshinoShapes.small)
+                .background(c.fill)
+                .border(1.5.dp, ring, HoshinoShapes.small)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
         ) {
             if (leading != null) {
@@ -440,7 +518,7 @@ fun HTextField(
             }
             Box(Modifier.weight(1f)) {
                 if (value.isEmpty()) {
-                    Text(placeholder, style = if (mono) t.code else t.body, color = c.text3, maxLines = if (singleLine) 1 else 4)
+                    Text(placeholder, style = if (mono) t.code else t.body, color = c.text3, maxLines = if (singleLine) 1 else 4, overflow = TextOverflow.Ellipsis)
                 }
                 BasicTextField(
                     value = value,
@@ -451,6 +529,7 @@ fun HTextField(
                     cursorBrush = SolidColor(c.accent),
                     visualTransformation = if (password && !reveal) PasswordVisualTransformation() else VisualTransformation.None,
                     keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType),
+                    interactionSource = focus,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -470,15 +549,30 @@ fun HTextField(
 
 // ---------------------------------------------------------------- 列表 / 页面
 
+/** 分组小标题（Mika GroupLabel / apple.com 眉题）：与卡片内文字左对齐。 */
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing: @Composable (RowScope.() -> Unit)? = null) {
     val c = HoshinoTheme.colors
     Row(
-        modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 8.dp),
+        modifier.fillMaxWidth().padding(start = 32.dp, end = 20.dp, top = 24.dp, bottom = 8.dp).semantics { heading() },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = HoshinoTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = c.text3, modifier = Modifier.weight(1f))
+        Text(text, style = HoshinoTheme.type.eyebrow, color = c.text2, modifier = Modifier.weight(1f))
         trailing?.invoke(this)
+    }
+}
+
+/**
+ * 列表图标块配色：m2.22 起收敛为单一强调色（不再按标题取彩虹色，避免花哨）。保留函数签名，插件/DIY 调用不受影响。
+ */
+fun tileTint(@Suppress("UNUSED_PARAMETER") key: String): Color = Color.Unspecified // IconTile 解析为当前主题强调色
+
+/** 列表行左侧的图标块（30dp，圆角 9）：中性浅灰底 + 图标色（强调色 / 灰 / 危险红），不再用彩色淡底。 */
+@Composable
+fun IconTile(icon: ImageVector, tint: Color, modifier: Modifier = Modifier, size: Dp = 30.dp) {
+    val c = HoshinoTheme.colors
+    Box(modifier.size(size).clip(HoshinoShapes.tile).background(c.fill), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(size * 0.6f), tint = if (tint == Color.Unspecified) c.accent else tint)
     }
 }
 
@@ -500,41 +594,41 @@ fun ListRow(
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 54.dp)
             .then(
                 if (onClick != null || onLongClick != null) {
                     Modifier.longPressClickable(onClick = onClick ?: {}, onLongClick = onLongClick)
                 } else Modifier,
             )
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            HIcon(icon, tint = if (titleColor == c.text) c.text2 else titleColor)
+            IconTile(icon, if (titleColor == c.text) tileTint(title) else titleColor)
             Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = t.body, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
-                Text(subtitle, style = t.caption, color = c.text3, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = t.caption, color = c.text2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         if (value != null) {
             Spacer(Modifier.width(8.dp))
-            Text(value, style = t.caption, color = c.text2, maxLines = 1, modifier = Modifier.widthIn(max = 160.dp), overflow = TextOverflow.Ellipsis)
+            Text(value, style = t.body, color = c.text2, maxLines = 1, modifier = Modifier.widthIn(max = 160.dp), overflow = TextOverflow.Ellipsis)
         }
         if (trailing != null) {
             Spacer(Modifier.width(8.dp))
             trailing(this)
         }
         if (showChevron) {
-            Spacer(Modifier.width(4.dp))
-            HIcon(HIcons.ChevronRight, size = 18.dp, tint = c.text3)
+            Spacer(Modifier.width(6.dp))
+            HIcon(HIcons.ChevronRight, size = 16.dp, tint = c.text3)
         }
     }
 }
 
-/** 列表分组容器：卡片内多行，行间发丝线 */
+/** 列表分组（Mika 简约列表 / iOS inset grouped）：白底圆角卡，浅色下极淡阴影、深色下细描边。 */
 @Composable
 fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val c = HoshinoTheme.colors
@@ -542,12 +636,14 @@ fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
         modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .hairlineCard(c.surface, c.line),
-        content = content,
-    )
+            .cardSurface(c, elevated = false),
+    ) { androidx.compose.runtime.CompositionLocalProvider(LocalHairlineInset provides 16.dp) { content() } }
 }
 
-/** 二级页面骨架：返回 + 标题 + 右侧操作 */
+/**
+ * 二级页面骨架（apple.com / iOS 大标题）：顶栏只有返回和操作；页面顶部是大标题，向上滚动时大标题滑走、
+ * 顶栏中间淡入小标题并出现细分隔线。内容首次进入时淡入上移。滚动进度只在 graphicsLayer 里读，不引起重组。
+ */
 @Composable
 fun PageScaffold(
     title: String,
@@ -559,40 +655,69 @@ fun PageScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = HoshinoTheme.colors
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val collapsePx = with(density) { 44.dp.toPx() }
+    // 不可滚动的页面没有大标题，顶栏直接显示小标题。
+    val progress: () -> Float = if (scrollable) { { (scroll.value / collapsePx).coerceIn(0f, 1f) } } else { { 1f } }
     Column(modifier.fillMaxSize().background(c.bg).statusBarsPadding()) {
-        Row(
-            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconBtn(HIcons.Back, "返回", onBack)
-            Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                Text(title, style = HoshinoTheme.type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (subtitle != null) Text(subtitle, style = HoshinoTheme.type.caption, color = c.text3, maxLines = 1)
+        Box(Modifier.fillMaxWidth().height(52.dp)) {
+            Row(Modifier.fillMaxSize().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconBtn(HIcons.Back, "返回", onBack)
+                Spacer(Modifier.weight(1f))
+                actions(this)
             }
-            actions(this)
+            Column(
+                Modifier.align(Alignment.Center).padding(horizontal = 96.dp).graphicsLayer { alpha = progress() },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(title, style = HoshinoTheme.type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null && !scrollable) Text(subtitle, style = HoshinoTheme.type.footnote, color = c.text3, maxLines = 1)
+            }
         }
-        Hairline()
+        Hairline(Modifier.graphicsLayer { alpha = progress() })
         val body = Modifier.fillMaxWidth().weight(1f)
         if (scrollable) {
-            Column(body.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp)){app.hoshino.harness.ui.diy.DiySlot("page.$title"){content()}}
+            Column(body.verticalScroll(scroll).navigationBarsPadding().padding(bottom = 32.dp)) {
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 6.dp).graphicsLayer { alpha = 1f - progress() * 0.9f }) {
+                    Text(title, style = HoshinoTheme.type.largeTitle, color = c.text, modifier = Modifier.semantics { heading() })
+                    if (subtitle != null) Text(subtitle, style = HoshinoTheme.type.body, color = c.text2, modifier = Modifier.padding(top = 4.dp))
+                }
+                Column(Modifier.appear(key = title)) { app.hoshino.harness.ui.diy.DiySlot("page.$title"){content()} }
+            }
         } else {
-            Column(body){app.hoshino.harness.ui.diy.DiySlot("page.$title"){content()}}
+            Column(body.appear(key = title)){app.hoshino.harness.ui.diy.DiySlot("page.$title"){content()}}
         }
     }
 }
 
+/**
+ * 空状态（Mika ChatEmptyState / apple.com 的留白）：淡强调色圆底 + 图标轻轻浮动，标题 + 说明，淡入上移。
+ */
 @Composable
 fun EmptyState(title: String, modifier: Modifier = Modifier, subtitle: String? = null, icon: ImageVector? = null) {
     val c = HoshinoTheme.colors
-    Column(modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val motion = HoshinoTheme.motion
+    Column(modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 32.dp).appear(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (icon != null) {
-            HIcon(icon, size = 28.dp, tint = c.text3)
-            Spacer(Modifier.height(12.dp))
+            val float = if (motion.enabled) {
+                val tr = rememberInfiniteTransition(label = "empty-float")
+                tr.animateFloat(-1f, 1f, infiniteRepeatable(tween(2600, easing = HoshinoMotion.Standard), RepeatMode.Reverse), label = "empty-y")
+            } else null
+            Box(
+                Modifier.size(76.dp).graphicsLayer { translationY = (float?.value ?: 0f) * 3.dp.toPx() }
+                    .clip(CircleShape)
+                    .background(c.fill),
+                contentAlignment = Alignment.Center,
+            ) {
+                HIcon(icon, size = 32.dp, tint = c.accent)
+            }
+            Spacer(Modifier.height(18.dp))
         }
-        Text(title, style = HoshinoTheme.type.body, color = c.text2)
+        Text(title, style = HoshinoTheme.type.title, color = c.text, textAlign = TextAlign.Center)
         if (subtitle != null) {
-            Spacer(Modifier.height(4.dp))
-            Text(subtitle, style = HoshinoTheme.type.caption, color = c.text3)
+            Spacer(Modifier.height(6.dp))
+            Text(subtitle, style = HoshinoTheme.type.caption, color = c.text2, textAlign = TextAlign.Center)
         }
     }
 }
@@ -616,12 +741,13 @@ fun HSheet(
         tonalElevation = 0.dp,
         scrimColor = Color.Black.copy(alpha = if (c.isDark) 0.6f else 0.32f),
         dragHandle = {
-            Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 36.dp, height = 4.dp).clip(HoshinoShapes.pill).background(c.line))
+            Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 38.dp, height = 5.dp).clip(HoshinoShapes.pill).background(c.text3.copy(alpha = 0.45f)))
         },
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+        // m2.22：面板内容在弹层上滑时再淡入上移一小段（错峰感），只动 graphicsLayer。
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp).appear(distance = 10.dp)) {
             if (title != null) {
-                Text(title, style = HoshinoTheme.type.title, color = c.text, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                Text(title, style = HoshinoTheme.type.headline, color = c.text, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).semantics { heading() })
             }
             content()
         }
@@ -645,7 +771,7 @@ fun HDialog(
         containerColor = c.surface,
         tonalElevation = 0.dp,
         shape = HoshinoShapes.large,
-        title = { Text(title, style = HoshinoTheme.type.title, color = if (danger) c.danger else c.text) },
+        title = { Text(title, style = HoshinoTheme.type.headline, color = if (danger) c.danger else c.text) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content) },
         confirmButton = {
             HButton(confirmText, onConfirm, style = if (danger) BtnStyle.Danger else BtnStyle.Primary, enabled = confirmEnabled, compact = true)

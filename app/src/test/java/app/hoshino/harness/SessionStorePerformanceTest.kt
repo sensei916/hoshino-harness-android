@@ -224,12 +224,11 @@ class SessionStorePerformanceTest {
         s.dispatch(HarnessEvent.ApprovalResolved(sid, "ap", ApprovalDecision.AllowOnce))
         turn = TurnPresenter().present(s.state(sid).value, true).single()
         assertEquals("handled approval leaves the conversation", listOf("ap2"), turn.actions.map { it.id })
-        val collapsed = turn.process.filterIsInstance<ChatItem.Approval>().single()
+        val collapsed = turn.process.filterIsInstance<ChatItem.Approval>().first()
         assertEquals("已允许 · write report.md", TurnPresenter.approvalLine(collapsed))
-        // 旧样式：卡片留在对话里
+        // m2.29：审批内联在步骤流里，折叠开关不再改变布局
         val legacy = TurnPresenter().present(s.state(sid).value, false).single()
-        assertEquals(listOf("ap", "ap2"), legacy.actions.map { it.id })
-        assertTrue(legacy.process.none { it is ChatItem.Approval })
+        assertEquals(listOf("ap2"), legacy.actions.map { it.id })
         s.dispatch(HarnessEvent.ApprovalResolved(sid, "ap2", ApprovalDecision.Deny))
         val denied = TurnPresenter().present(s.state(sid).value, true).single().process.filterIsInstance<ChatItem.Approval>().last()
         assertEquals("已拒绝 · bash", TurnPresenter.approvalLine(denied))
@@ -252,7 +251,7 @@ class SessionStorePerformanceTest {
         s.dispatch(HarnessEvent.ApprovalResolved(sid, "ph", ApprovalDecision.AllowOnce))
         val turn = TurnPresenter().present(s.state(sid).value, true).single()
         assertEquals(listOf("w"), turn.actions.map { it.id })
-        assertEquals("已允许 · send: tap \"发送\" @ com.tencent.mm", TurnPresenter.approvalLine(turn.process.filterIsInstance<ChatItem.Approval>().single()))
+        assertEquals("已允许 · send: tap \"发送\" @ com.tencent.mm", TurnPresenter.approvalLine(turn.process.filterIsInstance<ChatItem.Approval>().first()))
     }
 
     @Test fun cancelledTurnClosesRunningItemsWithoutTouchingFinishedTurns() {

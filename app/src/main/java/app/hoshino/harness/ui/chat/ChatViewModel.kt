@@ -1,3 +1,5 @@
+// Portions derived from Mika (https://github.com/wangzan101/mika), Copyright 2026 wangzan101, Apache-2.0. Modified by Hoshino Harness contributors.
+// (m2.10 T1 steer withdraw/edit: 0.1.27 · 9bd29de ChatViewModel.withdrawSteer/editSteer, MessageMenu; re-implemented over dsh session/updateQueue.)
 package app.hoshino.harness.ui.chat
 
 import androidx.lifecycle.ViewModel
@@ -243,9 +245,15 @@ class ChatViewModel : ViewModel() {
     // ---------- 发送 ----------
 
     @Volatile var lastSendClickEpoch:Long=0;private set
+    @Volatile private var lastSentText: String? = null
+    /** Errors shown in full in a dialog with 重试 rather than a clipped Toast. */
+    fun isFullError(message: String) = ChatErrors.isFullError(message)
+    fun canRetry() = !lastSentText.isNullOrBlank()
+    fun retryLast() { lastSentText?.let { send(it) } }
     fun send(text: String, onComplete: (Boolean) -> Unit = {}) {
         lastSendClickEpoch=System.currentTimeMillis()
         val trimmed = text.trim()
+        if (trimmed.isNotEmpty()) lastSentText = trimmed
         if (trimmed.isEmpty() && _composer.value.attachments.isEmpty()) { onComplete(false);return }
         if (_composer.value.model==null) { _messages.tryEmit("请先在设置 → 供应商中添加模型");onComplete(false);return }
         if(!submission.tryLock()){onComplete(false);return}
@@ -289,12 +297,41 @@ class ChatViewModel : ViewModel() {
         viewModelScope.launch(errors) { client.stop(id) }
     }
 
+    /**
+     * 语音插话：任务在跑时按住说话松手，整句直接走 dsh 原生插话（`session/prompt mode=steer`），
+     * 和排队消息里的「插话」同一条路；内核没收下（这一轮刚结束）时由 [app.hoshino.harness.core.SteerState.Deferred] 排到下一条。
+     */
+    fun interject(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        val id = _currentId.value ?: return send(trimmed)
+        viewModelScope.launch(errors) { client.steer(id, trimmed) }
+        _messages.tryEmit("已作为插话交给当前任务")
+    }
+
     fun steer(queuedId: String) {
         val id = _currentId.value ?: return
         val q = session.value.queued.firstOrNull { it.id == queuedId } ?: return
         store.removeQueued(id, queuedId)
         viewModelScope.launch(errors) { client.steer(id, q.text, q.attachments) }
     }
+
+    /**
+     * 撤回一句已发出、模型还没取走的插话（m2.10 T1）。与模型取走的竞态由内核裁决：取走在先就提示撤不回。
+     * [onDone] 收到 true 表示已撤回（编辑会在这时把原话放回输入框）。
+     */
+    fun withdrawSteer(itemId: String, onDone: (Boolean) -> Unit = {}) {
+        val id = _currentId.value ?: return onDone(false)
+        viewModelScope.launch(errors) {
+            val result = client.withdrawSteer(id, itemId)
+            steerWithdrawalMessage(result)?.let { _messages.tryEmit(it) }
+            onDone(result == app.hoshino.harness.core.SteerWithdrawal.Withdrawn)
+        }
+    }
+
+    /** 编辑插话只在输入框空着（没有草稿、没有待发附件）且原话不带附件时提供：编辑 = 撤回 + 原话放回输入框。 */
+    fun canEditSteer(draft: String, item: app.hoshino.harness.core.ChatItem.User): Boolean =
+        steerEditable(draft, _composer.value.attachments.isNotEmpty(), item)
 
     fun removeQueued(queuedId: String) {
         val id = _currentId.value ?: return
@@ -367,3 +404,15 @@ class ChatViewModel : ViewModel() {
         _messages.tryEmit(msg)
     }
 }
+
+/** 撤回结果给用户的一句话；撤回成功不打扰（气泡消失本身就是反馈）。 */
+fun steerWithdrawalMessage(result: app.hoshino.harness.core.SteerWithdrawal): String? = when (result) {
+    app.hoshino.harness.core.SteerWithdrawal.Withdrawn -> null
+    app.hoshino.harness.core.SteerWithdrawal.AlreadyTaken -> "这句已经交给模型了，撤回不了"
+    app.hoshino.harness.core.SteerWithdrawal.NotWithdrawable -> "这句插话现在不能撤回"
+    is app.hoshino.harness.core.SteerWithdrawal.Failed -> "撤回没有成功：" + result.reason
+}
+
+/** 「编辑」是否可用：输入框没有草稿和待发附件，且这句插话只有文字。 */
+fun steerEditable(draft: String, composerHasAttachments: Boolean, item: app.hoshino.harness.core.ChatItem.User): Boolean =
+    item.steer && draft.isBlank() && !composerHasAttachments && item.attachments.isEmpty() && item.text.isNotBlank()

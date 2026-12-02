@@ -1,10 +1,6 @@
 name: M0 Android acceptance
 on:
-  push:
-    branches: [main]
-    tags: ['v0.0.*']
-  pull_request:
-    branches: [main]
+  # 迁移到 sensei916/hoshino-harness-android 后只手动触发（原先推 main 就自动跑 M0 验收，依赖旧账号的产物与模拟器环境）。
   workflow_dispatch:
 permissions:
   contents: read

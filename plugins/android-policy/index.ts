@@ -3,6 +3,7 @@ import { readFile, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { workspacePath } from './paths.js';
 import { tierGate, READ_TOOLS, FULL_ACCESS_PROMPT } from './tier.js';
+import { guardSystemShell, touchesScreen } from './shell-guard.js';
 import {resolve} from 'node:path';
 import type {} from '@deepseek-ai/dsh-working-directory';
 import type { FsInfo, FsTarget } from '@deepseek-ai/dsh-fs';
@@ -12,6 +13,8 @@ interface Change { sessionId: string; target: FsTarget; before: string|null; aft
 export interface MobilePolicy {
   options: Map<string,SessionOptions>;
   resolveDiff(sessionId: string,id: string,accept: boolean): Promise<void>;
+  /** m2.9 main-screen guard for system_shell, shared with android-shizuku through this service (no cross-plugin import). */
+  screenGuard(command: string,sessionId: string,signal?: AbortSignal): Promise<{kind:'continue'}|{kind:'deny';reason:string}>;
 }
 declare module '@deepseek-ai/cordis' { interface Context { mobilePolicy: MobilePolicy } }
 export const name = 'android-policy';
@@ -22,7 +25,7 @@ export function apply(ctx: Context): void {
   const guards=new Map<ToolExecutionToken,{path: string;target: FsTarget;before: string|null;info: FsInfo|undefined}>();
   const remembered=new Set<string>();
   const reads=READ_TOOLS;
-  ctx.provide('mobilePolicy',{ options,async resolveDiff(sessionId,id,accept) {
+  ctx.provide('mobilePolicy',{ options,screenGuard:(command,sessionId,signal)=>systemShellScreenGuard(ctx,command,sessionId,signal),async resolveDiff(sessionId,id,accept) {
     const change=changes.get(id);if(!change || change.sessionId!==sessionId)throw new Error('Diff is no longer available');
     if(!accept) {
       const path=await workspacePath(ctx.androidBridge.bootstrap.workspace,change.target.displayPath);
@@ -46,6 +49,11 @@ export function apply(ctx: Context): void {
     const gate=tierGate(policy?.tier,policy?.planMode,exec.name);
     if(gate.kind==='deny')return gate;
     const args=exec.arguments as Record<string,unknown>;
+    // m2.9: app operations only on the background agent display. Refused before the approval prompt.
+    if(exec.name==='system_shell') {
+      const shell=await systemShellScreenGuard(ctx,String(args.command ?? ''),sessionId,exec.signal);
+      if(shell.kind==='deny')return {kind:'deny',reason:shell.reason};
+    }
     let path: string|undefined;
     if(['read','read_image','write','edit'].includes(exec.name)) {
       const cwd=exec.agent ? await ctx.workingDirectory.ensure(exec.agent,exec.signal) : ctx.androidBridge.bootstrap.workspace;
@@ -73,7 +81,7 @@ export function apply(ctx: Context): void {
       }
     }
     if(!reads.has(exec.name)) {
-      const onceOnly=['clipboard_read','clipboard_write','app_screenshot','share_text','share_file'].includes(exec.name);
+      const onceOnly=['clipboard_read','clipboard_write','app_screenshot','share_text','share_file','phone_tweak_destructive'].includes(exec.name);
       // phone_* tools share one "allow for this session" decision; irreversible phone steps still ask once per step (android-phone).
       const key=`${sessionId}:${exec.name.startsWith('phone_') ? 'phone_*' : exec.name}`;
       if(onceOnly || !remembered.has(key)) {
@@ -117,3 +125,17 @@ export function apply(ctx: Context): void {
 }
 
 
+
+/** Current agent display id from Android (null when no phone task holds one or the bridge cannot tell). */
+export async function agentDisplayId(ctx:Context,sessionId:string,signal?:AbortSignal):Promise<number|null> {
+  try {
+    const r=await ctx.androidBridge.call<{display?:unknown}>('phone',{action:'display',sessionId},signal);
+    return typeof r?.display==='number' && Number.isInteger(r.display) ? r.display : null;
+  } catch { return null; }
+}
+
+/** guardSystemShell with the display id fetched only for commands that touch a screen. */
+export async function systemShellScreenGuard(ctx:Context,command:string,sessionId:string,signal?:AbortSignal) {
+  if(!touchesScreen(command))return {kind:'continue'} as const;
+  return guardSystemShell(command,await agentDisplayId(ctx,sessionId,signal));
+}

@@ -1,8 +1,11 @@
 package app.hoshino.harness.ui
 
+import app.hoshino.harness.ui.tools.TweaksScreen
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -32,9 +35,13 @@ import app.hoshino.harness.ui.extensions.PluginsScreen
 import app.hoshino.harness.ui.extensions.SkillsScreen
 import app.hoshino.harness.ui.nav.Routes
 import app.hoshino.harness.ui.settings.AboutScreen
+import app.hoshino.harness.ui.settings.AppKnowledgeScreen
+import app.hoshino.harness.ui.settings.SpeechModelScreen
 import app.hoshino.harness.ui.settings.AppearanceScreen
 import app.hoshino.harness.ui.settings.CredentialsScreen
 import app.hoshino.harness.ui.settings.PhoneSetupScreen
+import app.hoshino.harness.ui.phone.VirtualScreenPage
+import app.hoshino.harness.ui.phone.VirtualScreenChrome
 import app.hoshino.harness.ui.settings.DataPrivacyScreen
 import app.hoshino.harness.ui.settings.FeedbackScreen
 import app.hoshino.harness.ui.settings.KernelScreen
@@ -47,6 +54,7 @@ import app.hoshino.harness.ui.settings.SecurityScreen
 import app.hoshino.harness.ui.settings.SettingsHomeScreen
 import app.hoshino.harness.ui.settings.ShizukuScreen
 import app.hoshino.harness.ui.theme.HoshinoTheme
+import app.hoshino.harness.ui.theme.HoshinoMotion
 import app.hoshino.harness.ui.settings.M2Screen
 import app.hoshino.harness.ui.components.PageScaffold
 import app.hoshino.harness.ui.diy.DiyNode
@@ -78,20 +86,25 @@ fun HoshinoApp() {
     }
 
     HoshinoTheme(mode = prefs.themeMode, bodyScale = custom.bodyScale ?: prefs.bodyScale, codeScale = custom.codeScale ?: prefs.codeScale,
-        accent=custom.accent?.let{Color(android.graphics.Color.parseColor(it))},tokens=custom.raw.optJSONObject("themes")?.optJSONObject(custom.raw.optString("theme"))?:custom.raw.optJSONObject("tokens")) {
+        accent=custom.accent?.let{Color(android.graphics.Color.parseColor(it))},tokens=custom.raw.optJSONObject("themes")?.optJSONObject(custom.raw.optString("theme"))?:custom.raw.optJSONObject("tokens"), motion = prefs.motion) {
         val nav = rememberNavController()
         val back: () -> Unit = { nav.popBackStack() }
         val go: (String) -> Unit = { route -> nav.navigate(route) { launchSingleTop = true } }
-        val dur = 200
+        // m2.21：iOS / Mika 式推入——新页从右整屏滑入，旧页左移 1/4 并略暗（视差）；返回反向。动效强度「关闭」时直接切换。
+        val motion = HoshinoTheme.motion
+        val dur = HoshinoMotion.ms(motion, HoshinoMotion.PAGE_MS)
+        val ease = HoshinoMotion.Decelerate
 
         NavHost(
             navController = nav,
             startDestination = Routes.CHAT,
             modifier = Modifier.fillMaxSize().background(HoshinoTheme.colors.bg),
-            enterTransition = { slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { it / 6 } + fadeIn(tween(dur)) },
-            exitTransition = { fadeOut(tween(150)) },
-            popEnterTransition = { fadeIn(tween(dur)) },
-            popExitTransition = { slideOutHorizontally(tween(dur, easing = FastOutSlowInEasing)) { it / 6 } + fadeOut(tween(150)) },
+            // m2.22：推入推出改为统一弹簧（低弹跳、中高刚度），旧页 1/4 视差 + 压暗，返回反向；淡入淡出仍用 Apple 式减速曲线。
+            enterTransition = { if (!motion.enabled) EnterTransition.None else slideInHorizontally(HoshinoMotion.pageSpring(motion)) { it } },
+            // m2.25：进入虚拟屏页是「从小窗/状态条处放大」，底下的对话页只轻压暗、不滑走（同一时刻只有一种运动）。
+            exitTransition = { if (targetState.destination.route == Routes.VIRTUAL_SCREEN) VirtualScreenChrome.under(motion) else if (!motion.enabled) ExitTransition.None else slideOutHorizontally(HoshinoMotion.pageSpring(motion)) { -it / 4 } + fadeOut(tween(dur, easing = ease), targetAlpha = 0.6f) },
+            popEnterTransition = { if (initialState.destination.route == Routes.VIRTUAL_SCREEN) VirtualScreenChrome.underReturn(motion) else if (!motion.enabled) EnterTransition.None else slideInHorizontally(HoshinoMotion.pageSpring(motion)) { -it / 4 } + fadeIn(tween(dur, easing = ease), initialAlpha = 0.6f) },
+            popExitTransition = { if (!motion.enabled) ExitTransition.None else slideOutHorizontally(HoshinoMotion.pageSpring(motion)) { it } },
         ) {
             composable(Routes.CHAT) {
                 ChatScreen(
@@ -109,6 +122,7 @@ fun HoshinoApp() {
             custom.raw.optJSONArray("pages")?.let{pages->for(i in 0 until pages.length()){val page=pages.getJSONObject(i);composable(page.getString("route")){PageScaffold(page.getString("title"),back){DiyNode(page.getJSONObject("root"),custom.raw,go)}}}}
             composable(Routes.APPEARANCE) { AppearanceScreen(app, back) }
             composable(Routes.MODELS) { ModelsScreen(viewModel(), back, go) }
+            composable(Routes.SPEECH) { SpeechModelScreen(back) }
             composable(Routes.PROVIDER, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 ProviderEditScreen(viewModel(), entry.arguments?.getString("id") ?: "", back)
             }
@@ -120,6 +134,13 @@ fun HoshinoApp() {
             composable(Routes.SHIZUKU) { ShizukuScreen(viewModel(), back) }
             composable(Routes.PHONE) { PhoneCapabilitiesScreen(viewModel(), back) }
             composable(Routes.PHONE_SETUP) { PhoneSetupScreen(back) }
+            composable(
+                Routes.VIRTUAL_SCREEN,
+                enterTransition = { VirtualScreenChrome.enter(motion) },
+                popExitTransition = { VirtualScreenChrome.exit(motion) },
+            ) { VirtualScreenPage(back) }
+            composable(Routes.APP_KNOWLEDGE) { AppKnowledgeScreen(back) }
+            composable(Routes.TWEAKS) { TweaksScreen(back) { go(Routes.PHONE_SETUP) } }
             composable(Routes.KERNEL) { KernelScreen(viewModel(), back) }
             composable(Routes.DATA) { DataPrivacyScreen(viewModel(), back) }
             composable(Routes.CREDENTIALS) { CredentialsScreen(viewModel(), back) }

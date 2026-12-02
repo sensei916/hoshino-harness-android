@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 class SessionClient(private val onFrame: (JSONObject) -> Unit, private val onFailure: (String) -> Unit,
                     private val onScopedFrame: (String, JSONObject) -> Unit) : Closeable {
     constructor(onFrame: (JSONObject) -> Unit,onFailure: (String) -> Unit): this(onFrame,onFailure,{ _, _ -> })
-    private val http = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).followRedirects(false).connectTimeout(2,TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).followRedirects(false).connectTimeout(2,TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).pingInterval(15,TimeUnit.SECONDS).retryOnConnectionFailure(true).build()
     private var base = ""
     private var cookie = ""
     private var socket: WebSocket? = null
@@ -62,7 +62,7 @@ class SessionClient(private val onFrame: (JSONObject) -> Unit, private val onFai
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if(closed||generation!=socketGeneration.get())return
                 onFailure("reconnecting")
-                if(reconnecting.compareAndSet(false,true))scope.launch{delay(100);reconnecting.set(false);if(!closed)open()}
+                if(reconnecting.compareAndSet(false,true))scope.launch{var wait=100L;while(!closed&&generation==socketGeneration.get()){delay(wait);runCatching{open()}.onSuccess{reconnecting.set(false);return@launch};wait=minOf(wait*2,5000)};reconnecting.set(false)}
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 webSocket.close(code, null)
@@ -85,7 +85,7 @@ class SessionClient(private val onFrame: (JSONObject) -> Unit, private val onFai
         http.newCall(Request.Builder().url("$base/api/$method").header("Cookie",cookie).post(body.toString().toRequestBody("application/json".toMediaType())).build()).execute().use {
             check(it.isSuccessful) { "内核请求失败 (${it.code})" }
             val result=JSONObject(it.body!!.string()).getJSONObject("result")
-            check(result.optBoolean("ok")) { val error=result.optJSONObject("error");"内核拒绝请求：" + (error?.optString("message")?.takeIf { message->message.isNotBlank() } ?: error?.optString("code","unknown")) }
+            if(!result.optBoolean("ok")){val error=result.optJSONObject("error");throw KernelRpcException(error?.optString("code").orEmpty(),"内核拒绝请求：" + (error?.optString("message")?.takeIf { message->message.isNotBlank() } ?: error?.optString("code","unknown")))}
             result.opt("value").takeUnless { value -> value==JSONObject.NULL }
         }
     }
@@ -130,3 +130,6 @@ class SessionClient(private val onFrame: (JSONObject) -> Unit, private val onFai
     }
     override fun close() { closed=true;scope.cancel();streamRequests.clear();followed.clear();socket?.close(1000,"shutdown"); http.dispatcher.executorService.shutdown();http.connectionPool.evictAll() }
 }
+
+/** dsh 拒绝了一次 RPC（`result.ok=false`）。[code] 是 dsh 的 RemoteError code（如 `session/queue-item-not-found`），消息与旧的 check() 一致。 */
+class KernelRpcException(val code: String, message: String) : IllegalStateException(message)

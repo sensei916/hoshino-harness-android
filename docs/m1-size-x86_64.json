@@ -1,9 +1,9 @@
 {
   "abi": "x86_64",
-  "unpackedBytes": 242129018,
-  "xzBytes": 40586588,
-  "gzipBytes": 68132811,
-  "selectedPackages": 269,
+  "unpackedBytes": 315931110,
+  "xzBytes": 41730592,
+  "gzipBytes": 81174709,
+  "selectedPackages": 297,
   "largestFiles": [
     {
       "path": "usr/bin/node",
@@ -46,6 +46,6 @@
       "bytes": 1746944
     }
   ],
-  "packSeconds": 80.531,
-  "sha256": "5e825f559b09277378c6e4c0a56104340b00072bdccf49920bc570da95f9d507"
+  "packSeconds": 104.65,
+  "sha256": "46792dac650b93ba04b1108d9611220b8b18260404fce144a8ee1837527736bc"
 }
