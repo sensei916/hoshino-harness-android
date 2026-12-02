@@ -29,12 +29,13 @@ data class MarketPage(
 )
 
 @Immutable
-data class MarketVersion(val version: String, val published: Long, val prerelease: Boolean, val compatible: Boolean?, val engines: String?, val source: String)
+/** [loose]：只在「同一补丁号的 DSH 预发布线视为同一版本」时才兼容（如内核 0.2.2-alpha.2 对 `>=0.2.2-rc.1`），可直接装，界面给一句说明。 */
+data class MarketVersion(val version: String, val published: Long, val prerelease: Boolean, val compatible: Boolean?, val engines: String?, val source: String, val loose: Boolean = false)
 
 @Immutable
 data class MarketDetail(
     val card: MarketCard, val homepage: String, val repository: String, val keywords: List<String>,
-    val versions: List<MarketVersion>, val sourceTitle: String, val sourceUrl: String,
+    val versions: List<MarketVersion>, val sourceTitle: String, val sourceUrl: String, val categoryTitle: String = "",
 )
 
 @Immutable
@@ -71,9 +72,9 @@ object MarketParse {
     fun detail(o: JSONObject) = MarketDetail(
         card(o), o.str("homepage"), o.str("repository"), (0 until (o.optJSONArray("keywords")?.length() ?: 0)).map { o.getJSONArray("keywords").getString(it) },
         o.optJSONArray("versions").objects().map {
-            MarketVersion(it.getString("version"), it.optLong("published"), it.optBoolean("prerelease"), if (it.isNull("compatible") || !it.has("compatible")) null else it.optBoolean("compatible"), it.str("engines").ifBlank { null }, it.str("source"))
+            MarketVersion(it.getString("version"), it.optLong("published"), it.optBoolean("prerelease"), if (it.isNull("compatible") || !it.has("compatible")) null else it.optBoolean("compatible"), it.str("engines").ifBlank { null }, it.str("source"), it.optBoolean("loose"))
         },
-        o.str("sourceTitle"), o.str("sourceUrl"),
+        o.str("sourceTitle"), o.str("sourceUrl"), o.str("categoryTitle"),
     )
 
     fun installed(o: JSONObject) = o.optJSONArray("plugins").objects().map {

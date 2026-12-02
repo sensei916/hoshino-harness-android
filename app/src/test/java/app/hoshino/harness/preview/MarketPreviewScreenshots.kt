@@ -75,7 +75,7 @@ class MarketPreviewScreenshots {
         MarketCard("dsh-token-rmb", "Token 人民币计价", "按实时汇率把用量换算成人民币，显示在每轮回复下面。", "", "kialajin", "usage", "0.1.0", true, "installed", "0.1.0", published = now - 9 * 86400),
         MarketCard("dsh-think-translate", "思考翻译", "把模型的英文思考过程实时翻成中文。", "", "zzerx", "tools", "1.2.26", true, "update", "1.2.20", published = now - 86400),
         MarketCard("dsh-mcp-tunnel", "MCP 隧道", "把本机 MCP 服务器安全地暴露给远端会话。", "", "dsh-labs", "tools", "0.1.0", true, "available", null, published = now - 40 * 86400),
-        MarketCard("dsh-agent-frugality", "省 Token 模式", "自动裁剪上下文与工具输出，长任务省一半费用。", "", "frugal", "agi", null, false, "available", null, latest = "0.1.7", requires = ">=0.2.2-rc.1", published = now - 5 * 86400),
+        MarketCard("dsh-agent-frugality", "省 Token 模式", "自动裁剪上下文与工具输出，长任务省一半费用。", "", "frugal", "agi", null, false, "available", null, latest = "0.1.7", requires = ">=0.2.3-alpha.2", published = now - 5 * 86400),
         MarketCard("dsh-session-workbench", "会话工作台", "多会话并排对比、批量重放、导出评测报告。", "", "workbench", "session", "1.0.3", true, "available", null, published = now - 120 * 86400),
         MarketCard("dsh-perf-hud", "性能 HUD", "实时显示首字延迟、吞吐与工具耗时。", "", "perf", "tools", "1.1.0", true, "available", null, published = now - 300 * 86400),
         MarketCard("dsh-term-dict", "术语词典", "为团队维护统一术语，回复中自动标注。", "", "dict", "knowledge", "0.2.4", true, "available", null, published = now - 700 * 86400),
@@ -109,8 +109,8 @@ class MarketPreviewScreenshots {
     }
 
     private val detail = MarketDetail(cards[2], "https://github.com/zzerx/dsh-think-translate#readme", "https://github.com/zzerx/dsh-think-translate", listOf("dsh-plugin", "translate", "reasoning"),
-        listOf(MarketVersion("1.2.26", now - 86400, false, true, null, "npm dsh-think-translate@1.2.26"), MarketVersion("1.2.20", now - 20 * 86400, false, true, null, "npm dsh-think-translate@1.2.20"), MarketVersion("1.3.0-rc.1", now - 3600, true, false, ">=0.2.3-0", "npm dsh-think-translate@1.3.0-rc.1")),
-        "Awesome DSH Plugin 插件精选", sources[0].url)
+        listOf(MarketVersion("1.2.26", now - 86400, false, true, null, "npm dsh-think-translate@1.2.26"), MarketVersion("1.2.20", now - 20 * 86400, false, true, ">=0.2.2-rc.1", "npm dsh-think-translate@1.2.20", loose = true), MarketVersion("1.3.0-rc.1", now - 3600, true, false, ">=0.2.3-0", "npm dsh-think-translate@1.3.0-rc.1")),
+        "Awesome DSH Plugin 插件精选", sources[0].url, "工具与能力")
     private val readme = "# 思考翻译\n\n把模型的英文思考过程**实时**翻译成中文，显示在「过程」里。\n\n## 用法\n\n1. 安装后在设置里选翻译模型\n2. 对话时展开「过程」即可看到中文\n\n- 支持 DeepSeek / OpenAI 兼容接口\n- 只翻思考，不改回答"
 
     @Test fun detailLight() = detail(false)
@@ -118,7 +118,7 @@ class MarketPreviewScreenshots {
     private fun detail(dark: Boolean) = render("detail", dark) { MarketDetailContent(cards[2], detail, null, readme, null) }
 
     @Test fun detailIncompatibleLight() = render("detail-incompatible", false) {
-        MarketDetailContent(cards[4], detail.copy(card = cards[4], versions = listOf(MarketVersion("0.1.7", now - 5 * 86400, false, false, ">=0.2.2-rc.1", "npm dsh-agent-frugality@0.1.7"))), null, "",
+        MarketDetailContent(cards[4], detail.copy(card = cards[4], versions = listOf(MarketVersion("0.1.7", now - 5 * 86400, false, false, ">=0.2.3-alpha.2", "npm dsh-agent-frugality@0.1.7"))), null, "",
             MarketTask("dsh-agent-frugality", MarketTask.Phase.Failed, error = "下载插件包失败\n· cdn.npmmirror.com：HTTP 404\n· registry.npmjs.org：超时"))
     }
 

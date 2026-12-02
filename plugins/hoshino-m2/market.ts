@@ -25,7 +25,7 @@ export const BUILTIN_SOURCES=[
 export const DEFAULT_SOURCES=BUILTIN_SOURCES.map(s=>({url:s.url}));
 const MAX_BYTES=128*1024*1024;const TTL=30*60*1000;const TIMEOUT=20000;
 
-type Version={version:string;publishTimestamp:number;source:Data;engines?:Data;prerelease:boolean;compatible:boolean|null};
+type Version={version:string;publishTimestamp:number;source:Data;engines?:Data;prerelease:boolean;compatible:boolean|null;loose:boolean};
 type Entry={name:string;title:string;description:string;icon:string;author:string;homepage:string;repository:string;category:string;labels:string[];keywords:string[];sortKeys:Record<string,number>;versions:Version[];recommended?:Version;latest:Version;haystack:string;order:number;web:boolean};
 type Index={url:string;title:string;description:string;categories:{id:string;title:string}[];labels:{id:string;title:string}[];sortKeys:{id:string;title:string;order:string}[];plugins:Entry[];fetchedAt:number};
 
@@ -46,7 +46,21 @@ function resolveIcon(icon:unknown,base:string):string{if(typeof icon!=='string'|
 
 let semver:any;let semverTried=false;
 async function loadSemver(){if(!semverTried){semverTried=true;try{semver=(await import('semver' as string)).default;}catch{semver=null;}}return semver;}
-async function satisfies(range:unknown):Promise<boolean|null>{if(range===undefined||range===null||range==='')return true;if(typeof range!=='string')return null;const s=await loadSemver();if(!s)return null;try{return s.satisfies(DSH_VERSION,range,{includePrerelease:true});}catch{return null;}}
+/** 兼容性判定，三种结果：'strict' 严格满足；'loose' 只在「同一补丁号的预发布线视为同一版本」时满足；false 不满足；null 无法判断。
+ * 放宽的原因：内置 DSH 锁定 0.2.2-alpha.2，而 semver 里 alpha < rc，所以大量声明 `>=0.2.2-rc.1`、`^0.2.2-rc.1`、`0.2.2-rc.5`
+ * 的插件会被判成「不兼容」，但它们与 alpha.2 同在 0.2.2 线上、实际用的是同一套 API。放宽只抹掉与 DSH 同为 0.2.2 的比较项上的预发布标签，
+ * 再拿 0.2.2 去比；`>=0.2.3-alpha.2`、`0.2.0-rc.2` 这种跨补丁号的约束照旧判不兼容。 */
+export function compatOf(range:unknown,dsh:string=DSH_VERSION,s:any=semver):'strict'|'loose'|false|null{
+ if(range===undefined||range===null||range==='')return 'strict';if(typeof range!=='string'||!s)return null;
+ let R:any;try{R=new s.Range(range,{includePrerelease:true});}catch{return null;}
+ if(R.test(dsh))return 'strict';
+ const b=s.parse(dsh);if(!b||!b.prerelease.length)return false;
+ const same=(v:any)=>v.major===b.major&&v.minor===b.minor&&v.patch===b.patch;
+ const rel=`${b.major}.${b.minor}.${b.patch}`;
+ const loose=R.set.map((cs:any[])=>cs.map((c:any)=>c.semver===s.Comparator.ANY?'*':c.operator+(same(c.semver)&&c.semver.prerelease.length?rel:c.semver.version)).join(' ')).join(' || ');
+ try{return s.satisfies(rel,loose,{includePrerelease:true})?'loose':false;}catch{return false;}
+}
+async function satisfies(range:unknown):Promise<{compatible:boolean|null;loose:boolean}>{const s=await loadSemver();const r=compatOf(range,DSH_VERSION,s);return {compatible:r===null?null:r!==false,loose:r==='loose'};}
 export function cmp(a:string,b:string):number{if(semver){try{return semver.compare(a,b);}catch{}}const pa=a.split(/[.+-]/),pb=b.split(/[.+-]/);for(let i=0;i<Math.max(pa.length,pb.length);i++){const x=pa[i]??'',y=pb[i]??'';const nx=Number(x),ny=Number(y);if(!isNaN(nx)&&!isNaN(ny)&&x!==''&&y!==''){if(nx!==ny)return nx-ny;}else if(x!==y)return x<y?-1:1;}return 0;}
 
 // 仅改 DSH 网页端界面（或是独立客户端）的插件：Hoshino 是原生界面，装了也看不到效果（参考 DSH Go 的同名判断）。
@@ -88,10 +102,12 @@ export async function parse(url:string,raw:any):Promise<Index>{
    if(!v||typeof v.version!=='string'||!v.source||!['npm','git'].includes(v.source.type))continue;
    if(v.source.type==='git'&&(typeof v.source.url!=='string'||!/^https:\/\//.test(v.source.url)||!/^[0-9a-f]{40}$/.test(String(v.source.commit))))continue;
    if(v.source.type==='npm'&&v.source.registry!==undefined&&(typeof v.source.registry!=='string'||!/^https:\/\//.test(v.source.registry)))continue;
-   versions.push({version:v.version,publishTimestamp:Number(v.publishTimestamp)||0,source:v.source,engines:v.engines,prerelease:/-/.test(v.version.split('+')[0]),compatible:await satisfies(v.engines?.dsh)});
+   versions.push({version:v.version,publishTimestamp:Number(v.publishTimestamp)||0,source:v.source,engines:v.engines,prerelease:/-/.test(v.version.split('+')[0]),...await satisfies(v.engines?.dsh)});
   }
   if(!versions.length)continue;seen.add(p.name);versions.sort((a,b)=>cmp(b.version,a.version));
-  const ok=versions.filter(v=>v.compatible!==false);const recommended=ok.find(v=>!v.prerelease)??ok[0];
+  const ok=versions.filter(v=>v.compatible!==false);const strict=ok.filter(v=>!v.loose);
+  // 推荐：先找严格兼容的正式版，再严格兼容的预发布，最后才用放宽判定的版本（仍是同一补丁线，可装但不当首选）。
+  const recommended=strict.find(v=>!v.prerelease)??strict[0]??ok.find(v=>!v.prerelease)??ok[0];
   const title=text(p.title)||p.name;const description=text(p.description).replace(/^★\s*[\d,]+\s*│\s*/,'');const md=p.metadata&&typeof p.metadata==='object'?p.metadata:{};
   const category=typeof md.category==='string'?md.category:'';
   const allText=[p.name,typeof p.author==='string'?p.author:p.author?.name,...(Array.isArray(md.keywords)?md.keywords:[]),p.title,p.description].map(x=>typeof x==='object'&&x?Object.values(x).join(' '):String(x??'')).join(' ').toLowerCase();
@@ -134,7 +150,7 @@ function kernelModule(name:string){return new URL('../../../node_modules/'+name+
 export async function provided(name:string){if(!NPM_NAME.test(name))return false;let hit=providedCache.get(name);if(hit===undefined){hit=await exists(kernelModule(name)+'package.json');providedCache.set(name,hit);}return hit;}
 
 function popularKey(idx:Index):string|null{for(const k of ['recommended','downloads','downloads-week','github-stars','stars','stars-week'])if(idx.sortKeys.some(s=>s.id===k)||idx.plugins.some(p=>k in p.sortKeys))return k;return null;}
-function card(e:Entry,state:{installed:boolean;version:string|null;provided:boolean}){const rec=e.recommended;return {name:e.name,title:e.title,description:e.description,icon:e.icon,author:e.author,category:e.category,labels:e.labels,recommended:rec?.version??null,latest:e.latest.version,compatible:!!rec,requires:rec?null:e.latest.engines?.dsh??null,published:rec?.publishTimestamp??e.latest.publishTimestamp,web:e.web,
+function card(e:Entry,state:{installed:boolean;version:string|null;provided:boolean}){const rec=e.recommended;return {name:e.name,title:e.title,description:e.description,icon:e.icon,author:e.author,category:e.category,labels:e.labels,recommended:rec?.version??null,latest:e.latest.version,compatible:!!rec,looseCompat:!!rec?.loose,requires:rec?null:e.latest.engines?.dsh??null,published:rec?.publishTimestamp??e.latest.publishTimestamp,web:e.web,
  status:state.provided&&!state.installed?'provided':state.installed?(state.version&&rec&&cmp(rec.version,state.version)>0?'update':'installed'):'available',installedVersion:state.version};}
 
 export async function sources(config:Configuration){
@@ -291,7 +307,7 @@ export async function marketInvoke(ctx:Context,config:Configuration,op:string,ar
   }
   case 'plugin':{
    const idx=await loadIndex(String(args.url),false,hooks.fetchIndex,config.root);const e=idx.plugins.find(p=>p.name===args.name);if(!e)throw Error('索引中没有这个插件');const state=await installedState(config,e.name);
-   return {...card(e,state),homepage:e.homepage,repository:e.repository,keywords:e.keywords,sourceTitle:idx.title,sourceUrl:idx.url,versions:e.versions.slice(0,30).map(v=>({version:v.version,published:v.publishTimestamp,prerelease:v.prerelease,compatible:v.compatible,engines:v.engines?.dsh??null,source:describe(e.name,v)}))};
+   return {...card(e,state),homepage:e.homepage,repository:e.repository,keywords:e.keywords,sourceTitle:idx.title,sourceUrl:idx.url,categoryTitle:idx.categories.find(c=>c.id===e.category)?.title??'',versions:e.versions.slice(0,30).map(v=>({version:v.version,published:v.publishTimestamp,prerelease:v.prerelease,compatible:v.compatible,loose:v.loose,engines:v.engines?.dsh??null,source:describe(e.name,v)}))};
   }
   case 'resolve':{
    const idx=await loadIndex(String(args.url),false,hooks.fetchIndex,config.root);const e=idx.plugins.find(p=>p.name===args.name);if(!e)throw Error('索引中没有这个插件：'+String(args.name));
@@ -347,6 +363,6 @@ export async function agentQuery(ctx:Context,config:Configuration,args:Data,hook
  const list=args.source?[{url:checkUrl(String(args.source))}]:await sources(config);if(!list.length)throw Error('没有配置索引源');
  if(args.name){for(const s of list){try{return await marketInvoke(ctx,config,'plugin',{url:s.url,name:args.name},hooks);}catch{}}throw Error('所有索引源里都找不到这个插件：'+String(args.name));}
  const out:Data[]=[];const errs:string[]=[];
- for(const s of list){try{const r=await marketInvoke(ctx,config,'query',{url:s.url,q:args.query??'',limit:args.limit??10,category:args.category,sort:args.sort,hideWeb:args.include_web===true?false:true},hooks);out.push({source:s.url,title:r.title,total:r.total,plugins:r.plugins.map((p:Data)=>({name:p.name,title:p.title,description:String(p.description).slice(0,160),author:p.author,version:p.recommended??p.latest,status:p.status,compatible:p.compatible,...(p.requires?{requires:'DSH '+p.requires}:{})}))});}catch(e){errs.push(new URL(s.url).host+'：'+(e as Error).message);}}
+ for(const s of list){try{const r=await marketInvoke(ctx,config,'query',{url:s.url,q:args.query??'',limit:args.limit??10,category:args.category,sort:args.sort,hideWeb:args.include_web===true?false:true},hooks);out.push({source:s.url,title:r.title,total:r.total,plugins:r.plugins.map((p:Data)=>({name:p.name,title:p.title,description:String(p.description).slice(0,160),author:p.author,version:p.recommended??p.latest,status:p.status,compatible:p.compatible,...(p.looseCompat?{compatNote:'声明的 DSH 版本是同一 0.2.2 预发布线上更晚的标签，按兼容处理'}:{}),...(p.requires?{requires:'DSH '+p.requires}:{})}))});}catch(e){errs.push(new URL(s.url).host+'：'+(e as Error).message);}}
  return {results:out,...(errs.length?{errors:errs}:{}),hint:'安装用 plugin_market_install（name + 可选 source/version）；已装列表用 plugin_market installed=true。'};
 }

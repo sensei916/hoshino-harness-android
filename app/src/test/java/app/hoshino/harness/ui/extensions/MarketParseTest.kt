@@ -31,8 +31,8 @@ class MarketParseTest {
         val s = MarketParse.sources(JSONObject("""{"sources":[{"url":"https://a.org/i.json","title":"A","builtin":true,"count":12,"fetchedAt":5,"error":null},{"url":"https://b.org/i.json","title":"","count":null,"error":"索引读取失败"}]}"""))
         assertEquals(listOf(true, false), s.map { it.builtin }); assertEquals(12, s[0].count); assertNull(s[1].count); assertEquals("https://b.org/i.json", s[1].title)
         val d = MarketParse.detail(JSONObject("""{"name":"x","title":"X","status":"available","keywords":["a","b"],"homepage":"https://x.org","repository":"","sourceTitle":"T","sourceUrl":"https://a.org/i.json",
-            "versions":[{"version":"1.0.0","published":1,"prerelease":false,"compatible":null,"engines":null,"source":"npm x@1.0.0"}]}"""))
-        assertEquals(listOf("a", "b"), d.keywords); assertNull(d.versions[0].compatible); assertEquals("T", d.sourceTitle)
+            "versions":[{"version":"1.0.0","published":1,"prerelease":false,"compatible":null,"engines":null,"source":"npm x@1.0.0"},{"version":"0.9.0","compatible":true,"loose":true,"engines":">=0.2.2-rc.1","source":"npm x@0.9.0"}]}"""))
+        assertEquals(listOf("a", "b"), d.keywords); assertNull(d.versions[0].compatible); assertFalse(d.versions[0].loose); assertTrue(d.versions[1].loose); assertEquals("T", d.sourceTitle)
         val i = MarketParse.installed(JSONObject("""{"plugins":[{"name":"@s/x","id":"s-x","title":"X","version":"1.0.0","latest":"1.2.0","update":true,"source":"https://a.org/i.json","installedAt":9}],"updates":1}"""))
         assertEquals("s-x", i[0].id); assertTrue(i[0].update); assertEquals("1.2.0", i[0].latest)
     }

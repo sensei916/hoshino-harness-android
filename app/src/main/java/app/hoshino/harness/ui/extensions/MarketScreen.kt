@@ -295,16 +295,19 @@ fun MarketDetailContent(
                     Text(card.title, style = t.headline.copy(fontWeight = FontWeight.Bold), color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(card.author.ifBlank { card.name }, style = t.caption, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MarketActionButton(card, task, { onInstall(null) }, wide = true)
-                        if (!card.compatible && card.status == "available" && task == null) { Spacer(Modifier.width(4.dp)); MarketLink("仍要安装", { onForce(null) }) }
-                    }
+                    val running = task != null && task.phase !in setOf(MarketTask.Phase.Done, MarketTask.Phase.Failed)
+                    if (!card.compatible && card.status == "available" && !running) {
+                        // 不兼容：不藏死，给一个克制的灰色「仍要安装」（会再确认一次）。
+                        Box(Modifier.width(120.dp).height(36.dp).clip(HoshinoShapes.pill).background(c.fill).clickable { onForce(null) }, contentAlignment = Alignment.Center) {
+                            Text("仍要安装", style = t.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = c.text2)
+                        }
+                    } else MarketActionButton(card, task, { onInstall(null) }, wide = true)
                 }
             }
             // 失败原因（逐源）
             if (task?.phase == MarketTask.Phase.Failed) {
                 val (title, more) = MarketText.splitError(task.error)
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.dangerSoft).padding(14.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.fill).padding(14.dp)) {
                     Text("安装失败：$title", style = t.bodyMedium, color = c.danger)
                     if (more != null) Text(more, style = t.codeSmall, color = c.text2, modifier = Modifier.padding(top = 6.dp))
                     Text("点「获取」重试；网络问题可换索引源或在 设置 › 网络与代理 填代理。", style = t.footnote, color = c.text3, modifier = Modifier.padding(top = 6.dp))
@@ -312,9 +315,9 @@ fun MarketDetailContent(
             }
             // 信息条：版本 · 更新 · 分类 · 来源
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp)) {
-                InfoCell("版本", card.installedVersion?.takeIf { card.status == "update" }?.let { "$it → ${card.version}" } ?: card.version ?: "—", Modifier.weight(1f))
+                InfoCell(if (card.status == "update") "最新版本" else "版本", card.version ?: "—", Modifier.weight(1f))
                 InfoDivider(); InfoCell("更新", MarketText.ago(card.published).ifBlank { "—" }, Modifier.weight(1f))
-                InfoDivider(); InfoCell("分类", card.category.ifBlank { "—" }, Modifier.weight(1f))
+                InfoDivider(); InfoCell("分类", detail?.categoryTitle?.ifBlank { null } ?: card.category.ifBlank { "—" }, Modifier.weight(1f))
                 InfoDivider(); InfoCell("来源", detail?.sourceTitle?.ifBlank { null } ?: "—", Modifier.weight(1f))
             }
             MarketDivider(start = 20.dp)
@@ -350,7 +353,7 @@ fun MarketDetailContent(
                                 if (v.version == card.installedVersion) SmallTag("当前")
                                 if (v.prerelease) SmallTag("预发布")
                             }
-                            Text(listOfNotNull(MarketText.ago(v.published).ifBlank { null }, v.source, if (v.compatible == false) "需要 DSH ${v.engines}" else null).joinToString(" · "), style = t.footnote, color = if (v.compatible == false) c.warning else c.text3, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(listOfNotNull(MarketText.ago(v.published).ifBlank { null }, v.source, if (v.compatible == false) "需要 DSH ${v.engines}" else if (v.loose) "声明 DSH ${v.engines}，同属 0.2.2 预发布线" else null).joinToString(" · "), style = t.footnote, color = if (v.compatible == false) c.warning else c.text3, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         if (v.version != card.installedVersion && card.status != "provided") MarketLink(if (v.compatible == false) "强制安装" else "安装此版本", { if (v.compatible == false) onForce(v.version) else onInstall(v.version) }, color = if (v.compatible == false) c.text3 else c.accent)
                     }
@@ -540,7 +543,6 @@ private fun InstalledRow(
         }
         val running = task != null && task.phase !in setOf(MarketTask.Phase.Done, MarketTask.Phase.Failed)
         if (running) { MarketRing(task?.fraction); Spacer(Modifier.width(8.dp)) }
-        else if (update) MarketLink("更新", onUpdate)
         if (onToggle != null) HSwitch(enabled, onToggle)
         Box {
             IconBtn(HIcons.More, "更多", { menu = true }, tint = c.text3)

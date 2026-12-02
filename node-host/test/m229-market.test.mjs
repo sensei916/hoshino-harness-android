@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {execFileSync} from 'node:child_process';
 import {Configuration} from '../dist/plugins/hoshino-m2/config.js';
-import {parse,isPrivateHost,checkUrl,apkArgs,isWebOnly,installArchive,marketInvoke,BUILTIN_SOURCES} from '../dist/plugins/hoshino-m2/market.js';
+import {compatOf,parse,isPrivateHost,checkUrl,apkArgs,isWebOnly,installArchive,marketInvoke,BUILTIN_SOURCES} from '../dist/plugins/hoshino-m2/market.js';
 
 const INDEX = {
   format: 1, title: {en: 'Test', zh: '测试索引'},
@@ -20,22 +20,41 @@ const INDEX = {
     {name: 'dsh-git', versions: [{version: '0.3.0', source: {type: 'git', url: 'https://github.com/o/r', commit: 'a'.repeat(40), path: 'pkg'}}]},
     {name: 'bad-git', versions: [{version: '1.0.0', source: {type: 'git', url: 'http://x/y', commit: 'nope'}}]},
     {name: 'dsh-a', versions: [{version: '9.9.9', source: {type: 'npm'}}]},
+    {name: 'dsh-c', versions: [{version: '3.0.0', publishTimestamp: 50, source: {type: 'npm'}, engines: {dsh: '>=0.2.3-alpha.2'}}]},
   ],
 };
 
 test('parse: compatibility, recommended, web-only, cleaned description, invalid sources dropped', async () => {
   const idx = await parse('https://example.com/index.json', INDEX);
   assert.equal(idx.title, '测试索引');
-  assert.deepEqual(idx.plugins.map(p => p.name), ['dsh-a', 'dsh-b', 'dsh-theme-x', 'dsh-git']);
+  assert.deepEqual(idx.plugins.map(p => p.name), ['dsh-a', 'dsh-b', 'dsh-theme-x', 'dsh-git', 'dsh-c']);
+  assert.equal(idx.plugins[4].recommended, undefined, '>=0.2.3-alpha.2 is a later patch line → incompatible');
   const a = idx.plugins[0];
   assert.equal(a.description, '第一个');
   assert.equal(a.recommended.version, '1.0.0');
   const b = idx.plugins[1];
-  assert.equal(b.recommended, undefined, '0.2.2-alpha.2 does not satisfy >=0.2.2-rc.1');
+  assert.equal(b.recommended.version, '2.0.0', '>=0.2.2-rc.1 is on the same 0.2.2 prerelease line as 0.2.2-alpha.2 → loose');
+  assert.equal(b.recommended.loose, true);
+  assert.equal(a.recommended.loose, false);
   assert.equal(b.latest.version, '2.0.0');
   assert.equal(idx.plugins[2].web, true);
   assert.equal(isWebOnly('dsh-client-ui-foo', ''), true);
   assert.equal(isWebOnly('dsh-kanban', 'workflow'), false);
+});
+
+test('compatOf: strict / loose on the same patch prerelease line / real gaps stay incompatible', async () => {
+  const semver = (await import('semver')).default;
+  const c = r => compatOf(r, '0.2.2-alpha.2', semver);
+  for (const r of [undefined, '', '>=0.2.0', '>=0.2.0-rc.2', '>=0.2.1-rc.2 <0.3.0', '>=0.2.0-0 <0.4.0-0', '0.2.2-alpha.2', '>=0.2.1-0 <0.3.0 || >=0.2.3-0 <0.3.0-0'])
+    assert.equal(c(r), 'strict', String(r));
+  for (const r of ['>=0.2.2-rc.1', '>=0.2.2-rc.1 <0.3.0-0', '>=0.2.2-rc.5 <0.3.0', '^0.2.2-rc.1', '0.2.2-rc.5', '>=0.2.2-rc.1 <0.2.3-0', '~0.2.2-rc.3'])
+    assert.equal(c(r), 'loose', r);
+  for (const r of ['>=0.2.3-alpha.2', '^0.2.3-alpha.3', '>=0.2.3-0 <0.3.0-0', '0.2.0-rc.2', '0.2.1-rc.5', '^0.1.0-rc.6', '>=0.3.0', '<0.2.2-alpha.1'])
+    assert.equal(c(r), false, r);
+  assert.equal(c('not a range %%'), null);
+  assert.equal(compatOf('>=1.0.0', '1.0.0', null), null, 'no semver module → unknown');
+  // A released DSH gets no loosening.
+  assert.equal(compatOf('>=0.2.3-rc.1', '0.2.2', semver), false);
 });
 
 test('private / LAN / mDNS hosts are refused', () => {
@@ -132,13 +151,15 @@ test('sources: builtins can be hidden and restored, custom sources kept; agent i
   assert.equal(s.at(-1).url, 'https://example.org/idx.json'); assert.equal(s.at(-1).builtin, false);
   const q = await marketInvoke({}, config, 'query', {url: 'https://example.org/idx.json', hideWeb: true, sort: 'popular'}, hooks);
   assert.equal(q.hiddenWeb, 1);
-  assert.deepEqual(q.plugins.map(p => p.name), ['dsh-b', 'dsh-a', 'dsh-git']);
-  assert.equal(q.plugins[0].compatible, false); assert.equal(q.plugins[0].requires, '>=0.2.2-rc.1');
+  assert.deepEqual(q.plugins.map(p => p.name), ['dsh-b', 'dsh-a', 'dsh-git', 'dsh-c']);
+  assert.equal(q.plugins[0].compatible, true); assert.equal(q.plugins[0].looseCompat, true); assert.equal(q.plugins[0].requires, null);
+  assert.equal(q.plugins[3].compatible, false); assert.equal(q.plugins[3].requires, '>=0.2.3-alpha.2');
   const resolved = await marketInvoke({}, config, 'resolve', {url: 'https://example.org/idx.json', name: 'dsh-git'}, hooks);
   assert.deepEqual(resolved.git, {url: 'https://github.com/o/r', commit: 'a'.repeat(40), path: 'pkg'});
-  await assert.rejects(marketInvoke({}, config, 'resolve', {url: 'https://example.org/idx.json', name: 'dsh-b'}, hooks), /兼容/);
-  const forced = await marketInvoke({}, config, 'resolve', {url: 'https://example.org/idx.json', name: 'dsh-b', force: true}, hooks);
-  assert.equal(forced.version, '2.0.0');
+  assert.equal((await marketInvoke({}, config, 'resolve', {url: 'https://example.org/idx.json', name: 'dsh-b'}, hooks)).version, '2.0.0', 'loose-compatible resolves without force');
+  await assert.rejects(marketInvoke({}, config, 'resolve', {url: 'https://example.org/idx.json', name: 'dsh-c'}, hooks), /兼容/);
+  const forced = await marketInvoke({}, config, 'resolve', {url: 'https://example.org/idx.json', name: 'dsh-c', force: true}, hooks);
+  assert.equal(forced.version, '3.0.0');
   const r = await marketInvoke({}, config, 'agent-install', {name: 'dsh-a', source: 'https://example.org/idx.json'}, hooks);
   assert.equal(r.ok, true, JSON.stringify(r));
   const inst = await marketInvoke({}, config, 'installed', {}, hooks);
