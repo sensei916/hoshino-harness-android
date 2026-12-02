@@ -171,7 +171,7 @@ fun VirtualScreenPage(onBack: () -> Unit) {
                         starting = false
                         if (err != null) toast(context, err)
                     }
-                }, style = BtnStyle.Accent, enabled = !starting)
+                }, style = BtnStyle.Primary, enabled = !starting)
             }
             return@PageScaffold
         }
@@ -222,7 +222,7 @@ fun VirtualScreenPage(onBack: () -> Unit) {
                     when { manual == null -> "接管"; mode == AutoTakeoverModel.Mode.Auto -> "保持接管"; else -> "交还 AI" },
                     { takeover.button() },
                     modifier = Modifier.weight(1f),
-                    style = BtnStyle.Accent,
+                    style = BtnStyle.Primary,
                     enabled = manual != null || handoff == null,
                 )
             }

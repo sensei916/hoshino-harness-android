@@ -25,6 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onFirst
+import app.hoshino.harness.core.DiffLine
+import app.hoshino.harness.core.DiffLineType
+import app.hoshino.harness.core.ApprovalDecision
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithText
@@ -194,11 +198,85 @@ class UiPreviewScreenshots {
         Thread.sleep(500)
         val vm = ChatViewModel(); vm.openSession(sid)
         chat(vm, dark)
-        // 展开第一轮的「过程」，露出思考与工具卡。
-        val groups = compose.onAllNodesWithText("▸ 过程", substring = true, useUnmergedTree = true)
+        shot("02-chat-messages", dark)
+        // 展开第一轮折叠的步骤流（「已完成 N 步 · 用时」）。
+        val groups = compose.onAllNodesWithText("步 · 用时", substring = true, useUnmergedTree = true)
         val top = groups.fetchSemanticsNodes().withIndex().minByOrNull { it.value.boundsInRoot.top }!!.index
         groups[top].performClick()
-        settle(300); shot("02-chat-messages", dark)
+        settle(300); shot("02b-chat-steps-expanded", dark)
+    }
+
+    /** m2.29 Codex 式步骤流（进行中）：思考、读文件、搜索、命令 + 输出尾部、编辑 + diff、点击/输入、内联审批。 */
+    private fun demoSteps(sid: String) = runBlocking {
+        val bus = client.bus
+        val t0 = System.currentTimeMillis() - 83_000
+        bus.emit(HarnessEvent.TurnStarted(sid, "turn-s", t0))
+        bus.emit(HarnessEvent.UserMessage(sid, "us", "把设置页的「审批后折叠」删掉，跑一下单测，然后在手机上打开蓝牙", emptyList<Attachment>()))
+        bus.emit(HarnessEvent.ThinkingDelta(sid, "ths", "**定位设置项**\n\n先搜索「审批后折叠」出现的位置，再改 SettingsScreens.kt，最后跑单测。"))
+        bus.emit(HarnessEvent.ThinkingDone(sid, "ths", 3_100))
+        bus.emit(HarnessEvent.ToolCallStarted(sid, "s1", "bash", "rg 审批后折叠 app/src", "{\"command\":\"rg 审批后折叠 app/src\"}", ToolKind.Bash))
+        bus.emit(HarnessEvent.ToolCallOutput(sid, "s1", "app/src/main/java/ui/settings/SettingsScreens.kt:233:  \"审批后折叠\",\n"))
+        bus.emit(HarnessEvent.ToolCallFinished(sid, "s1", ToolStatus.Success, 0))
+        bus.emit(HarnessEvent.ToolCallStarted(sid, "s2", "read", "read", "{\"path\":\"app/src/main/java/ui/settings/SettingsScreens.kt\"}", ToolKind.Generic))
+        bus.emit(HarnessEvent.ToolCallFinished(sid, "s2", ToolStatus.Success))
+        bus.emit(HarnessEvent.ToolCallStarted(sid, "s3", "edit", "edit", "{\"path\":\"app/src/main/java/ui/settings/SettingsScreens.kt\"}", ToolKind.Edit))
+        bus.emit(HarnessEvent.FileDiff(sid, "d3", "app/src/main/java/ui/settings/SettingsScreens.kt", listOf(
+            DiffLine(DiffLineType.Hunk, "@@ -228,9 +228,0 @@", null, null),
+            DiffLine(DiffLineType.Remove, "        SectionLabel(\"对话\")", 228, null),
+            DiffLine(DiffLineType.Remove, "        GroupCard {", 229, null),
+            DiffLine(DiffLineType.Remove, "            ListRow(\"审批后折叠\", …)", 230, null),
+            DiffLine(DiffLineType.Add, "        // 审批已内联在步骤流里", null, 228),
+        )))
+        bus.emit(HarnessEvent.ToolCallFinished(sid, "s3", ToolStatus.Success))
+        bus.emit(HarnessEvent.ToolCallStarted(sid, "s4", "bash", "./gradlew :app:testDebugUnitTest", "{\"command\":\"./gradlew :app:testDebugUnitTest\"}", ToolKind.Bash))
+        bus.emit(HarnessEvent.ToolCallOutput(sid, "s4", (1..14).joinToString("\n") { "> Task :app:compileDebugKotlin step $it" } + "\nStepModelTest > collapsedTitle PASSED\nStepModelTest > toolVerbs PASSED\nBUILD SUCCESSFUL in 41s"))
+        bus.emit(HarnessEvent.ToolCallFinished(sid, "s4", ToolStatus.Success, 0))
+        bus.emit(HarnessEvent.AssistantDelta(sid, "mid", "单测全过。接下来去手机上打开蓝牙。"))
+        bus.emit(HarnessEvent.AssistantDone(sid, "mid"))
+        bus.emit(HarnessEvent.ToolCallStarted(sid, "s5", "phone_launch_app", "phone_launch_app", "{\"app\":\"设置\"}", ToolKind.Generic))
+        bus.emit(HarnessEvent.ToolCallFinished(sid, "s5", ToolStatus.Success))
+        bus.emit(HarnessEvent.ToolCallStarted(sid, "s6", "phone_tap", "phone_tap", "{\"text\":\"蓝牙\"}", ToolKind.Generic))
+        bus.emit(HarnessEvent.ToolCallFinished(sid, "s6", ToolStatus.Success))
+        bus.emit(HarnessEvent.ToolCallStarted(sid, "s7", "phone_screenshot", "phone_screenshot", "{}", ToolKind.Generic))
+        bus.emit(HarnessEvent.ToolCallFinished(sid, "s7", ToolStatus.Success))
+        bus.emit(HarnessEvent.ToolCallStarted(sid, "s8", "bash", "adb shell svc bluetooth enable", "{\"command\":\"svc bluetooth enable\"}", ToolKind.Bash))
+        bus.emit(HarnessEvent.ApprovalRequested(sid, "aps", "执行命令", "通过 Shizuku 打开蓝牙（会改变系统状态）", "svc bluetooth enable"))
+    }
+
+    @Test fun chatStepsLiveLight() = chatStepsLive(false)
+    @Test fun chatStepsLiveDark() = chatStepsLive(true)
+    private fun chatStepsLive(dark: Boolean) {
+        theme(dark); val sid = demoSessions(); demoSteps(sid)
+        Thread.sleep(500)
+        val vm = ChatViewModel(); vm.openSession(sid)
+        chat(vm, dark)
+        shot("02c-chat-steps-live", dark)
+        // 点开命令那一步看输出尾部
+        compose.onAllNodesWithText("./gradlew", substring = true, useUnmergedTree = true).onFirst().performClick()
+        settle(300); shot("02d-chat-steps-command", dark)
+    }
+
+    @Test fun chatStepsDoneLight() = chatStepsDone(false)
+    @Test fun chatStepsDoneDark() = chatStepsDone(true)
+    private fun chatStepsDone(dark: Boolean) {
+        theme(dark); val sid = demoSessions(); demoSteps(sid)
+        runBlocking {
+            client.bus.emit(HarnessEvent.ApprovalResolved(sid, "aps", ApprovalDecision.AllowOnce))
+            client.bus.emit(HarnessEvent.ToolCallOutput(sid, "s8", "Bluetooth enabled"))
+            client.bus.emit(HarnessEvent.ToolCallFinished(sid, "s8", ToolStatus.Success, 0))
+            client.bus.emit(HarnessEvent.AssistantDelta(sid, "fin", "已完成：\n\n- 删除了设置页的「审批后折叠」（审批现在内联在步骤流里）\n- `:app:testDebugUnitTest` 全部通过\n- 蓝牙已打开"))
+            client.bus.emit(HarnessEvent.AssistantDone(sid, "fin"))
+            client.bus.emit(HarnessEvent.UsageReported(sid, "turn-s", Usage(18_200, 1_340, 9_000, 880, 83_000)))
+            client.bus.emit(HarnessEvent.TurnFinished(sid, "turn-s", cancelled = false))
+        }
+        Thread.sleep(500)
+        val vm = ChatViewModel(); vm.openSession(sid)
+        chat(vm, dark)
+        shot("02e-chat-steps-collapsed", dark)
+        compose.onAllNodesWithText("步 · 用时", substring = true, useUnmergedTree = true).onFirst().performClick()
+        settle(300)
+        compose.onAllNodesWithText("编辑 Settings", substring = true, useUnmergedTree = true).onFirst().performClick()
+        settle(300); shot("02f-chat-steps-diff", dark)
     }
 
     // ---------- 3 侧栏 / 会话列表 ----------

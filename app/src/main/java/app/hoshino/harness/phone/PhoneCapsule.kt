@@ -806,6 +806,8 @@ object PhoneCapsule {
             takeButton.text = when { !manual -> "接管"; autoTakeover.mode == AutoTakeoverModel.Mode.Auto -> "保持接管"; else -> "交还" }
             takeButton.isEnabled = manual || (takeover == null && controller.display.value != null)
             takeButton.alpha = if (takeButton.isEnabled) 1f else 0.4f
+            // m2.29 每屏一个主操作：有「请你决定」时主操作是决定区第一个按钮，接管退为次按钮。
+            ui.restyle(takeButton, if (count > 0 && !manual) CapsuleWidgets.Kind.Secondary else CapsuleWidgets.Kind.Primary)
             tick()
             applyControls()
             actions.removeAllViews()

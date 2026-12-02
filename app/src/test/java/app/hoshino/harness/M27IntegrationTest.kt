@@ -2,7 +2,7 @@ package app.hoshino.harness
 
 import app.hoshino.harness.core.*
 import app.hoshino.harness.ui.chat.ChatRow
-import app.hoshino.harness.ui.chat.ProcessSummary
+import app.hoshino.harness.ui.chat.StepRules
 import app.hoshino.harness.ui.chat.TurnPresenter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -75,11 +75,9 @@ class M27IntegrationTest {
             assertTrue(turn.actions.isEmpty())
             val process = (turn.rows.first { it is ChatRow.ProcessRow } as ChatRow.ProcessRow)
             assertFalse(process.waiting)
-            val summary = ProcessSummary.of(process.items, process.waiting)
+            val summary = StepRules.summary(StepRules.stream(process.items), live = false)
             assertEquals(2, summary.autoApproved)
-            assertTrue(summary.title(0).contains("自动放行 2"))
         }
-        assertEquals("无审批 · 自动放行 2 次工具调用（已记入审计日志）", ProcessSummary.autoApprovalLine(2))
         val tool = s.state(sid).value.items.filterIsInstance<ChatItem.Tool>().first { it.id == "t2" }
         assertTrue(tool.autoApproved)
     }
@@ -90,7 +88,7 @@ class M27IntegrationTest {
             ChatItem.Tool("t", "read", "read", "{}", "", ToolStatus.Success),
             ChatItem.Terminal("b", "ls", "", ToolStatus.Success, 0, autoApproved = false),
         )
-        val summary = ProcessSummary.of(items.drop(1), waiting = false)
+        val summary = StepRules.summary(StepRules.stream(items.drop(1)), live = false)
         assertEquals(0, summary.autoApproved)
         assertFalse(summary.title(0).contains("自动放行"))
     }
@@ -108,7 +106,7 @@ class M27IntegrationTest {
         val process = turn.rows.first { it is ChatRow.ProcessRow } as ChatRow.ProcessRow
         val step = process.items.filterIsInstance<ChatItem.Tool>().single()
         assertEquals(HostedSearchSteps.NAME, step.name)
-        assertEquals(0, ProcessSummary.of(process.items, process.waiting).autoApproved)
+        assertEquals(0, StepRules.summary(StepRules.stream(process.items), live = false).autoApproved)
     }
 
     @Test fun rewritingDeliveriesAfterDeletingASessionKeepsTurnFieldsOfOthers() {

@@ -247,7 +247,7 @@ fun HButton(
 ) {
     val c = HoshinoTheme.colors
     val (bg, fg) = when (style) {
-        BtnStyle.Primary -> c.text to c.bg
+        BtnStyle.Primary -> c.primary to c.onPrimary
         BtnStyle.Accent -> c.accent to c.onAccent
         BtnStyle.Secondary -> c.fill to c.text
         BtnStyle.Ghost -> Color.Transparent to c.accent
@@ -571,7 +571,7 @@ fun tileTint(@Suppress("UNUSED_PARAMETER") key: String): Color = Color.Unspecifi
 @Composable
 fun IconTile(icon: ImageVector, tint: Color, modifier: Modifier = Modifier, size: Dp = 30.dp) {
     val c = HoshinoTheme.colors
-    Box(modifier.size(size).clip(HoshinoShapes.tile).background(if (c.isDark) c.surface2 else Color(0xFFF2F2F7)), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).clip(HoshinoShapes.tile).background(c.fill), contentAlignment = Alignment.Center) {
         Icon(icon, null, Modifier.size(size * 0.6f), tint = if (tint == Color.Unspecified) c.accent else tint)
     }
 }
@@ -707,7 +707,7 @@ fun EmptyState(title: String, modifier: Modifier = Modifier, subtitle: String? =
             Box(
                 Modifier.size(76.dp).graphicsLayer { translationY = (float?.value ?: 0f) * 3.dp.toPx() }
                     .clip(CircleShape)
-                    .background(if (c.isDark) c.surface2 else Color(0xFFF2F2F7)),
+                    .background(c.fill),
                 contentAlignment = Alignment.Center,
             ) {
                 HIcon(icon, size = 32.dp, tint = c.accent)

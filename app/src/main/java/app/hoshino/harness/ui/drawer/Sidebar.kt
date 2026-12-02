@@ -153,19 +153,18 @@ fun Sidebar(
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             item {
-                // m2.21：「新对话」做成实色强调胶囊卡（apple.com 主按钮），按压弹簧缩放。
+                // m2.29：「新对话」= 侧栏唯一主操作：浅灰实色填充 + 墨色字 + 蓝色图标点缀，无阴影。
                 val newInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 Row(
                     Modifier.padding(horizontal = 12.dp).fillMaxWidth().heightIn(min = 48.dp)
                         .pressScale(newInteraction)
-                        .shadow(if (c.isDark) 0.dp else 4.dp, HoshinoShapes.card, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.08f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.10f))
-                        .clip(HoshinoShapes.card)
-                        .background(c.accent).clickable(newInteraction, androidx.compose.foundation.LocalIndication.current, role = androidx.compose.ui.semantics.Role.Button, onClick = onNewSession).padding(horizontal = 14.dp),
+                        .clip(HoshinoShapes.pill)
+                        .background(c.fill).clickable(newInteraction, androidx.compose.foundation.LocalIndication.current, role = androidx.compose.ui.semantics.Role.Button, onClick = onNewSession).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HIcon(HIcons.Edit2, size = 18.dp, tint = c.onAccent)
+                    HIcon(HIcons.Edit2, size = 18.dp, tint = c.accent)
                     Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.new_session), style = t.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = c.onAccent)
+                    Text(stringResource(R.string.new_session), style = t.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = c.text)
                 }
                 Spacer(Modifier.height(10.dp))
                 val navItems=ordered(listOf(

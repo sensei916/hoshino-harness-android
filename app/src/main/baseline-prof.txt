@@ -1,0 +1,21 @@
+# m2.29 Baseline Profile（手写规则，AGP 打包时编进 APK 的 assets/dexopt/baseline.prof；
+# Compose 依赖自带 androidx.profileinstaller，侧载安装后首次启动即在后台 dex2oat 这些热路径）。
+# 热路径：启动（Application / MainActivity / 主题）、对话页（消息列表、步骤流、Markdown、输入栏）、会话归约、侧栏、悬浮层。
+HSPLapp/hoshino/harness/HoshinoApplication;->**(**)**
+HSPLapp/hoshino/harness/MainActivity;->**(**)**
+HSPLapp/hoshino/harness/MainActivity$**;->**(**)**
+HSPLapp/hoshino/harness/core/SessionStore;->**(**)**
+HSPLapp/hoshino/harness/core/SessionState;->**(**)**
+HSPLapp/hoshino/harness/core/StreamText;->**(**)**
+HSPLapp/hoshino/harness/core/ChatItem**;->**(**)**
+HSPLapp/hoshino/harness/core/OutputTail;->**(**)**
+HSPLapp/hoshino/harness/ui/theme/**;->**(**)**
+HSPLapp/hoshino/harness/ui/components/**;->**(**)**
+HSPLapp/hoshino/harness/ui/chat/**;->**(**)**
+HSPLapp/hoshino/harness/ui/drawer/**;->**(**)**
+HSPLapp/hoshino/harness/ui/HoshinoApp**;->**(**)**
+HSPLapp/hoshino/harness/ui/AppViewModel**;->**(**)**
+HSPLapp/hoshino/harness/phone/CapsuleViews**;->**(**)**
+HSPLapp/hoshino/harness/phone/CapsuleStyle**;->**(**)**
+HSPLapp/hoshino/harness/phone/OverlayMotion**;->**(**)**
+Lapp/hoshino/harness/**;

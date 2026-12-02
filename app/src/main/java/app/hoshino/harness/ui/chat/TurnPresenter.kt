@@ -11,7 +11,8 @@ import app.hoshino.harness.core.TurnMark
 import java.util.IdentityHashMap
 
 /**
- * 一轮的展示结构：用户消息 → 过程组（思考/工具/中间回复/已处理审批）→ 待处理动作卡 → 最终回答 → 交付文件 → 用量。
+ * 一轮的展示结构（m2.29 Codex 式）：用户消息 → 步骤流（思考/工具/命令/改文件/中间回复/审批/提问，按发生顺序，
+ * 审批与提问内联在流里）→ 最终回答 → 交付文件 → 用量。[actions] 是流里仍待用户处理的条目（待审批、待回答、待确认的 diff）。
  * [rows] 是这一轮在消息列表里的行（显示顺序），每行一个 LazyColumn item，带稳定 key 与 contentType。
  */
 @Immutable
@@ -37,8 +38,20 @@ sealed interface ChatRow {
         override val contentType get() = "user"
     }
 
+    /**
+     * 一轮的步骤流。[live] = 这一轮仍在运行（展开、实时更新）；结束后折叠成「已完成 N 步 · 用时」。
+     * [startedAt]/[finishedAt] 来自轮次标记，[durationMs] 优先用内核报的本轮用时。
+     */
     @Immutable
-    data class ProcessRow(val turnKey: String, val items: List<ChatItem>, val waiting: Boolean) : ChatRow {
+    data class ProcessRow(
+        val turnKey: String,
+        val items: List<ChatItem>,
+        val waiting: Boolean,
+        val live: Boolean = false,
+        val startedAt: Long = 0L,
+        val finishedAt: Long = 0L,
+        val durationMs: Long = 0L,
+    ) : ChatRow {
         override val key get() = "p:$turnKey"
         override val contentType get() = "process"
     }
@@ -70,7 +83,10 @@ sealed interface ChatRow {
  * 纯 Kotlin，无 Compose 依赖，可在 JVM 单测里断言重算次数。
  */
 class TurnPresenter {
-    private class Entry(val collapse: Boolean, val files: List<DeliveredFile>, val presentation: TurnPresentation)
+    private class Entry(val collapse: Boolean, val files: List<DeliveredFile>, val timing: Timing, val presentation: TurnPresentation)
+
+    /** 本轮是否在跑、开始/结束时刻（参与缓存判定：轮次结束时条目实例可能不变，但要从「进行中」变成折叠）。 */
+    data class Timing(val live: Boolean = false, val startedAt: Long = 0L, val finishedAt: Long = 0L)
 
     private var cache = IdentityHashMap<TurnItems, Entry>()
     private var lastDeliveries: List<DeliveredFile>? = null
@@ -95,11 +111,17 @@ class TurnPresenter {
         turns.lastOrNull()?.let { last -> if (cache[last] == null) cache.entries.firstOrNull { it.key.key == last.key }?.let { previousByKey[last.key] = it.value.presentation } }
         val next = IdentityHashMap<TurnItems, Entry>(turns.size * 2)
         val out = ArrayList<TurnPresentation>(turns.size)
+        // 一组可能对应多个 dsh 轮次（插话）：开始取最早，结束取最晚。
+        val marksByGroup = HashMap<String, TurnMark>(state.turnMarks.size * 2)
+        for (m in state.turnMarks) { val o = marksByGroup[m.groupKey]; marksByGroup[m.groupKey] = if (o == null) m else o.copy(startedAt = minOf(o.startedAt, m.startedAt), finishedAt = maxOf(o.finishedAt, m.finishedAt)) }
+        val lastKey = turns.lastOrNull()?.key
         for (group in turns) {
             val files = placement[group.key].orEmpty()
+            val mark = marksByGroup[group.key]
+            val timing = Timing(state.running && group.key == lastKey, mark?.startedAt ?: 0L, if (state.running && group.key == lastKey) 0L else mark?.finishedAt ?: 0L)
             val hit = cache[group]
-            val entry = if (hit != null && hit.collapse == collapseApprovals && hit.files == files) hit
-            else Entry(collapseApprovals, files, reuseRows(previousByKey[group.key], presentTurn(group, files, collapseApprovals)).also { turnsComputed++ })
+            val entry = if (hit != null && hit.collapse == collapseApprovals && hit.files == files && hit.timing == timing) hit
+            else Entry(collapseApprovals, files, timing, reuseRows(previousByKey[group.key], presentTurn(group, files, collapseApprovals, timing)).also { turnsComputed++ })
             next[group] = entry
             out.add(entry.presentation)
         }
@@ -117,10 +139,17 @@ class TurnPresenter {
     }
 
     companion object {
-        fun presentTurn(group: TurnItems, files: List<DeliveredFile>, collapseApprovals: Boolean): TurnPresentation {
+        /**
+         * m2.29：除用户消息、最终回答（最后一条助手消息，且其后没有别的过程步骤）与用量外，全部按发生顺序进步骤流；
+         * 审批 / 提问 / 待确认 diff 内联在流里（[TurnPresentation.actions] 仍列出待处理的，供通知与测试使用）。
+         * [collapseApprovals] 保留签名兼容旧调用，已不影响布局（处理过的审批在流里就是一行）。
+         */
+        fun presentTurn(group: TurnItems, files: List<DeliveredFile>, @Suppress("UNUSED_PARAMETER") collapseApprovals: Boolean, timing: Timing = Timing()): TurnPresentation {
             val items = group.items
             val user = items.firstOrNull() as? ChatItem.User
-            val final = items.lastOrNull { it is ChatItem.Assistant }
+            val lastAssistant = items.indexOfLast { it is ChatItem.Assistant }
+            // 回答之后若还有过程步骤（模型说完一句又去调工具），它只是中间回复，留在流里。
+            val final = if (lastAssistant >= 0 && items.subList(lastAssistant + 1, items.size).all { it is ChatItem.UsageFooter || it is ChatItem.Notice }) items[lastAssistant] else null
             val actions = ArrayList<ChatItem>()
             val finals = ArrayList<ChatItem>()
             val process = ArrayList<ChatItem>()
@@ -128,16 +157,18 @@ class TurnPresenter {
                 when {
                     item === user -> Unit
                     item === final || item is ChatItem.UsageFooter -> finals.add(item)
-                    item is ChatItem.Approval -> if (collapseApprovals && item.decision != null) process.add(item) else actions.add(item)
-                    item is ChatItem.Question || item is ChatItem.Diff && item.state == DiffState.Pending -> actions.add(item)
-                    else -> process.add(item)
+                    else -> {
+                        process.add(item)
+                        if (item is ChatItem.Approval && item.decision == null || item is ChatItem.Question && item.answer == null || item is ChatItem.Diff && item.state == DiffState.Pending) actions.add(item)
+                    }
                 }
             }
-            val waiting = actions.any { it is ChatItem.Approval && it.decision == null }
+            val waiting = actions.isNotEmpty()
+            val usage = finals.filterIsInstance<ChatItem.UsageFooter>().lastOrNull()?.usage?.durationMs ?: 0L
             val rows = ArrayList<ChatRow>(items.size + 2)
             user?.let { rows.add(ChatRow.UserRow(group.key, it)) }
-            if (process.isNotEmpty()) rows.add(ChatRow.ProcessRow(group.key, process, waiting))
-            actions.forEach { rows.add(ChatRow.ItemRow(group.key, it)) }
+            if (process.any { it !is ChatItem.Notice } || timing.live && user != null) rows.add(ChatRow.ProcessRow(group.key, process, waiting, timing.live, timing.startedAt, timing.finishedAt, usage))
+            else process.forEach { rows.add(ChatRow.ItemRow(group.key, it)) }
             // 文件卡紧跟最终回答，在用量脚注之前。
             var filesPlaced = files.isEmpty()
             for (item in finals) {

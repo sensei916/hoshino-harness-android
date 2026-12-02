@@ -142,4 +142,8 @@ object HIcons {
     val Sort by lazy { line("sort", "M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4") }
     val Flag by lazy { line("flag", "M5 21V4M5 4h11l-2 4 2 4H5") }
     val Edit2 by lazy { line("pen_square", "M4 4h9M4 4v16h16v-9M17 3l4 4-9 9H8v-4z") }
+    /** m2.29 步骤流：点击（手指 + 触点）。 */
+    val Tap by lazy { line("Tap", "M9 11V5.5a1.5 1.5 0 0 1 3 0V11 M12 10.5a1.5 1.5 0 0 1 3 0V12 M15 11.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a5 5 0 0 1-4.2-2.3L4.6 14.9a1.5 1.5 0 0 1 2.4-1.8L9 15V11") }
+    /** m2.29 步骤流：输入文字（键盘）。 */
+    val Keyboard by lazy { line("Keyboard", "M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z M7 10h.01 M10.5 10h.01 M14 10h.01 M17 10h.01 M8 14h8") }
 }

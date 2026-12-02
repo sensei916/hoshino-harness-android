@@ -140,3 +140,47 @@ fun Modifier.appear(index: Int = 0, distance: Dp = 14.dp, key: Any? = null): Mod
         if (level == MotionLevel.Rich) { val sc = 0.97f + 0.03f * p; scaleX = sc; scaleY = sc }
     }
 }
+
+/**
+ * m2.29 统一运动令牌：全 App 只用这几档时长与曲线（动效强度四档只缩放时长）。
+ * 规则：只动 graphicsLayer（alpha / translation / scale / rotation）或 draw 阶段；不做高度动画、不做 animateContentSize；
+ * 每个过渡回答一个问题（出现了什么 / 从哪来），能不动就不动。
+ */
+object MotionTokens {
+    /** 按压、勾选、图标旋转。 */
+    const val QUICK = 120
+    /** 淡入淡出、展开内容出现。 */
+    const val SHORT = 180
+    /** 面板与卡片出现。 */
+    const val MEDIUM = 240
+    /** 页面推入推出（弹簧时长参考值）。 */
+    const val LONG = 320
+    /** 出现用减速（快进慢停）。 */
+    val Enter: Easing = HoshinoMotion.Decelerate
+    /** 离开用加速（慢起快走）。 */
+    val Exit: Easing = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+    /** 展开内容出现时的下移距离。 */
+    val RevealDistance: Dp = 4.dp
+}
+
+/**
+ * 展开内容出现：淡入 + 自上 4dp 落下（[MotionTokens.SHORT]，减速）。每次进入组合播一次，只动 graphicsLayer，不动高度。
+ */
+fun Modifier.reveal(): Modifier = composed {
+    val level = LocalMotion.current
+    if (!level.enabled) return@composed this
+    val p = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { p.animateTo(1f, HoshinoMotion.tween(level, MotionTokens.SHORT, MotionTokens.Enter)) }
+    graphicsLayer {
+        val v = p.value
+        alpha = v
+        translationY = (v - 1f) * MotionTokens.RevealDistance.toPx()
+    }
+}
+
+/** 展开箭头：0°（收起，朝右）→ 90°（展开，朝下），在 draw 阶段读角度，不重组。 */
+fun Modifier.disclosure(open: Boolean): Modifier = composed {
+    val level = LocalMotion.current
+    val angle by animateFloatAsState(if (open) 90f else 0f, HoshinoMotion.tween(level, MotionTokens.QUICK + 60, HoshinoMotion.Standard), label = "disclosure")
+    graphicsLayer { rotationZ = angle }
+}

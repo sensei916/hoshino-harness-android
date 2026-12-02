@@ -214,7 +214,7 @@ fun AppearanceScreen(app: AppViewModel, onBack: () -> Unit) {
         SectionLabel("代码字号 · ${(13 * prefs.codeScale).toInt()}")
         Column(Modifier.padding(horizontal = 20.dp)) {
             HSlider(prefs.codeScale, { app.setCodeScale(it) }, 0.85f..1.3f, steps = 3)
-            Text("val client = FakeHarnessClient()", style = t.code, color = c.text)
+            Text("$ ls -la  ·  编辑 Foo.kt +12 −3", style = t.code, color = c.text)
         }
         SectionLabel("语言")
         Segmented(
@@ -224,17 +224,6 @@ fun AppearanceScreen(app: AppViewModel, onBack: () -> Unit) {
             onSelect = { app.setLanguage(it) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
-        Text("English 文案需在 res/values-en/strings.xml 中补充。", style = t.caption, color = c.text3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        // M2.7：对话显示
-        SectionLabel("对话")
-        val collapseApprovals by ChatDisplayPrefs.collapseApprovals.collectAsStateWithLifecycle()
-        GroupCard {
-            ListRow(
-                "审批后折叠",
-                subtitle = "处理过的审批卡从对话中消失，只在该轮「过程」里留一行小字；关闭则保留卡片（旧样式）",
-                trailing = { HSwitch(collapseApprovals, { ChatDisplayPrefs.setCollapseApprovals(it) }) },
-            )
-        }
     }
 }
 

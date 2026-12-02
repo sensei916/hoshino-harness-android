@@ -48,6 +48,9 @@ sealed interface ChatItem {
         val callId: String? = null,
         /** 无审批模式下自动放行（M2.7）：过程组里显示一行审计。 */
         val autoApproved: Boolean = false,
+        /** m2.29：开始时刻（归约时打点，0 = 未知）与耗时（结束时写入）。步骤流显示「进行中 3s / 完成 1.2s」。 */
+        val startedAt: Long = 0L,
+        val durationMs: Long = 0L,
     ) : ChatItem {
         val outputTruncated: Boolean get() = outputLength > output.length
     }
@@ -62,6 +65,9 @@ sealed interface ChatItem {
         val autoApproved: Boolean,
         val outputLength: Long = output.length.toLong(),
         val callId: String? = null,
+        /** m2.29：同 [Tool.startedAt] / [Tool.durationMs]。 */
+        val startedAt: Long = 0L,
+        val durationMs: Long = 0L,
     ) : ChatItem {
         val outputTruncated: Boolean get() = outputLength > output.length
     }
@@ -118,7 +124,7 @@ class TurnItems(val key: String, val items: List<ChatItem>) {
 
 /** 一次 dsh 轮次（turn/start）落在哪个展示分组上，以及它的开始时间。 */
 @Immutable
-data class TurnMark(val turnId: String, val groupKey: String, val startedAt: Long)
+data class TurnMark(val turnId: String, val groupKey: String, val startedAt: Long, val finishedAt: Long = 0L)
 
 @Immutable
 data class SessionState(
@@ -168,7 +174,10 @@ class SessionStore(
     private val maxRetainedSessions: Int = 4,
     private val coalesceMs: Long = 32,
     private val maxTrajectoryEntries: Int = 1000,
+    /** 步骤计时的时钟（测试可注入）。 */
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    private fun elapsed(startedAt: Long): Long = if (startedAt <= 0L) 0L else (clock() - startedAt).coerceAtLeast(0L)
 
     private val statesLock = Any()
     /** 访问顺序的 LinkedHashMap = LRU。 */
@@ -375,7 +384,7 @@ class SessionStore(
         is HarnessEvent.ContextInjected -> s.traj(TrajSource.Context, e.label, e.content)
         is HarnessEvent.ThinkingDelta ->
             if (s.find(e.id) != null) s.replace(e.id) { if (it is ChatItem.Thinking) it.copy(content = it.content.append(e.delta)) else it }
-            else s.append(ChatItem.Thinking(e.id, StreamText.of(e.delta), true, System.currentTimeMillis(), 0L))
+            else s.append(ChatItem.Thinking(e.id, StreamText.of(e.delta), true, clock(), 0L))
         is HarnessEvent.ThinkingDone -> {
             val t = s.find(e.id)?.let { (g, i) -> s.turns[g].items[i] } as? ChatItem.Thinking
             s.replace(e.id) { if (it is ChatItem.Thinking) it.copy(running = false, durationMs = e.durationMs) else it }
@@ -391,9 +400,9 @@ class SessionStore(
         }
         is HarnessEvent.ToolCallStarted -> {
             val item: ChatItem = if (e.kind == ToolKind.Bash) {
-                ChatItem.Terminal(e.id, e.summary, "", ToolStatus.Running, null, e.autoApproved, callId = e.callId)
+                ChatItem.Terminal(e.id, e.summary, "", ToolStatus.Running, null, e.autoApproved, callId = e.callId, startedAt = clock())
             } else {
-                ChatItem.Tool(e.id, e.name, e.summary, OutputTail.head(e.input), "", ToolStatus.Running, inputLength = e.input.length.toLong(), callId = e.callId, autoApproved = e.autoApproved)
+                ChatItem.Tool(e.id, e.name, e.summary, OutputTail.head(e.input), "", ToolStatus.Running, inputLength = e.input.length.toLong(), callId = e.callId, autoApproved = e.autoApproved, startedAt = clock())
             }
             s.append(item).copy(stats = s.stats.copy(toolCalls = s.stats.toolCalls + 1))
                 .traj(TrajSource.ToolCall, e.name, e.input)
@@ -410,8 +419,8 @@ class SessionStore(
             var total = 0L
             s.replace(e.id) {
                 when (it) {
-                    is ChatItem.Tool -> it.copy(status = e.status).also { t -> out = t.output; total = t.outputLength }
-                    is ChatItem.Terminal -> it.copy(status = e.status, exitCode = e.exitCode).also { t -> out = t.output; total = t.outputLength }
+                    is ChatItem.Tool -> it.copy(status = e.status, durationMs = elapsed(it.startedAt)).also { t -> out = t.output; total = t.outputLength }
+                    is ChatItem.Terminal -> it.copy(status = e.status, exitCode = e.exitCode, durationMs = elapsed(it.startedAt)).also { t -> out = t.output; total = t.outputLength }
                     else -> it
                 }
             }.traj(TrajSource.ToolResult, "结果 · ${e.status.label}" + if (total > out.length) " · 共 $total 字符（内存保留末尾）" else "", out)
@@ -470,13 +479,16 @@ class SessionStore(
                     when (it) {
                         is ChatItem.Thinking -> if (it.running) it.copy(running = false) else it
                         is ChatItem.Assistant -> if (it.streaming) it.copy(streaming = false) else it
-                        is ChatItem.Tool -> if (it.status == ToolStatus.Running) it.copy(status = ToolStatus.Failed) else it
-                        is ChatItem.Terminal -> if (it.status == ToolStatus.Running) it.copy(status = ToolStatus.Failed) else it
+                        is ChatItem.Tool -> if (it.status == ToolStatus.Running) it.copy(status = ToolStatus.Failed, durationMs = elapsed(it.startedAt)) else it
+                        is ChatItem.Terminal -> if (it.status == ToolStatus.Running) it.copy(status = ToolStatus.Failed, durationMs = elapsed(it.startedAt)) else it
                         else -> it
                     }
                 })
             }
-            val base = s.copy(turns = turns, running = false, currentTurnId = null, pendingTurn = null)
+            val now = clock()
+            val marks = if (s.turnMarks.none { it.turnId == e.turnId && it.finishedAt == 0L }) s.turnMarks
+                else s.turnMarks.map { if (it.turnId == e.turnId && it.finishedAt == 0L) it.copy(finishedAt = now) else it }
+            val base = s.copy(turns = turns, running = false, currentTurnId = null, pendingTurn = null, turnMarks = marks)
             if (e.cancelled) base.append(ChatItem.Notice("stop-${e.turnId}", "已停止本轮运行")) else base
         }
     }

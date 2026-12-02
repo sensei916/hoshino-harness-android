@@ -519,13 +519,9 @@ private fun Hero(
         verticalArrangement = Arrangement.Center,
     ) {
         Spacer(Modifier.height(40.dp))
-        Box(Modifier.size(112.dp).appear(0), contentAlignment = Alignment.Center) {
-            val glow = if (motion.enabled) rememberInfiniteTransition(label = "hero-glow").animateFloat(0.85f, 1.12f, infiniteRepeatable(tween(2800, easing = app.hoshino.harness.ui.theme.HoshinoMotion.Standard), RepeatMode.Reverse), label = "glow") else null
-            Box(
-                Modifier.fillMaxSize().graphicsLayer { val g = glow?.value ?: 1f; scaleX = g; scaleY = g }
-                    .background(Brush.radialGradient(listOf(c.accent.copy(alpha = if (c.isDark) 0.14f else 0.08f), Color.Transparent)), CircleShape),
-            )
-            Box(Modifier.size(68.dp).shadow(if (c.isDark) 0.dp else 8.dp, RoundedCornerShape(20.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.10f)).clip(RoundedCornerShape(20.dp)).background(c.surface), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(88.dp).appear(0), contentAlignment = Alignment.Center) {
+            // m2.29：去掉呼吸光晕与阴影（不做华丽渐变）：白卡细描边托住标志。
+            Box(Modifier.size(68.dp).clip(RoundedCornerShape(20.dp)).background(c.surface).border(androidx.compose.ui.unit.Dp.Hairline, c.edge, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
                 HoshinoMark(44.dp)
             }
         }
@@ -650,7 +646,7 @@ fun MessageList(state: app.hoshino.harness.core.SessionState, actions: MessageAc
     val scope = rememberCoroutineScope()
     val presenter = remember(sessionId) { TurnPresenter() }
     val collapse by ChatDisplayPrefs.collapseApprovals.collectAsStateWithLifecycle()
-    val turns = remember(presenter, state.turns, state.deliveries, state.turnMarks, collapse) { presenter.present(state, collapse) }
+    val turns = remember(presenter, state.turns, state.deliveries, state.turnMarks, state.running, collapse) { presenter.present(state, collapse) }
     val rows = remember(turns) { flattenRowsReversed(turns) }
     val custom by Hoshino.client.uiCustomization.collectAsStateWithLifecycle()
     val processDisplay = remember(custom) {
@@ -716,7 +712,7 @@ private fun ChatRowView(row: ChatRow, actions: MessageActions, process: ProcessD
     LocalRecomposeProbe.current?.let { probe -> androidx.compose.runtime.SideEffect { probe(row.key) } }
     when (row) {
         is ChatRow.UserRow -> ChatItemView(row.item, actions)
-        is ChatRow.ProcessRow -> ProcessTimeline(row, actions, process.display, process.types)
+        is ChatRow.ProcessRow -> StepStream(row, actions, process.display)
         is ChatRow.ItemRow -> ChatItemView(row.item, actions)
         is ChatRow.FilesRow -> DeliveredFiles(row.files)
     }

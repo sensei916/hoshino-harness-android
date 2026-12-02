@@ -28,7 +28,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 /**
- * 设计 Token（m2.21 重做）：配色参考 Mika（Colors.kt：近白页面 + 纯白卡片 + 三级墨色 + 淡强调底）与 apple.com
+ * m2.29 全局主题（按 docs/m2.27-overlay-rewrite.md 第五节定稿令牌）：浅色页面与卡片都是白，卡片靠 8% 黑细描边分层；
+ * 唯一主操作用墨色 [HoshinoColors.primary]；蓝色 [HoshinoColors.accent] 只作点缀（图标、链接、选中态、发送键、进度）；
+ * 填充 [HoshinoColors.fill] 为实色（浅 #F2F2F7 / 深 #2C2C2E：次按钮、输入框、用户气泡、代码底）。深色对应近黑。
+ * 不做毛玻璃、星空紫、华丽渐变、彩色阴影。
+ *
+ * 旧注释（m2.21）：：配色参考 Mika（Colors.kt：近白页面 + 纯白卡片 + 三级墨色 + 淡强调底）与 apple.com
  * （#F5F5F7 页面、#1D1D1F 正文、#6E6E73 次要、#0071E3 链接蓝）。插件 UI 也应通过 HoshinoTheme.colors 取色。
  * 新增的 token 都有默认值，旧代码的 copy()/构造不受影响。
  */
@@ -48,12 +53,15 @@ data class HoshinoColors(
     val warning: Color,
     val danger: Color,
     val isDark: Boolean,
-    /** 浅填充：次按钮、分段控件底、输入框底（Mika fill）。 */
-    val fill: Color = if (isDark) Color(0x14FFFFFF) else Color(0x0A000000),
-    /** 卡片细描边（比 line 更淡；深色下卡片只靠它）。 */
-    val edge: Color = if (isDark) Color(0x12FFFFFF) else Color(0x0B000000),
-    /** 卡片/悬浮元素的阴影色；深色下透明（只用描边）。 */
-    val shadow: Color = if (isDark) Color.Transparent else Color(0xFF000000),
+    /** 实色填充：次按钮、分段控件底、输入框、用户气泡、代码底（m2.29：不再半透明，白底上更干净）。 */
+    val fill: Color = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7),
+    /** 卡片细描边：浅 8% 黑 / 深 10% 白（白卡压白页靠它）。 */
+    val edge: Color = if (isDark) Color(0x1AFFFFFF) else Color(0x14000000),
+    /** 卡片阴影色。m2.29 起全局不用阴影（平面 + 描边），保留字段兼容插件。 */
+    val shadow: Color = Color.Transparent,
+    /** 唯一主操作（墨色实心）：浅 #1D1D1F 白字 / 深 #F5F5F7 黑字。 */
+    val primary: Color = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1D1D1F),
+    val onPrimary: Color = if (isDark) Color(0xFF000000) else Color(0xFFFFFFFF),
     /** 助手回答气泡底（Mika answer）。 */
     val answer: Color = if (isDark) Color(0xFF1C1C1F) else Color(0xFFF2F2F5),
     val successSoft: Color = success.copy(alpha = if (isDark) 0.16f else 0.12f),
@@ -62,30 +70,30 @@ data class HoshinoColors(
 )
 
 val LightHoshinoColors = HoshinoColors(
-    bg = Color(0xFFF5F5F7),
+    bg = Color(0xFFFFFFFF),
     surface = Color(0xFFFFFFFF),
-    surface2 = Color(0xFFEFEFF2),
-    line = Color(0xFFE8E8ED),
+    surface2 = Color(0xFFF2F2F7),
+    line = Color(0xFFEBEBEF),
     text = Color(0xFF1D1D1F),
     text2 = Color(0xFF6E6E73),
     text3 = Color(0xFF9E9EA4),
     accent = Color(0xFF0071E3),
-    accentSoft = Color(0x120071E3),
+    accentSoft = Color(0x140071E3),
     onAccent = Color(0xFFFFFFFF),
     success = Color(0xFF248A3D),
-    warning = Color(0xFFB25000),
-    danger = Color(0xFFD70015),
+    warning = Color(0xFFF08A00),
+    danger = Color(0xFFE0302A),
     isDark = false,
 )
 
 val DarkHoshinoColors = HoshinoColors(
     bg = Color(0xFF0B0B0C),
-    surface = Color(0xFF1C1C1E),
+    surface = Color(0xFF161618),
     surface2 = Color(0xFF2C2C2E),
-    line = Color(0xFF2C2C2E),
+    line = Color(0xFF26262A),
     text = Color(0xFFF5F5F7),
     text2 = Color(0xFFA1A1A6),
-    text3 = Color(0xFF7C7C80),
+    text3 = Color(0xFF6E6E73),
     accent = Color(0xFF0A84FF),
     accentSoft = Color(0x240A84FF),
     onAccent = Color(0xFFFFFFFF),
@@ -137,10 +145,12 @@ fun hoshinoType(bodyScale: Float = 1f, codeScale: Float = 1f): HoshinoType {
     )
 }
 
-/** 圆角（Mika Tokens + iOS 连续圆角感）：小控件 10，卡片/输入框 18，大容器 24，弹层顶 28，胶囊 999。 */
+/** 圆角（m2.29 令牌）：小控件/代码底 10，卡片 24，chip 20，弹层顶 28，按钮全圆。 */
 object HoshinoShapes {
     val small = RoundedCornerShape(10.dp)
-    val card = RoundedCornerShape(18.dp)
+    val card = RoundedCornerShape(24.dp)
+    /** chip / 附件 / 小标签容器。 */
+    val chip = RoundedCornerShape(20.dp)
     val sheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val large = RoundedCornerShape(24.dp)
     val pill = RoundedCornerShape(999.dp)
@@ -198,7 +208,7 @@ fun HoshinoTheme(
     val original = if(accent==null)base else base.copy(accent=accent,accentSoft=accent.copy(alpha=if(dark)0.12f else 0.08f),onAccent=if(accent.luminance()>0.5f)Color.Black else Color.White)
     val colors=tokens?.optJSONObject("colors")
     fun color(key:String,fallback:Color)=runCatching{Color(android.graphics.Color.parseColor(colors?.optString(key)))}.getOrDefault(fallback)
-    val c=original.copy(bg=color("bg",original.bg),surface=color("surface",original.surface),surface2=color("surface2",original.surface2),line=color("line",original.line),text=color("text",original.text),text2=color("text2",original.text2),text3=color("text3",original.text3),accent=color("accent",original.accent),accentSoft=color("accentSoft",original.accentSoft),onAccent=color("onAccent",original.onAccent),success=color("success",original.success),warning=color("warning",original.warning),danger=color("danger",original.danger))
+    val c=original.copy(bg=color("bg",original.bg),surface=color("surface",original.surface),surface2=color("surface2",original.surface2),line=color("line",original.line),text=color("text",original.text),text2=color("text2",original.text2),text3=color("text3",original.text3),accent=color("accent",original.accent),accentSoft=color("accentSoft",original.accentSoft),onAccent=color("onAccent",original.onAccent),success=color("success",original.success),warning=color("warning",original.warning),danger=color("danger",original.danger),primary=color("primary",original.primary),onPrimary=color("onPrimary",original.onPrimary),fill=color("fill",original.fill))
     val type = hoshinoType((tokens?.optDouble("bodyScale",bodyScale.toDouble())?.toFloat()?:bodyScale).coerceIn(0.8f,1.5f),(tokens?.optDouble("codeScale",codeScale.toDouble())?.toFloat()?:codeScale).coerceIn(0.8f,1.5f))
 
     val scheme = if (dark) {
