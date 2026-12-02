@@ -71,4 +71,15 @@ export function apply(ctx:Context):void {
     output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
     execute:(async(args:Data,exec:any)=>out(await ctx.androidBridge.call('notifications',{sessionId:exec.agent?.id??'',...args},exec.signal))) as any,
   }));
+
+  ctx.tools.register(defineTool({
+    name:'phone_intent',
+    description:'Do things through Android system actions, without driving the UI: open_url (url, optional package), dial (number; opens dialer, does not call), sms (number, text: opens a draft), email (to, subject, text: draft), map (query), navigate (destination), alarm (time "HH:MM", label; set silently), timer (seconds or minutes, label), calendar_event (title, start_ms, end_ms, location, description: opens the prefilled event), share (text: system share sheet), settings (page: wifi, bluetooth, display, sound, battery, location, apps, notifications, accessibility, developer, vpn, overlay, battery_optimization, default_apps, input, ... ; op=list_settings lists all), app_info (package: app details page), camera (mode photo|video), copy (text: put on the clipboard), intent (raw: action, data, package, type, extras{}). Faster and more reliable than tapping through an app. Drafts are never sent: the user taps send.',
+    parameters:{op:{type:'string',enum:['open_url','dial','sms','email','map','navigate','alarm','timer','calendar_event','share','settings','list_settings','app_info','camera','copy','intent'],required:true},
+      url:{type:'string'},number:{type:'string'},to:{type:'string'},subject:{type:'string'},text:{type:'string'},query:{type:'string'},destination:{type:'string'},time:{type:'string'},label:{type:'string'},
+      seconds:{type:'number'},minutes:{type:'number'},title:{type:'string'},start_ms:{type:'number'},end_ms:{type:'number'},location:{type:'string'},description:{type:'string'},page:{type:'string'},
+      package:{type:'string'},mode:{type:'string'},action:{type:'string'},data:{type:'string'},type:{type:'string'},extras:{type:'object',additionalProperties:true}} as any,
+    output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
+    execute:(async(args:Data,exec:any)=>out(await ctx.androidBridge.call('intents',{sessionId:exec.agent?.id??'',...args},exec.signal))) as any,
+  }));
 }

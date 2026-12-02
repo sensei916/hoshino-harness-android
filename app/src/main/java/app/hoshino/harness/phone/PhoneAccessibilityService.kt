@@ -69,7 +69,8 @@ class PhoneAccessibilityService : AccessibilityService() {
         val displayId = displayOf(event)
         if (displayId == Display.DEFAULT_DISPLAY && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = event.packageName?.toString()
-            if (CapsuleVisibility.countsAsForeground(pkg, windowIsApplication(event.windowId)) && pkg != _foreground.value) {
+            // m2.27：选附件的透明蹦床不算「Hoshino 在前台」（否则悬浮卡会被当成进了 Hoshino 而收掉）。
+            if (!CapsuleAttachInbox.isTrampoline(event.className) && CapsuleVisibility.countsAsForeground(pkg, windowIsApplication(event.windowId)) && pkg != _foreground.value) {
                 _foreground.value = pkg
                 PhoneCapsule.foregroundChanged(pkg!!)
             }

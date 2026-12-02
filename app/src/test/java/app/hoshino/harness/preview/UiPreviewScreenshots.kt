@@ -385,8 +385,6 @@ class UiPreviewScreenshots {
             h.hostClass.getDeclaredMethod("showTakeover", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(h.host, true)
             (h.field("takeButton") as TextView).text = "交还"
         }
-        (h.field("fpsLabel") as TextView).text = "零拷贝预览 · 30 fps（上限 30，画面不动时不重画）"
-        (h.field("fpsValue") as TextView).text = "30 fps"
         (h.field("fallbackView") as android.widget.ImageView).apply { visibility = View.VISIBLE; scaleType = android.widget.ImageView.ScaleType.FIT_XY; setImageBitmap(demoShot()) }
     }
 

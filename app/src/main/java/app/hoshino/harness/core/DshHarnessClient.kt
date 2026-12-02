@@ -184,6 +184,10 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             "self-status" -> return JSONObject().put("currentModel",routing.value.main?.modelId ?: "").put("provider",routing.value.main?.providerId ?: "").put("logs",JSONArray(runtime.state.value.logs))
                 // m2.22：self_inspect 结果里带内核启动耗时与加速档（AI 可直接回答「内核为什么慢」）。
                 .put("kernelStartup",KernelStartupInfo.forAgent(context,runtime))
+                // m2.27：最近崩溃（filesDir/crash），AI 可直接读栈定位闪退。
+                .put("recentCrashes",CrashRecorder.forAgent(context))
+                // m2.27：悬浮层当前状态 + 最近 30 条事件（含形变帧耗时 morph out/in: frames/max/jank）。
+                .put("overlay",JSONObject().put("phase",app.hoshino.harness.phone.PhoneCapsule.state?.phase?.name ?: "NotAttached").put("recent",JSONArray(app.hoshino.harness.phone.OverlayLog.snapshot().takeLast(30))))
             "self-changed" -> {scope.launch {runCatching {refreshControl()}};return JSONObject()}
             "bridge-v1" -> return try{m2.handle(body)}catch(failure:Exception){JSONObject().put("ok",false).put("error",vault.redact(failure.message.orEmpty()).take(1200).ifBlank{"原生能力执行失败"})}
             "question" -> {
@@ -195,6 +199,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             "phone" -> return app.hoshino.harness.phone.PhoneController.of(context).handle(body.put("sessionId",body.optString("sessionId").ifEmpty{activeSession}))
             "app-knowledge" -> return app.hoshino.harness.phone.AppKnowledge.handle(context,body)
             "notifications" -> return app.hoshino.harness.phone.AgentNotifications.handle(context,body)
+            "intents" -> return app.hoshino.harness.phone.AgentIntents.handle(context,body)
             "tweaks" -> return app.hoshino.harness.phone.AgentTweaks.handle(context,body)
             // m2.29：内核（AI 工具 / 未缓存的索引）请 App 下载；报错原样带回（含步骤与逐源记录）。
             "market-index" -> return marketIndexCallback(body)
