@@ -4,9 +4,9 @@
 
 **M0 结论：不通过。不能进入 M1。** 当前缺少 arm64 真机逐项签认与国产 ROM 的 ptrace / 后台实测记录。软件自动验收已取得整条工作流全绿，包含原八项验收、五次图标冷启动、分阶段内存、xz 对比、ABI 瘦身、指标导出校验和 artifact 上传。未改 dsh 与 JSONL 实现；KernelLauncher 接口与 Cordis seam 保持可替换。
 
-**本轮完整全绿运行：[40048468146](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/actions/runs/40048468146)，提交 `3c747673711a7a1d2fbab1d93483d814e3139b93`。** 两个仪器测试各 1 test、0 failures、0 errors；运行于 2026-10-24 09:28:48（北京时间）完成。[APK 与测试报告 artifact](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/actions/runs/40048468146/artifacts/12542504289)，摘要 SHA256 `001e112d0e1d7ccb0e3308b79898ba97b0d84e3dc67fa4c6d1588a5681088d79`；[保存的运行与指标摘要](verification/ci-40048468146/summary.json)。该记录仅代表 x86_64 模拟器自动验收，不替代真机验收。
+**本轮完整全绿运行：[40048468146](https://github.com/sensei916/hoshino-harness-android/actions/runs/40048468146)，提交 `3c747673711a7a1d2fbab1d93483d814e3139b93`。** 两个仪器测试各 1 test、0 failures、0 errors；运行于 2026-10-24 09:28:48（北京时间）完成。[APK 与测试报告 artifact](https://github.com/sensei916/hoshino-harness-android/actions/runs/40048468146/artifacts/12542504289)，摘要 SHA256 `001e112d0e1d7ccb0e3308b79898ba97b0d84e3dc67fa4c6d1588a5681088d79`；[保存的运行与指标摘要](verification/ci-40048468146/summary.json)。该记录仅代表 x86_64 模拟器自动验收，不替代真机验收。
 
-历史基础全绿运行：[40040662718](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/actions/runs/40040662718)，提交 `e229ce2c6dfe317dad1792f95ff91d5a17b8caf3`，未覆盖本轮新增量化范围。
+历史基础全绿运行：[40040662718](https://github.com/sensei916/hoshino-harness-android/actions/runs/40040662718)，提交 `e229ce2c6dfe317dad1792f95ff91d5a17b8caf3`，未覆盖本轮新增量化范围。
 
 ## 交付与用户反馈
 
@@ -79,13 +79,13 @@ Anthropic 使用 pi-ai 的 `anthropic-messages` 原生适配及 Anthropic SDK，
 
 本地 `node-host/npm test`：已通过。使用实际 dsh 启动器、真实 Session Controller 和 Gateway，mock 仅替代模型 HTTP 服务和 Android 回调。验证同一会话 6 个 turn、两次设备回调、内置 write 创建 `hello.txt`、两种 SSE、thinking、跨 provider 延续、匿名 API 拒绝、引导 token 重放拒绝、会话目录中无 key 明文。该测试不能证明 proot、APK 冷启动或后台五分钟。
 
-Android 仪器测试 `M0AcceptanceTest` 覆盖冷启动、两种协议及 thinking 流式增量、设备工具、内置 write、同一会话切换 provider、真实五分钟后台等待、凭据存储及 logcat 扫描。2026-10-23 的 [CI 运行 39963618593](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/actions/runs/39963618593) 在提交 `aee9f26d61af15814486161a766fe542ec5bfdc0` 上完成 1 个仪器测试，`connectedDebugAndroidTest` 显示 BUILD SUCCESSFUL（7 分 55 秒）。之后 `cat m0-metrics.json` 报文件不存在，工作流整体失败；不能将该次记录称为全绿 CI。
+Android 仪器测试 `M0AcceptanceTest` 覆盖冷启动、两种协议及 thinking 流式增量、设备工具、内置 write、同一会话切换 provider、真实五分钟后台等待、凭据存储及 logcat 扫描。2026-10-23 的 [CI 运行 39963618593](https://github.com/sensei916/hoshino-harness-android/actions/runs/39963618593) 在提交 `aee9f26d61af15814486161a766fe542ec5bfdc0` 上完成 1 个仪器测试，`connectedDebugAndroidTest` 显示 BUILD SUCCESSFUL（7 分 55 秒）。之后 `cat m0-metrics.json` 报文件不存在，工作流整体失败；不能将该次记录称为全绿 CI。
 
 后续增强了设备工具结果必须进入模型最终答复的断言，并将全应用存储扫描改为逐字节等价的 Latin-1 字符串搜索，保留跨块匹配。桌面集成测试增强后通过：6 个 turn、2 次设备回调；两个真实厂商测试因无凭据跳过。修复指标采集后的完整 CI 结果见上方全绿链接。2026-10-24 瘦身版 M0AcceptanceTest 与五次启动基准已在本地各通过 1 个仪器测试，日志及数据见证据表；双 ABI proot 源码构建和 guest 兼容库编译亦有 CI 成功记录。
 
 | 项目 | 实证结果 | 证据 |
 |---|---|---|
-| 基础全流程 CI | success，含构建、仪器测试、指标取出及 artifact 上传 | [全绿运行](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/actions/runs/40040662718)，提交 `e229ce2c6dfe317dad1792f95ff91d5a17b8caf3` |
+| 基础全流程 CI | success，含构建、仪器测试、指标取出及 artifact 上传 | [全绿运行](https://github.com/sensei916/hoshino-harness-android/actions/runs/40040662718)，提交 `e229ce2c6dfe317dad1792f95ff91d5a17b8caf3` |
 | 本地构建与单测 | assembleDebug / test 成功；启动器修正后的基准 APK 编译成功 | [完整构建日志](verification/local-assembleDebug-test.txt)、[基准 APK 编译日志](verification/local-launcher-build.txt) |
 | 瘦身版 Android 八项验收 | 本地 OK，1 test，461.37 秒 | [仪器日志](verification/local-m0-acceptance.txt)、[结果](m0-acceptance-metrics.json) |
 | arm64 单 ABI APK | 55,049,396 字节，55.05 MB，低于 150 MB | [APK 检查及 SHA256](m0-apk-sizes.json) |
@@ -95,7 +95,7 @@ Android 仪器测试 `M0AcceptanceTest` 覆盖冷启动、两种协议及 thinki
 | 空闲 / 流式内存 | 每阶段五次，Java 应用、proot、Node 分别采集，共 30 份有效原始 meminfo | [汇总](verification/local-m0-summary.json)、[原始报告目录](m0-memory/) |
 | 后台 5 分钟续聊 | sessionPreserved / backgroundContinuation 均 true，实际等待 300 秒 | [结果](m0-acceptance-metrics.json)、[验收日志](verification/local-m0-acceptance.txt) |
 | gzip / xz 解包 | 同 tar 指纹，13,240.59 / 19,882.54 ms | [compression 数据](m0-acceptance-metrics.json) |
-| 本轮完整量化 CI | success；五次测量、30 份原始内存、300 秒续聊、同 tar 解包、ABI 与体积、导出校验及上传全部成功 | [全绿运行](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/actions/runs/40048468146)，提交 `3c747673711a7a1d2fbab1d93483d814e3139b93`；[原始指标](verification/ci-40048468146/m0-metrics.json)、[摘要](verification/ci-40048468146/summary.json) |
+| 本轮完整量化 CI | success；五次测量、30 份原始内存、300 秒续聊、同 tar 解包、ABI 与体积、导出校验及上传全部成功 | [全绿运行](https://github.com/sensei916/hoshino-harness-android/actions/runs/40048468146)，提交 `3c747673711a7a1d2fbab1d93483d814e3139b93`；[原始指标](verification/ci-40048468146/m0-metrics.json)、[摘要](verification/ci-40048468146/summary.json) |
 | arm64 真机 / 国产 ROM | 未接入已授权的 arm64 真机，无逐项签认 | [设备可用性记录](verification/arm64-device-availability.json)、[手动清单](m0-device-checklist.md) |
 | 人工试用 | 2026-10-24 用户反馈“我用的没什么问题”，未细分设备与条目 | 本会话用户反馈，已记录于交付章节 |
 | 真实厂商模型自动化 | 无 CI 凭据，两项按规则跳过 | 全绿运行的 Optional real model tests 步骤 |

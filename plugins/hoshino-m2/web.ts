@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {command} from './operations.js';
 const cache=new Map<string,{at:number;value:Data}>();
-const agents=['Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/128.0.0.0 Mobile Safari/537.36','HoshinoHarness/0.2 (+https://github.com/senseixiaomisensei-sudo/hoshino-harness-android)'];
+const agents=['Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/128.0.0.0 Mobile Safari/537.36','HoshinoHarness/0.2 (+https://github.com/sensei916/hoshino-harness-android)'];
 let lastRequest=0;
 let instances:{at:number;urls:string[]}|undefined;
 export function webUrl(value:string):URL{const u=new URL(value);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('Only HTTP/HTTPS URLs without embedded credentials are supported');return u;}

@@ -150,7 +150,7 @@ jobs:
         with: { name: hoshino-dsh-upgrade, path: artifacts }
       - name: Previous signed APK for overwrite verification
         run: |
-          curl --fail --location --retry 3 'https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/releases/download/v0.2.0-m2/Hoshino-Harness-0.2.0-m2-x86_64-debug.apk' -o old-m2.apk
+          curl --fail --location --retry 3 'https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.0-m2/Hoshino-Harness-0.2.0-m2-x86_64-debug.apk' -o old-m2.apk
           echo '8654d5c001fd8d69ec0dd53752b184169a8dd6b172b15eb6c4afea2eae4edec8  old-m2.apk' | sha256sum --check
       - run: node tools/mock-llm/m21.mjs > mock.log 2>&1 &
       - name: Emulator acceleration

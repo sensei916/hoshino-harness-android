@@ -91,10 +91,10 @@ class ApkIntegrityTest {
         ApkIntegrity.requireOfficialUrl(ok)
         for (bad in listOf(
             ok.replace("https://", "http://"),
-            ok.replace("senseixiaomisensei-sudo", "someone-else"),
+            ok.replace("sensei916", "someone-else"),
             ok.replace("github.com", "github.com.evil.example"),
             ok.replace("arm64-v8a.apk", "x86_64-debug.apk"),
-            "https://user@github.com/senseixiaomisensei-sudo/hoshino-harness-android/releases/download/v1/a-arm64-v8a.apk",
+            "https://user@github.com/sensei916/hoshino-harness-android/releases/download/v1/a-arm64-v8a.apk",
             "$ok?x=1",
         )) rejected(ApkRejected.Reason.Source) { ApkIntegrity.requireOfficialUrl(bad) }
     }

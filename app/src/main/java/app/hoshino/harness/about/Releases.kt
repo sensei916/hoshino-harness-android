@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 /** 本仓库的发布位置。检查更新只问这一个仓库的 GitHub Releases，不经过任何自建服务器。 */
 object HoshinoRepo {
-    const val OWNER_REPO = "senseixiaomisensei-sudo/hoshino-harness-android"
+    const val OWNER_REPO = "sensei916/hoshino-harness-android"
     const val PAGE = "https://github.com/$OWNER_REPO"
     const val RELEASES_API = "https://api.github.com/repos/$OWNER_REPO/releases?per_page=30"
     /** 发布附件的直链前缀；之后跳转到 GitHub 附件存储由 HttpURLConnection 跟随（只跟 HTTPS→HTTPS）。 */

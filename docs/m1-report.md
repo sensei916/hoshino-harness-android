@@ -14,9 +14,9 @@
 
 用户要求 12 点前先交付 APK，并在交付后继续开发。本次为预发布测试快照；完整 M1AcceptanceTest、arm64 真机、厂商后台、完整文件管理交互与全部 self 回滚验收仍未完成，不作为 M1 通过结论。
 
-- 开发运行时 CI 整体成功：[40058143620](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/actions/runs/40058143620)，提交 `52f9a2ed992082ce365423e4c097b2c38dedb37b`。仅证明该提交的运行时构建、容器 PTY/Sharp 自检、APK 构建及单测；不替后续功能快照背书。
+- 开发运行时 CI 整体成功：[40058143620](https://github.com/sensei916/hoshino-harness-android/actions/runs/40058143620)，提交 `52f9a2ed992082ce365423e4c097b2c38dedb37b`。仅证明该提交的运行时构建、容器 PTY/Sharp 自检、APK 构建及单测；不替后续功能快照背书。
 - 后续原版 dsh 双协议集成本地成功：`.research/m1-delivery-node-test.log`（6 turns，2 次设备回调，真实厂商凭据未配置而跳过）。
-- 后续功能提交 `e7d5920486ba13ce2856032b346adf742ff8e7be` 的开发 CI 整体成功：[40059973214](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/actions/runs/40059973214)。仍然没有仪器验收，不能称 M1 通过。
+- 后续功能提交 `e7d5920486ba13ce2856032b346adf742ff8e7be` 的开发 CI 整体成功：[40059973214](https://github.com/sensei916/hoshino-harness-android/actions/runs/40059973214)。仍然没有仪器验收，不能称 M1 通过。
 - 自述手册生成读取真实 50 个 boot rows、19 个工具、29 个路由：`.research/m1-delivery-node-build.log`。
 - 终端/文件/截图原生源码编译成功：`.research/m1-media-build.log`、`.research/m1-files-build.log`。实际 Android 冒烟及本次 APK 构建结果另行补证；编译不等同交互验收。
 
@@ -58,7 +58,7 @@ CI 40063104406 的 Android 作业未执行：ARM 后打包模块检查通过，x
 
 双 ABI 本地构建和单测成功，arm64 109,495,566 字节、x86_64 114,387,692 字节，两个包原签名核验成功。桌面原版 dsh 8 轮回归成功，原生最终回归 150.168 秒、`OK (6 tests)`，涵盖系统 UID、拒绝/超时/取消和冷重启归档正文搜索。完整过程、失败记录、SHA256 和边界见 [本次修复报告](m1-preview4-fix.md)。CI 未有本次提交全绿记录时保持未验证；不将修复测试包称为完整 M1 通过。
 
-公开测试包 [preview.4](https://github.com/senseixiaomisensei-sudo/hoshino-harness-android/releases/tag/v0.1.0-m1-preview.4)，源码 `e6932a4cb93379f59c8b1ffa3b040e29cd5191e4`；两个 ABI 和原始验证输出、SHA256SUMS 已上传，服务端 digest 均与本地一致。
+公开测试包 [preview.4](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.1.0-m1-preview.4)，源码 `e6932a4cb93379f59c8b1ffa3b040e29cd5191e4`；两个 ABI 和原始验证输出、SHA256SUMS 已上传，服务端 digest 均与本地一致。
 
 ## 声明式 UI 与回滚：后续开发快照
 
