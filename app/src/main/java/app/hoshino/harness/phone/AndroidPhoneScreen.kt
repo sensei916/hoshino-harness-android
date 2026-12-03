@@ -180,6 +180,7 @@ class AndroidPhoneScreen(
                 treeChanged = { currentTree() != beforeTree },
                 beforeFrame = beforeFrame,
                 eventsSinceAction = { clock.count.value },
+                noEventCapMs = if (last?.elements?.any { it.clickable && !it.ocr } == true) 700L else ChangeWait.NO_EVENT_CAP_MS,
             )
             override fun events(): Long = clock.count.value
             override suspend fun awaitEventAfter(seen: Long, timeoutMs: Long): Boolean =

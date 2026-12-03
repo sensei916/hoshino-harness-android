@@ -2,6 +2,7 @@ package app.hoshino.harness.workbench
 
 import android.content.Context
 import android.util.AtomicFile
+import app.hoshino.harness.core.DeviceEncryptedFile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
@@ -17,11 +18,16 @@ internal data class Tracker(val id: String, val title: String, val unit: String,
 internal data class TrackerEntry(val id: String, val value: Double, val note: String, val at: Long)
 
 /** The same private store backs the native screens and the authenticated kernel tools. */
-internal class LocalWorkbench(directory: File, private val clock: () -> Long = System::currentTimeMillis) {
-    private val storage = AtomicFile(File(directory, "local-workbench.json"))
+internal class LocalWorkbench(
+    directory: File, private val clock: () -> Long = System::currentTimeMillis, encryptAtRest: Boolean = false,
+) {
+    private val path = File(directory, "local-workbench.json")
+    private val storage = AtomicFile(path)
+    private val protected = if (encryptAtRest) DeviceEncryptedFile(path, "hoshino.local.workbench") else null
     private val state by lazy {
-        val data = try { storage.readFully() } catch (_: java.io.FileNotFoundException) { null }
-        data?.let { JSONObject(it.toString(Charsets.UTF_8)) } ?: JSONObject()
+        val data = if (protected != null) protected.read { JSONObject(it.decodeToString()) }
+            else try { storage.readFully() } catch (_: java.io.FileNotFoundException) { null }
+        data?.let { JSONObject(it.decodeToString()) } ?: JSONObject()
     }
     private val changes = MutableStateFlow(0L)
     val revision = changes.asStateFlow()
@@ -142,13 +148,16 @@ internal class LocalWorkbench(directory: File, private val clock: () -> Long = S
         val draft = JSONObject(state.toString()).apply(edit)
         if (draft.toString() == state.toString()) return
         val bytes = draft.toString().toByteArray(Charsets.UTF_8)
-        val stream = storage.startWrite()
-        try {
-            stream.write(bytes)
-            storage.finishWrite(stream)
-        } catch (failure: Exception) {
-            storage.failWrite(stream)
-            throw failure
+        if (protected != null) protected.write(bytes)
+        else {
+            val stream = storage.startWrite()
+            try {
+                stream.write(bytes)
+                storage.finishWrite(stream)
+            } catch (failure: Exception) {
+                storage.failWrite(stream)
+                throw failure
+            }
         }
         for (key in state.keys().asSequence().toList()) state.remove(key)
         for (key in draft.keys()) state.put(key, draft.get(key))
@@ -159,7 +168,7 @@ internal class LocalWorkbench(directory: File, private val clock: () -> Long = S
         const val MAX_VALUE = 1_000_000_000.0
         @Volatile private var instance: LocalWorkbench? = null
         fun of(context: Context): LocalWorkbench = instance ?: synchronized(this) {
-            instance ?: LocalWorkbench(context.applicationContext.filesDir).also { instance = it }
+            instance ?: LocalWorkbench(context.applicationContext.filesDir, encryptAtRest = true).also { instance = it }
         }
     }
 }

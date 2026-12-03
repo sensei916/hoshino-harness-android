@@ -42,14 +42,23 @@ internal class TaskExchange(context: Context) {
         require(settings.getLong("received.${task.id}", 0L) <= now) { "这个任务已导入过" }
     }
 
-    fun accept(task: PairedTask) = synchronized(replayLock) {
+    fun accept(task: PairedTask, receipt: String? = null) = synchronized(replayLock) {
         validate(task)
         val now = System.currentTimeMillis()
         val received = settings.all.filterKeys { it.startsWith("received.") }.mapValues { (_, value) -> value as? Long ?: 0L }
         require(received.values.count { it > now } < 256) { "待过期的任务记录已满" }
         val edit = settings.edit().putLong("received.${task.id}", task.expiresAt).putString("last", task.id)
+        if (receipt != null) {
+            require(receipt.matches(Regex("[a-f0-9]{64}")))
+            edit.putString("mailbox-ack", receipt)
+        }
         received.filterValues { it <= now }.keys.forEach(edit::remove)
         check(edit.commit())
+    }
+
+    fun pendingMailboxAck(): String = settings.getString("mailbox-ack", "").orEmpty()
+    fun clearMailboxAck(id: String) = synchronized(replayLock) {
+        if (pendingMailboxAck() == id) check(settings.edit().remove("mailbox-ack").commit())
     }
 
     fun latestTask(): String = settings.getString("last", "").orEmpty()

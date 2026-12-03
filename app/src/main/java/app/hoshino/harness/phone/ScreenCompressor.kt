@@ -42,6 +42,7 @@ object ScreenCompressor {
     }
 
     fun line(e: UiElement): String = buildString {
+        if (e.level > 0) append(" ".repeat(e.level.coerceAtMost(8)))
         append(e.ref).append(' ').append(role(e))
         val name = e.name.replace('\n', ' ').trim()
         if (name.isNotEmpty()) {

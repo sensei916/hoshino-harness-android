@@ -20235,6 +20235,7 @@ export {
   LATEST_PROTOCOL_VERSION,
   PromptListChangedNotificationSchema,
   ResourceListChangedNotificationSchema,
+  ResourceUpdatedNotificationSchema,
   SSEClientTransport,
   SseError,
   StdioClientTransport,

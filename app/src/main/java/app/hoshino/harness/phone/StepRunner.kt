@@ -247,6 +247,11 @@ class StepRunner(
             step.ref?.let { r ->
                 return s.byRef(r)?.let { Resolved.Ok(it) } ?: Resolved.Fail("$r is not on the current screen; read the screen again")
             }
+            step.resourceId?.let { id ->
+                val matches = s.elements.filter { it.exactResourceId == id && it.enabled }
+                val target = matches.singleOrNull() ?: return Resolved.Fail("Resource $id is missing or ambiguous")
+                return Resolved.Ok(target)
+            }
             step.target?.let { t ->
                 val n = t.filterNot(Char::isWhitespace).lowercase()
                 fun key(e: UiElement) = e.name.filterNot(Char::isWhitespace).lowercase()

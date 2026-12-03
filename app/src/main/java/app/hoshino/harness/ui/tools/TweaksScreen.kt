@@ -4,6 +4,8 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +44,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import app.hoshino.harness.phone.AppTweaks
 import app.hoshino.harness.phone.AutoFreeze
+import app.hoshino.harness.phone.PackageBatch
+import app.hoshino.harness.phone.PackageBackup
+import app.hoshino.harness.phone.PackageAccess
+import app.hoshino.harness.phone.RomFamily
+import kotlin.math.roundToInt
 import app.hoshino.harness.phone.TweaksRunner
 import app.hoshino.harness.ui.components.BtnStyle
 import app.hoshino.harness.ui.components.EmptyState
@@ -62,6 +70,7 @@ import app.hoshino.harness.ui.components.copyToClipboard
 import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoTheme
 import dev.hoshino.bridge.phone.shell.PhoneServices
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -100,6 +109,25 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
     var confirm by remember { mutableStateOf<Pair<AppTweaks.Action, List<TweakApp>>?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var importText by remember { mutableStateOf<String?>(null) }
+    var batchBusy by remember { mutableStateOf(false) }
+    var confirmRestore by remember { mutableStateOf(false) }
+    var manageAccess by remember { mutableStateOf<TweakApp?>(null) }
+    var hasSnapshot by remember { mutableStateOf(PackageBatch.hasSnapshot(context)) }
+    var exportPackage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { destination ->
+        val pkg = exportPackage
+        exportPackage = null
+        if (pkg != null && destination != null) scope.launch {
+            try {
+                val files = withContext(Dispatchers.IO) { PackageBackup.files(context, pkg) }
+                withContext(Dispatchers.IO) {
+                    requireNotNull(context.contentResolver.openOutputStream(destination, "w")).use { PackageBackup.write(files, it) }
+                }
+                message = "安装包已备份"
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { message = "备份写入失败，请检查目标位置和剩余空间" }
+        }
+    }
     val ready = channel.name != "None"
     val launcher = remember { context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName }
     val ime = remember { Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/') }
@@ -111,7 +139,29 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
     }
 
     fun runOn(action: AppTweaks.Action, targets: List<TweakApp>) {
+        if (batchBusy) return
         scope.launch {
+            if (targets.size > 1 && PackageBatch.isReversible(action)) {
+                batchBusy = true
+                try {
+                    val targetsById = targets.associateBy { it.pkg }
+                    val results = PackageBatch.run(context, action, targets.map { it.pkg }) { pkg ->
+                        AppTweaks.check(AppTweaks.Action.Freeze, pkg, context.packageName,
+                            targetsById.getValue(pkg).system, launcher, ime) !is AppTweaks.Verdict.Refused
+                    }
+                    val problems = results.filterNot { it.second.ok }
+                    message = "${action.done} ${results.size - problems.size} 个" +
+                        problems.takeIf { it.isNotEmpty() }?.let { failures ->
+                            "\n失败 ${failures.size} 个：${failures.map { it.second.output }.distinct().take(5).joinToString("；")}"
+                        }.orEmpty()
+                    selected = emptySet()
+                    reload++
+                } finally {
+                    batchBusy = false
+                    hasSnapshot = PackageBatch.hasSnapshot(context)
+                }
+                return@launch
+            }
             var ok = 0; val failed = mutableListOf<String>(); val notes = mutableSetOf<String>()
             for (a in targets) {
                 when (val v = AppTweaks.check(action, a.pkg, context.packageName, a.system, launcher, ime)) {
@@ -133,6 +183,7 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
 
     fun request(action: AppTweaks.Action, targets: List<TweakApp>) {
         val warn = targets.any { AppTweaks.check(action, it.pkg, context.packageName, it.system, launcher, ime) is AppTweaks.Verdict.Warn }
+        if (batchBusy) return
         if (action.confirm != null || warn || targets.size > 1) confirm = action to targets else runOn(action, targets)
     }
 
@@ -153,6 +204,7 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
         }
         when (tab) {
             Tab.Apps -> {
+                PackageInspectionRow()
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AppFilter.entries.forEach { f ->
                         val n = apps.count { matches(it, f, autoList) }
@@ -161,6 +213,12 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
                 }
                 HTextField(query, { query = it }, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), placeholder = "搜索名称或包名", leading = HIcons.Search)
                 val shown = apps.filter { matches(it, filter, autoList) && (query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true)) }
+                if (hasSnapshot) {
+                    GroupCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        ListRow("恢复上次批量更改", icon = HIcons.Clock, showChevron = ready && !batchBusy,
+                            onClick = { if (ready && !batchBusy) confirmRestore = true })
+                    }
+                }
                 if (selected.isNotEmpty()) {
                     val targets = apps.filter { it.pkg in selected }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -216,7 +274,24 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
                     sheetApp = null
                     scope.launch { AppTweaks.launchCommand(a.pkg)?.let { cmd -> val r = TweaksRunner.run(context, cmd); if (!r.ok) message = "打开失败：${r.output.take(80)}"; reload++ } }
                 })
+                if (a.installed) ListRow("备份安装包", icon = HIcons.Download, onClick = {
+                    sheetApp = null
+                    scope.launch {
+                        val files = withContext(Dispatchers.IO) { runCatching { PackageBackup.files(context, a.pkg) }.getOrNull() }
+                        if (files == null) message = "系统未提供当前应用的安装包"
+                        else {
+                            exportPackage = a.pkg
+                            saveBackup.launch(PackageBackup.name(a.pkg, files.size > 1))
+                        }
+                    }
+                })
                 ListRow(if (a.pkg in autoList) "移出自动冻结" else "加入自动冻结", icon = HIcons.Clock, onClick = { auto.toggle(a.pkg, a.pkg !in autoList); sheetApp = null })
+                if (ready && a.installed && verdictFreeze !is AppTweaks.Verdict.Refused) {
+                    ListRow("应用权限与电池优化", icon = HIcons.Shield, showChevron = true, onClick = {
+                        sheetApp = null
+                        manageAccess = a
+                    })
+                }
                 ListRow("系统应用信息", icon = HIcons.Info, onClick = {
                     sheetApp = null
                     runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${a.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -232,11 +307,33 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
         }
     }
 
+    manageAccess?.let { app -> PackageAccessSheet(app, { manageAccess = null }) }
+    if (confirmRestore) HDialog("恢复上次批量更改？", onDismiss = { confirmRestore = false }, confirmText = "恢复", onConfirm = {
+        confirmRestore = false
+        batchBusy = true
+        scope.launch {
+            try {
+                val result = PackageBatch.restore(context) { pkg ->
+                    AppTweaks.check(AppTweaks.Action.Freeze, pkg, context.packageName, false, launcher, ime) !is AppTweaks.Verdict.Refused
+                }
+                message = result.output
+                reload++
+            } finally {
+                batchBusy = false
+                hasSnapshot = PackageBatch.hasSnapshot(context)
+            }
+        }
+    }) {
+        Text("将应用状态恢复为本机记录的批量修改前状态。", style = HoshinoTheme.type.caption, color = c.text2)
+    }
     confirm?.let { (action, targets) ->
         val warns = targets.mapNotNull { (AppTweaks.check(action, it.pkg, context.packageName, it.system, launcher, ime) as? AppTweaks.Verdict.Warn)?.reason }.distinct()
         HDialog("${action.label} ${targets.size} 个应用？", onDismiss = { confirm = null }, confirmText = action.label, danger = action.danger || warns.isNotEmpty(), onConfirm = { confirm = null; runOn(action, targets) }) {
             Text(targets.take(8).joinToString("、") { it.label } + if (targets.size > 8) " 等" else "", style = HoshinoTheme.type.body, color = c.text)
-            (listOfNotNull(action.confirm) + warns).forEach { Text(it, style = HoshinoTheme.type.caption, color = c.warning, modifier = Modifier.padding(top = 6.dp)) }
+            val snapshotNote = if (targets.size > 1 && PackageBatch.isReversible(action)) {
+                if (hasSnapshot) "本次还原点将替换上一份。" else "修改前会保存本机还原点。"
+            } else null
+            (listOfNotNull(action.confirm, snapshotNote) + warns).forEach { Text(it, style = HoshinoTheme.type.caption, color = c.warning, modifier = Modifier.padding(top = 6.dp)) }
         }
     }
 
@@ -285,13 +382,106 @@ private fun AppRow(a: TweakApp, checked: Boolean, auto: Boolean, onClick: () -> 
 
 
 @Composable
+private fun PackageAccessSheet(app: TweakApp, close: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val fields = remember {
+        linkedMapOf("run_background" to "后台运行", "clipboard_read" to "读取剪贴板",
+            "location_background" to "后台定位", "notifications" to "应用通知",
+            "activity_recognition" to "活动识别", "body_sensors" to "身体传感器")
+    }
+    var error by remember { mutableStateOf("") }
+    var action by remember { mutableStateOf<Map.Entry<String, String>?>(null) }
+    var exempt by remember { mutableStateOf(false) }
+    LaunchedEffect(app.pkg) {
+        exempt = context.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(app.pkg)
+    }
+    HSheet(close, title = app.label) {
+        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+            ListRow("豁免电池优化", trailing = { HSwitch(exempt, { value ->
+                scope.launch {
+                    val result = PackageAccess.doze(context, app.pkg, value)
+                    if (result.ok) exempt = value
+                    error = if (result.ok) "" else result.output
+                }
+            }) })
+            fields.entries.forEach { row -> ListRow(row.value, onClick = { action = row }, showChevron = true) }
+            if (error.isNotBlank()) Text(error, Modifier.padding(16.dp), color = HoshinoTheme.colors.danger)
+        }
+    }
+    action?.let { row ->
+        var status by remember(row) { mutableStateOf("") }
+        var changing by remember(row) { mutableStateOf(false) }
+        fun update(mode: String?) {
+            if (changing) return
+            changing = true
+            scope.launch {
+                try {
+                    val result = PackageAccess.appOp(context, app.pkg, row.key, mode)
+                    status = if (!result.ok) result.output else when (result.output) {
+                        "allow" -> "已允许"
+                        "ignore", "deny" -> "已限制"
+                        "foreground" -> "仅前台"
+                        else -> "系统默认"
+                    }
+                } finally { changing = false }
+            }
+        }
+        LaunchedEffect(row) { update(null) }
+        HDialog(row.value, onDismiss = { action = null }, confirmText = "关闭", onConfirm = { action = null }) {
+            Text(status, color = HoshinoTheme.colors.text2)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                HButton("允许", { update("allow") }, compact = true, enabled = !changing)
+                HButton("仅前台", { update("foreground") }, compact = true, enabled = !changing)
+                HButton("限制", { update("ignore") }, compact = true, enabled = !changing)
+                HButton("默认", { update("default") }, compact = true, enabled = !changing)
+            }
+        }
+    }
+}
+
+@Composable
 private fun SystemTweaks(ready: Boolean, onMessage: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     fun run(label: String, cmd: String) = scope.launch { val r = TweaksRunner.run(context, cmd); onMessage(if (r.ok) "$label：已生效" else "$label：失败 ${r.output.take(80)}") }
+    val rom = remember { RomFamily.current() }
+    val romVersion by androidx.compose.runtime.produceState<String?>(null, rom, ready) {
+        value = if (ready && rom.versionProperties.isNotEmpty()) rom.version(context) else null
+    }
+    val rates = remember {
+        context.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            ?.supportedModes?.map { it.refreshRate.roundToInt() }?.filter { it in 30..240 }?.distinct()?.sorted().orEmpty()
+    }
     var dpi by remember { mutableStateOf("") }
+    var resolution by remember { mutableStateOf("") }
+    val pending by app.hoshino.harness.phone.DisplayTrial.pending.collectAsState()
+    var seconds by remember { mutableStateOf(0) }
+    LaunchedEffect(pending) {
+        while (true) {
+            val deadline = pending?.expires ?: 0L
+            val remaining = (deadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0)
+            seconds = ((remaining + 999) / 1000).toInt()
+            if (seconds == 0) break
+            kotlinx.coroutines.delay(250)
+        }
+    }
+    fun tryDisplay(setting: app.hoshino.harness.phone.DisplaySetting, value: String) {
+        scope.launch {
+            val result = app.hoshino.harness.phone.DisplayTrial.start(context, setting, value)
+            onMessage(result.output)
+        }
+    }
     Column(Modifier.verticalScroll(rememberScrollState())) {
-        SectionLabel("权限通道")
+        SectionLabel("系统与通道")
+        GroupCard(Modifier.padding(horizontal = 16.dp)) {
+            ListRow(listOfNotNull(rom.label, romVersion).joinToString(" "),
+                subtitle = "Android ${android.os.Build.VERSION.RELEASE} · ${rom.batterySettings}")
+            ListRow("打开系统电池设置", showChevron = true, onClick = {
+                runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                    .onFailure { onMessage("设备未提供此设置入口") }
+            })
+        }
         GroupCard(Modifier.padding(horizontal = 16.dp)) {
             val rootAvailable = remember { app.hoshino.harness.phone.RootShell.available() }
             var useRoot by remember { mutableStateOf(app.hoshino.harness.phone.RootShell.enabled(context)) }
@@ -315,14 +505,46 @@ private fun SystemTweaks(ready: Boolean, onMessage: (String) -> Unit) {
                 listOf("关闭" to 0f, "0.5×" to 0.5f, "默认" to 1f, "1.5×" to 1.5f).forEach { (l, s) -> HButton(l, { run("动画 $l", AppTweaks.animationScale(s)) }, compact = true, enabled = ready) }
             }
         }
-        SectionLabel("屏幕密度（DPI）")
+        if (rates.isNotEmpty()) {
+            SectionLabel("刷新率")
+            GroupCard(Modifier.padding(horizontal = 16.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (listOf("自动" to "reset") + rates.map { "$it Hz" to it.toString() }).forEach { (label, value) ->
+                        val plan = app.hoshino.harness.phone.SystemTweaks.plan("refresh_rate", value)
+                        if (plan is app.hoshino.harness.phone.SystemTweaks.Plan.Shell) HButton(label, {
+                            scope.launch {
+                                val result = app.hoshino.harness.phone.AgentTweaks.handle(context,
+                                    org.json.JSONObject().put("op", "setting").put("setting", "refresh_rate").put("value", value))
+                                onMessage(if (result.optBoolean("ok")) "刷新率设置已回读"
+                                    else result.optString("error", "设备未采用该刷新率设置"))
+                            }
+                        }, compact = true, enabled = ready)
+                    }
+                }
+            }
+        }
+        SectionLabel("屏幕设置试用")
         GroupCard(Modifier.padding(horizontal = 16.dp)) {
-            Column(Modifier.padding(12.dp)) {
-                Text("当前 ${context.resources.displayMetrics.densityDpi} dpi。数字越小界面越小、显示越多。", style = HoshinoTheme.type.caption, color = HoshinoTheme.colors.text2)
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("更改后有 15 秒确认。看不清或离开页面时，设备会恢复原值。", style = HoshinoTheme.type.caption, color = HoshinoTheme.colors.text2)
+                pending?.takeIf { seconds > 0 }?.let { trial ->
+                    HButton("保留${trial.setting.label} · ${seconds} 秒", {
+                        scope.launch {
+                            onMessage(if (app.hoshino.harness.phone.DisplayTrial.confirm(context, trial.id)) "已保留" else "确认超时或失败，设备将恢复原值")
+                        }
+                    }, style = BtnStyle.Primary)
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    HTextField(dpi, { dpi = it.filter(Char::isDigit).take(3) }, Modifier.weight(1f), placeholder = "例如 400")
-                    HButton("应用", { dpi.toIntOrNull()?.let { run("DPI $it", AppTweaks.density(it)) } }, compact = true, enabled = ready && dpi.toIntOrNull() != null)
-                    HButton("恢复默认", { run("DPI 恢复", AppTweaks.density(null)) }, compact = true, enabled = ready)
+                    HTextField(dpi, { dpi = it.filter(Char::isDigit).take(3) }, Modifier.weight(1f), label = "屏幕密度", placeholder = "400")
+                    val setting = app.hoshino.harness.phone.DisplaySetting.Density
+                    HButton("试用", { tryDisplay(setting, dpi) }, compact = true, enabled = ready && seconds == 0 && setting.accepts(dpi))
+                    HButton("恢复默认", { tryDisplay(setting, "reset") }, compact = true, enabled = ready && seconds == 0)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HTextField(resolution, { resolution = it.filter { ch -> ch.isDigit() || ch == 'x' }.take(9) }, Modifier.weight(1f), label = "分辨率", placeholder = "1080x2400")
+                    val setting = app.hoshino.harness.phone.DisplaySetting.Size
+                    HButton("试用", { tryDisplay(setting, resolution) }, compact = true, enabled = ready && seconds == 0 && setting.accepts(resolution))
+                    HButton("恢复默认", { tryDisplay(setting, "reset") }, compact = true, enabled = ready && seconds == 0)
                 }
             }
         }

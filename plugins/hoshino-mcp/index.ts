@@ -6,6 +6,10 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {parseServers,redactConfig,toolName,toolParameters,looseParameters,renderContent,serverName,type ServerConfig,type Data} from './core.js';
 import {Server,type McpTool} from './manager.js';
+import {ResourceTriggers} from './resource-triggers.js';
+import type {} from '../hoshino-workflows/index.js';
+import {randomUUID} from 'node:crypto';
+import {previewFrame,viewportEvent,viewportInputTool,ViewportControl,type ViewFrame} from './viewport.js';
 
 /**
  * m2.31 MCP（Model Context Protocol）客户端插件。
@@ -15,7 +19,7 @@ import {Server,type McpTool} from './manager.js';
  * 用户在 App 里把服务器设为「信任」后免审批（AI 不能自己设信任）。详见 docs/m2.31-mcp.md。
  */
 export const name='hoshino-mcp';
-export const inject=['tools','androidBridge'];
+export const inject=['tools','androidBridge','hoshinoWorkflows'];
 export interface HoshinoMcp{invoke(op:string,args:Data):Promise<any>;trusted(tool:string):boolean;describe(tool:string):{server:string;tool:string}|undefined}
 declare module '@deepseek-ai/cordis'{interface Context{hoshinoMcp:HoshinoMcp}}
 const OAUTH_PORT=47816;
@@ -34,6 +38,28 @@ export async function apply(ctx:Context){
  const bridge=ctx.androidBridge;const home=bridge.bootstrap.selfHome??join(bridge.bootstrap.home,'hoshino');const dir=join(home,'mcp');
  const servers=new Map<string,Server>();const toolIndex=new Map<string,{server:string;tool:string}>();
  let disposed=false;
+ const viewControl=new ViewportControl();
+ const resourceRules=new ResourceTriggers(join(dir,'resource-triggers.json'));
+ const applyRules=()=>{for(const server of servers.values()){
+  void resourceRules.activate(server).catch(()=>server.log('无法恢复资源触发规则'));
+ }};
+ const onResourceUpdate=(server:Server,uri:string)=>{
+  try {
+   const rule=resourceRules.reserve(server.name,uri,Date.now());
+   if(rule)ctx.hoshinoWorkflows.manage('run-direct',{
+    id:rule.workflow,revision:rule.revision,input:{event:{server:server.name,uri}},
+   });
+  } catch { server.log('本次资源变更未启动流程，请检查联动规则'); }
+ };
+ const controllable=(server:Server)=>server.tools.some(tool=>tool.name===viewportInputTool)
+   && !server.config.disabledTools.includes(viewportInputTool);
+ const previews=new Map<string,{id:string;at:number;frame:ViewFrame}>();
+ function rememberPreview(id:string,parts:unknown){
+  const frame=previewFrame(parts);
+  if(!frame)return;
+  previews.delete(id);previews.set(id,{id,at:Date.now(),frame});
+  while(previews.size>6)previews.delete(previews.keys().next().value!);
+ }
  // ---- 孤儿子进程：上次内核被强杀留下的 stdio 服务器，按 pid 文件 + cmdline 核对后收掉 ----
  const pidFile=join(dir,'pids.json');let pids:Data={};
  const cmdline=(pid:number)=>{try{return readFileSync(`/proc/${pid}/cmdline`,'utf8').replace(/\0/g,' ').trim().slice(0,200);}catch{return '';}};
@@ -59,7 +85,7 @@ export async function apply(ctx:Context){
  let genericRelease:(()=>void)|undefined;
  const syncGeneric=()=>{
   const want=[...servers.values()].some(s=>s.resources.length||s.templates.length||s.prompts.length);
-  if(want&&!genericRelease){const a=ctx.tools.register(defineTool({name:'mcp_resources',description:'Resources exposed by connected MCP servers. No uri: list resources and URI templates (optionally of one server). With server + uri: read that resource. Read-only.',parameters:{server:{type:'string'},uri:{type:'string'}} as any,output:text,execute:(async(args:Data)=>out(await resources(args))) as any}));
+  if(want&&!genericRelease){const a=ctx.tools.register(defineTool({name:'mcp_resources',description:'List MCP resources and templates, or read a resource by server and URI.',parameters:{server:{type:'string'},uri:{type:'string'}} as any,output:text,execute:(async(args:Data)=>out(await resources(args))) as any}));
    const b=ctx.tools.register(defineTool({name:'mcp_prompts',description:'Prompt templates exposed by connected MCP servers. No name: list prompts (optionally of one server). With server + name (+ arguments object of strings): get the rendered prompt messages. Read-only.',parameters:{server:{type:'string'},name:{type:'string'},arguments:{type:'object',additionalProperties:true}} as any,output:text,execute:(async(args:Data)=>out(await prompts(args))) as any}));
    genericRelease=()=>{a();b();};}
   else if(!want&&genericRelease){genericRelease();genericRelease=undefined;}
@@ -67,9 +93,17 @@ export async function apply(ctx:Context){
  const registerTools=(server:Server,tools:McpTool[])=>{
   const releases:(()=>void)[]=[];
   for(const t of tools){
+   if(t.name===viewportInputTool) continue;
    const id=toolName(server.name,t.name);if(toolIndex.has(id)&&toolIndex.get(id)!.server!==server.name)continue;
    const description=`[MCP ${server.name}] ${t.title&&t.title!==t.name?t.title+' — ':''}${String(t.description??t.name)}`.slice(0,1500);
-   const execute=(async(args:Data,exec:any)=>{const r=renderContent(await server.callTool(t.name,args??{},exec?.signal) as Data);if(r.isError)throw Error(r.text.slice(0,4000));return r.text;}) as any;
+   const execute=(async(args:Data,exec:any)=>{
+    await viewControl.waitForUser(server.name,exec?.signal);
+    const result=await viewControl.run(server.name,false,()=>server.callTool(t.name,args??{},exec?.signal)) as Data;
+    const rendered=renderContent(result);
+    if(rendered.isError)throw Error(rendered.text.slice(0,4000));
+    rememberPreview(id,result.content);
+    return rendered.text;
+   }) as any;
    let def:any;
    try{def=defineTool({name:id,description,parameters:toolParameters(t.inputSchema) as any,output:text,execute});}
    catch(e){server.log(`工具 ${t.name} 的参数 schema 超出内核支持范围，按宽松 json 注册：${(e as Error).message.slice(0,200)}`);
@@ -79,7 +113,7 @@ export async function apply(ctx:Context){
   }
   return ()=>{for(const r of releases.splice(0))try{r();}catch{}};
  };
- const hooks={registerTools,capabilitiesChanged:syncGeneric,secret,registry,oauthPort:OAUTH_PORT,clientVersion:'0.2.1-m2.31',
+ const hooks={registerTools,capabilitiesChanged:()=>{syncGeneric();applyRules();},resourceUpdated:onResourceUpdate,secret,registry,oauthPort:OAUTH_PORT,clientVersion:'0.2.1-m2.31',
   openUrl:async(url:string)=>{await bridge.call('mcp-open-url',{url});},
   pids:({add,remove}:{add?:number;remove?:number})=>{if(add)pids[add]=cmdline(add);if(remove)delete pids[remove];savePids();},
   killDescendants:(pid:number)=>{for(const c of descendants(pid))kill(c);}};
@@ -129,6 +163,75 @@ export async function apply(ctx:Context){
  const invoke=async(op:string,args:Data):Promise<any>=>{
   switch(op){
    case 'status':return status(args.name?serverName(args.name):undefined);
+   case 'viewport-list':return {
+    resources:[...servers.values()].flatMap(s=>s.resources.slice(0,80).map(row=>({server:s.name,uri:row.uri,name:row.name,mime:row.mimeType,interactive:controllable(s),canTrigger:s.capabilities.resources?.subscribe===true}))),
+    outputs:[...previews.values()].filter(row=>Date.now()-row.at<600_000).map(({id,at})=>({id,at})),
+   };
+   case 'resource-rules':return {items:resourceRules.list()};
+   case 'resource-rule':{
+    const server=need(args.server);
+    const uri=String(args.uri??'');
+    if(args.remove===true){
+     resourceRules.set(undefined,server.name,uri);
+     await server.unwatchResource(uri,'workflow');
+     return {ok:true};
+    }
+    if(uri.length>2048||!server.resources.some(row=>row.uri===uri)||server.capabilities.resources?.subscribe!==true)
+     throw Error('这个资源未提供变更订阅');
+    const available=ctx.hoshinoWorkflows.manage('list',{}) as {items:Data[]};
+    const workflow=available.items.find(row=>row.id===args.workflow);
+    if(!workflow)throw Error('找不到要绑定的流程');
+    const previous=resourceRules.list().some(row=>row.server===server.name&&row.uri===uri);
+    if(await server.watchResource(uri,'workflow')===undefined)throw Error('服务器无法订阅这个资源');
+    try { resourceRules.set({server:server.name,uri,workflow:workflow.id,revision:workflow.revision},server.name,uri); }
+    catch(error) {
+     if(!previous)await server.unwatchResource(uri,'workflow');
+     throw error;
+    }
+    return {ok:true};
+   }
+   case 'viewport-claim':{
+    const server=need(args.server);
+    const uri=String(args.uri??'');
+    if(!controllable(server)||!server.resources.some(row=>row.uri===uri))throw Error('该画面未提供手动操作接口');
+    const token=randomUUID();
+    viewControl.claim(server.name,uri,token);
+    return {token};
+   }
+   case 'viewport-release':{
+    viewControl.release(serverName(args.server),String(args.token??''));
+    return {ok:true};
+   }
+   case 'viewport-input':{
+    const server=need(args.server);
+    const uri=String(args.uri??'');
+    if(!controllable(server)||!server.resources.some(row=>row.uri===uri))throw Error('画面已断开');
+    viewControl.keep(server.name,uri,String(args.token??''));
+    const input=viewportEvent(args);
+    const result=await viewControl.run(server.name,true,()=>server.callTool(viewportInputTool,{uri,...input},AbortSignal.timeout(10_000),false)) as Data;
+    if(result.isError)throw Error('服务拒绝了这次操作');
+    return {ok:true};
+   }
+   case 'viewport-unwatch':{
+    const server=servers.get(serverName(args.server));
+    await server?.unwatchResource(String(args.uri??''));
+    return {ok:true};
+   }
+   case 'viewport-frame':{
+    if (args.tool) {
+     const preview=previews.get(String(args.tool));
+     return preview&&Date.now()-preview.at<600_000 ? preview : {ok:false};
+    }
+    const s=need(args.server);
+    const uri=String(args.uri??'');
+    if(!s.resources.some(row=>row.uri===uri))throw Error('该资源已不在服务器列表中，请刷新');
+    if(args.token)viewControl.keep(s.name,uri,String(args.token));
+    const revision=args.watch===true?await s.watchResource(uri):undefined;
+    if(revision!==undefined&&revision===args.since)return {unchanged:true,revision};
+    const result=await s.request<Data>(client=>client.readResource({uri},undefined,{timeout:8000}));
+    const frame=previewFrame(result.contents);
+    return frame ? {frame,at:Date.now(),revision} : {ok:false};
+   }
    case 'reload':return reload();
    case 'restart':{const s=need(args.name);s.restarts=[];await s.stop('stopped');if(s.config.transport==='http')await ensureOauth().catch(()=>{});await s.connect(true).catch(()=>{});return status(s.name).servers[0];}
    case 'authorize':{const s=need(args.name);await ensureOauth();s.restarts=[];await s.stop('stopped');await s.connect(true).catch(()=>{});if(s.authUrl)await hooks.openUrl(s.authUrl).catch(()=>{});return status(s.name).servers[0];}
@@ -149,13 +252,23 @@ export async function apply(ctx:Context){
  ctx.provide('hoshinoMcp',{invoke,trusted:(tool:string)=>{const hit=toolIndex.get(tool);return !!hit&&servers.get(hit.server)?.config.trusted===true;},describe:(tool:string)=>toolIndex.get(tool)});
  // ---- 管理工具 ----
  const tool=(name:string,description:string,parameters:Data,run:(args:Data)=>Promise<unknown>)=>ctx.tools.register(defineTool({name,description,parameters:parameters as any,output:text,execute:(async(args:Data)=>out(await run(args??{}))) as any}));
- tool('mcp_servers','List configured MCP servers: transport (stdio/http, streamable or legacy sse), connection status, error, tools (callable as mcp__<server>__<tool>), resource/prompt counts and the log tail; secrets are masked. name: one server. Read-only.',{name:{type:'string'}},async a=>status(a.name?serverName(a.name):undefined));
- tool('mcp_add','Add (or replace) MCP servers and connect them. Either json: a standard config such as {"mcpServers":{"name":{"command":"npx","args":["-y","@modelcontextprotocol/server-filesystem","/root/workspace"],"env":{}}}} or {"mcpServers":{"name":{"url":"https://host/mcp","headers":{"Authorization":"Bearer …"}}}} (Claude Desktop / Cursor format, string or object); or name + command/args/env for a local stdio server (runs inside the Alpine Linux environment; npx/uvx work) or name + url/headers (+ transport auto|http|sse) for a remote server. Remote URLs must be public https (http only for 127.0.0.1/localhost); LAN addresses are refused. Remote servers needing OAuth open a browser sign-in.',
+ tool('mcp_servers','List configured MCP servers, available tools, resources, connection status and recent redacted logs.',{name:{type:'string'}},async a=>status(a.name?serverName(a.name):undefined));
+ tool('mcp_add','Add and connect a server. Use standard mcpServers JSON, name + command for stdio, or name + URL for remote MCP. Remote needs public HTTPS or loopback HTTP.',
   {json:{type:'json'},name:{type:'string'},command:{type:'string'},args:{type:'array',items:{type:'string'}},env:{type:'object',additionalProperties:true},cwd:{type:'string'},url:{type:'string'},headers:{type:'object',additionalProperties:true},transport:{type:'string',enum:['auto','http','sse']}},a=>invoke('add',a));
  tool('mcp_remove','Remove an MCP server: disconnect it, stop its process and delete its saved configuration and tokens.',{name:{type:'string',required:true}},a=>invoke('remove',a));
- tool('mcp_restart','Reconnect an MCP server (restarts a stdio process, re-detects the HTTP transport). authorize=true starts the browser OAuth sign-in for a remote server that needs it.',{name:{type:'string',required:true},authorize:{type:'boolean'}},a=>invoke(a.authorize===true?'authorize':'restart',a));
+ tool('mcp_catalog','Find bundled free MCP presets. Search by name or query.',{query:{type:'string'}},async a=>{
+  const directory=await bridge.call<Data>('mcp-config',{op:'directory'});
+  const query=String(a.query??'').trim().toLowerCase();
+  return Object.fromEntries(Object.entries(directory).map(([key,value])=>[
+   key,Array.isArray(value)?value.filter(row=>JSON.stringify(row).toLowerCase().includes(query)).slice(0,20):value,
+  ]));
+ });
+ tool('mcp_stop','Stop an MCP connection.',{name:{type:'string',required:true}},a=>invoke('stop',a));
+ tool('mcp_resource_workflow','Attach a saved workflow to MCP resource updates, or remove the link.',
+  {server:{type:'string',required:true},uri:{type:'string',required:true},workflow:{type:'string'},remove:{type:'boolean'}},a=>invoke('resource-rule',a));
+ tool('mcp_restart','Reconnect an MCP server. authorize=true starts OAuth sign-in.',{name:{type:'string',required:true},authorize:{type:'boolean'}},a=>invoke(a.authorize===true?'authorize':'restart',a));
  // ---- 启动：等 App 就绪后拉配置并连接 ----
  // 安全模式（内核恢复模式）不启动任何用户配置的 MCP 服务器。
  void bridge.whenReady.then(async()=>{if(disposed||bridge.bootstrap.safeMode===true)return;await reload();}).catch((e:unknown)=>console.error('hoshino-mcp: config load failed '+String((e as Error)?.message??e).slice(0,200)));
- ctx.effect(()=>()=>{disposed=true;genericRelease?.();oauthServer?.close();return Promise.all([...servers.values()].map(s=>s.dispose().catch(()=>{}))).then(()=>{servers.clear();if(Object.keys(pids).length){pids={};savePids();}});});
+ ctx.effect(()=>()=>{disposed=true;genericRelease?.();oauthServer?.close();return Promise.all([...servers.values()].map(s=>s.dispose().catch(()=>{}))).then(()=>{servers.clear();previews.clear();if(Object.keys(pids).length){pids={};savePids();}});});
 }

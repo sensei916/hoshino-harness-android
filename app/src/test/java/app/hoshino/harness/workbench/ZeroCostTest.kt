@@ -28,6 +28,14 @@ class ZeroCostTest {
         }
     }
 
+    @Test fun mailboxOriginsAreHttpsOrAnExplicitLoopbackTunnel() {
+        assertEquals("https://my-host.example/private", PeerMailbox.endpoint("https://my-host.example/private").toString())
+        assertEquals("http://127.0.0.1:47817", PeerMailbox.endpoint("http://127.0.0.1:47817").toString())
+        for (bad in listOf("http://192.0.2.10:47817", "https://name@my-host.example", "https://my-host.example/?token=a", "file:///sdcard/tasks")) {
+            assertTrue(bad, runCatching { PeerMailbox.endpoint(bad) }.isFailure)
+        }
+    }
+
     @Test fun wrapsPagesAtLineBoundaries() {
         assertEquals(listOf(0), PrintableDocument.pageStarts(intArrayOf(0, 14, 28), 28))
         assertEquals(listOf(0, 2, 4), PrintableDocument.pageStarts(intArrayOf(0, 14, 27, 40, 50, 63), 28))

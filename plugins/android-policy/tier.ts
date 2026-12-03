@@ -3,7 +3,7 @@
  * so no approval mode (including the user-enabled no-approval mode) can widen a tier:
  * read-only still refuses writes, and workspace paths are still confined by `workspacePath`.
  */
-export const READ_TOOLS:ReadonlySet<string>=new Set(['get_device_info','read','read_image','skill','self_inspect','self_config_read','self_read','self_diff','self_doctor','ask_user','phone_apps','phone_device_status','phone_app_note_get','phone_app_note_save','phone_app_note_forget','phone_notifications','mcp_servers','mcp_resources','mcp_prompts','reasoning_level','preference_list','tracker_list','tracker_read']);
+export const READ_TOOLS:ReadonlySet<string>=new Set(['get_device_info','read','read_image','skill','self_inspect','self_config_read','self_read','self_diff','self_doctor','ask_user','phone_apps','phone_device_status','phone_app_note_get','phone_app_note_save','phone_app_note_forget','phone_notifications','mcp_servers','mcp_catalog','mcp_resources','mcp_prompts','reasoning_level','preference_list','m3_workflows','tracker_list','tracker_read']);
 export type TierDecision={kind:'continue'}|{kind:'deny';reason:string};
 /**
  * Shown to the model when system_shell is refused. It must not send the user off to install Shizuku:

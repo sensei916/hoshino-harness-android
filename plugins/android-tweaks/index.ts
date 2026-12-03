@@ -13,7 +13,7 @@ export const inject=['tools','androidBridge'];
 
 export const APP_ACTIONS=['freeze','unfreeze','suspend','unsuspend','force_stop','restrict_background','allow_background','revoke_notifications','clear_cache','reinstall','launch','grant_permission','revoke_permission','auto_freeze_add','auto_freeze_remove','freeze_auto_list'] as const;
 export const DESTRUCTIVE_ACTIONS=['clear_data','uninstall'] as const;
-export const SETTINGS=['wifi','bluetooth','mobile_data','airplane','location','nfc','dnd','dark_mode','brightness','auto_brightness','volume_media','volume_ring','volume_alarm','rotation','screen_timeout','battery_saver','density','animation','show_touches','stay_awake_charging','lock_screen','refresh_rate'] as const;
+export const SETTINGS=['wifi','bluetooth','mobile_data','airplane','location','nfc','dnd','dark_mode','brightness','auto_brightness','volume_media','volume_ring','volume_alarm','rotation','screen_timeout','battery_saver','density','size','animation','show_touches','stay_awake_charging','lock_screen','refresh_rate'] as const;
 export const PERMISSIONS=['camera','microphone','location','contacts','sms','phone','storage','notifications','overlay','calendar','body_sensors','nearby_devices','install_apps'] as const;
 
 type Data=Record<string,unknown>;
@@ -34,13 +34,18 @@ export function apply(ctx:Context):void {
   tool('phone_device_status','Read phone status: battery level/temperature/charging, storage free, memory, screen brightness, volume, Wi-Fi/Bluetooth/mobile data/airplane/location/DND/dark mode states, DPI, Android version, system channel (Shizuku / built-in helper / root). Read-only.',
     {},'status');
 
-  tool('phone_tweak','Manage apps on the user\'s phone without root: freeze (disable, icon disappears, data kept), unfreeze, suspend/unsuspend (greyed icon), force_stop, restrict_background/allow_background, revoke_notifications, clear_cache, reinstall (restore an app uninstalled for this user), launch (unfreeze if needed and open it on the user\'s screen), grant_permission/revoke_permission (permission: camera, microphone, location, contacts, sms, phone, storage, notifications, overlay, calendar, body_sensors, nearby_devices, install_apps), auto_freeze_add/auto_freeze_remove (the list frozen on screen-off), freeze_auto_list (freeze everything in that list now). Several apps at once. Critical system components (system UI, settings, launcher, keyboard, Hoshino) are always refused.',
+  tool('phone_tweak','Manage apps: freeze, unfreeze, suspend, stop, set background limits, change permission, or manage auto-freeze. Restorable batches save a local snapshot. Critical packages are protected. Use phone_apps to resolve names.',
     {action:{type:'string',enum:[...APP_ACTIONS],required:true},apps:{type:'array',items:{type:'string'},description:'App names (微信, 抖音) or package names; not needed for freeze_auto_list.'},permission:{type:'string',enum:[...PERMISSIONS]}},'app');
+
+  tool('phone_package_control','Read/set selected AppOps or Doze exemption, restore last app batch, or open the system share sheet for an APK backup.',
+    {action:{type:'string',enum:['app_op','doze','restore','backup'],required:true},
+      package:{type:'string'},access:{type:'string',enum:['clipboard_read','location_background','notifications','activity_recognition','body_sensors','run_background']},
+      value:{type:'string',enum:['allow','ignore','deny','foreground','default']}},'package_control');
 
   tool('phone_tweak_destructive','Irreversible app operations, each asked to the user separately: clear_data (wipes all of an app\'s data, logins and chats) or uninstall (for the current user; system apps restorable with phone_tweak reinstall). Only when the user explicitly asked.',
     {action:{type:'string',enum:[...DESTRUCTIVE_ACTIONS],required:true},apps},'app_destructive');
 
-  tool('phone_setting','Change a phone system setting without root. setting: wifi/bluetooth/mobile_data/airplane/location/nfc/hotspot/battery_saver/auto_brightness/rotation/show_touches/stay_awake_charging value on|off; dnd value off|priority|alarms|silence; dark_mode value on|off|auto; brightness 0-100 (percent); volume_media/volume_ring/volume_alarm 0-100 (percent); screen_timeout seconds; density dpi number or "reset"; animation 0|0.5|1|1.5; refresh_rate 60|90|120|max|reset (if the device supports it); lock_screen (no value) turns the screen off.',
+  tool('phone_setting','Set an Android setting. Switches use on/off; DND off/priority/alarms/silence; dark_mode on/off/auto; brightness and volume percent; timeout seconds; animation multiplier; refresh_rate Hz or reset. Density (160–640) and size (WIDTHxHEIGHT) revert after 15 seconds unless confirmed on the phone.',
     {setting:{type:'string',enum:[...SETTINGS],required:true},value:{type:'string'}},'setting');
 
   const kcall=(op:string)=>async(args:Data,exec:any)=>out(await ctx.androidBridge.call('app-knowledge',{op,sessionId:exec.agent?.id??'',...args},exec.signal));
@@ -74,7 +79,7 @@ export function apply(ctx:Context):void {
 
   ctx.tools.register(defineTool({
     name:'phone_intent',
-    description:'Do things through Android system actions, without driving the UI: open_url (url, optional package), dial (number; opens dialer, does not call), sms (number, text: opens a draft), email (to, subject, text: draft), map (query), navigate (destination), alarm (time "HH:MM", label; set silently), timer (seconds or minutes, label), calendar_event (title, start_ms, end_ms, location, description: opens the prefilled event), share (text: system share sheet), settings (page: wifi, bluetooth, display, sound, battery, location, apps, notifications, accessibility, developer, vpn, overlay, battery_optimization, default_apps, input, ... ; op=list_settings lists all), app_info (package: app details page), camera (mode photo|video), copy (text: put on the clipboard), intent (raw: action, data, package, type, extras{}). Faster and more reliable than tapping through an app. Drafts are never sent: the user taps send.',
+    description:'Native Android actions. dial opens the dialer; sms/email/calendar_event open drafts. map uses query; navigate uses destination. alarm takes time HH:MM; timer takes seconds/minutes. list_settings lists page values. copy writes text to the clipboard. intent accepts action/data/package/type/extras.',
     parameters:{op:{type:'string',enum:['open_url','dial','sms','email','map','navigate','alarm','timer','calendar_event','share','settings','list_settings','app_info','camera','copy','intent'],required:true},
       url:{type:'string'},number:{type:'string'},to:{type:'string'},subject:{type:'string'},text:{type:'string'},query:{type:'string'},destination:{type:'string'},time:{type:'string'},label:{type:'string'},
       seconds:{type:'number'},minutes:{type:'number'},title:{type:'string'},start_ms:{type:'number'},end_ms:{type:'number'},location:{type:'string'},description:{type:'string'},page:{type:'string'},
@@ -84,7 +89,7 @@ export function apply(ctx:Context):void {
   }));
   ctx.tools.register(defineTool({
     name:'phone_data',
-    description:'Read and write the phone owner\'s personal data directly (no UI): contacts (query: name or number), contact_add (name, number), calls (call log; type missed|incoming|outgoing|rejected, number, since_ms, limit), sms (read-only; box inbox|sent|all, address, query, since_ms, limit; code=true returns the newest verification code), calendar (events between from_ms and to_ms, default next 7 days), calendar_add (title, start_ms, end_ms, location, description, remind_minutes: writes silently to the primary calendar), usage (foreground duration over the last 1 to 7 days, requires the phone owner to grant Usage access), status (which permissions are granted), grant (try to grant all via wireless debugging). Missing permissions are granted automatically when pairing is set up. Times are epoch milliseconds. Never send or delete anything with this tool.',
+    description:'Read local contacts, calls (type/number/since_ms/limit), SMS (box/address/query/since_ms/limit or code=true), calendar (from_ms/to_ms) or app usage (last 1–7 days, requires Usage access). Add contacts or calendar events; calendar_add writes to the primary calendar. status checks permissions; grant requests them via wireless debugging. Timestamps are epoch milliseconds.',
     parameters:{op:{type:'string',enum:['contacts','contact_add','calls','sms','calendar','calendar_add','status','grant','usage'],required:true},
       query:{type:'string'},name:{type:'string'},number:{type:'string'},type:{type:'string'},box:{type:'string'},address:{type:'string'},code:{type:'boolean'},
       since_ms:{type:'number'},from_ms:{type:'number'},to_ms:{type:'number'},limit:{type:'number'},days:{type:'number'},title:{type:'string'},start_ms:{type:'number'},end_ms:{type:'number'},

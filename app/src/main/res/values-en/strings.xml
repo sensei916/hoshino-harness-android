@@ -78,4 +78,9 @@
     <string name="cancel">Cancel</string>
     <string name="save">Save</string>
     <string name="back">Back</string>
+    <string name="settings_search">Search settings</string>
+    <string name="settings_search_empty">No matching settings</string>
+    <string name="screen_views">Switch views</string>
+    <string name="android_view">Android virtual screen</string>
+    <string name="mcp_view">MCP view</string>
 </resources>

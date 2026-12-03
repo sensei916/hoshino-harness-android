@@ -131,6 +131,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         when(method){
             "mcp-config" -> when(body.optString("op")){
                 "list" -> app.hoshino.harness.mcp.McpConfig.toKernel(mcpStore.list().map{it})
+                "directory" -> context.assets.open("mcp-directory.json").bufferedReader().use { JSONObject().put("entries", JSONArray(it.readText())) }
                 "put" -> {val rows=body.optJSONArray("servers")?:JSONArray();val items=(0 until rows.length()).map{i->val o=rows.getJSONObject(i);app.hoshino.harness.mcp.McpConfig.fromEntry(o.optString("name"),kernelEntry(o))}
                     // AI（内核 mcp_add）加的配置不能改信任：新服务器一律不信任，已有的保留用户的信任与停用工具。
                     mcpStore.put(items.map{it.copy(trusted=false)},keepUserFlags=true);scope.launch{refreshMcp()};JSONObject().put("ok",true)}
@@ -258,6 +259,9 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             "data" -> return app.hoshino.harness.phone.AgentData.handle(context,body)
             "workbench" -> return withContext(Dispatchers.IO) {
                 LocalWorkbench.of(context).call(body.getString("action"), body)
+            }
+            "workflow-trigger" -> return withContext(Dispatchers.IO) {
+                app.hoshino.harness.workbench.LocalTriggers.of(context).addWorkflow(body)
             }
             "mcp-config","mcp-secret","mcp-open-url" -> return mcpCallback(method,body)
             "intents" -> return app.hoshino.harness.phone.AgentIntents.handle(context,body)
@@ -548,6 +552,11 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         startKernel()
         withTimeoutOrNull(45_000) { connection.first { it == ConnectionState.Connected } }
             ?: error("内核尚未连接")
+        if (rule.workflowId.isNotBlank()) {
+            control("workflows", JSONObject().put("op", "run-direct").put("id", rule.workflowId)
+                .put("revision", rule.workflowRevision).put("input", JSONObject(rule.workflowInput)).put("run", dispatchId))
+            return
+        }
         val model = providers.value.firstOrNull { it.id == rule.model.providerId && it.enabled }
             ?.models?.firstOrNull { it.id == rule.model.modelId } ?: error("模型未配置")
         val sessionId = triggerSessionId(dispatchId)
@@ -592,7 +601,13 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             }
         }
         require(attachments.none{it.kind==AttachmentKind.Image || it.kind==AttachmentKind.Camera} || modelInfo.vision){"当前模型未开启视觉，请在模型设置开启或切换模型"}
+        val phoneModel = PhoneModelPrefs(context)
+        val executor = phoneModel.executor()?.takeIf { ref ->
+            providers.value.any { provider -> provider.enabled && provider.id == ref.providerId && provider.models.any { it.id == ref.modelId } }
+        }
         control("session-options",JSONObject().put("sessionId",sessionId).put("tier",options.tier.key).put("planMode",options.planMode).put("mode",options.presetId).put("model",model.modelId)
+            .put("phoneAdapter",phoneModel.mode().key)
+            .put("phoneExecutorProvider",executor?.providerId.orEmpty()).put("phoneExecutorModel",executor?.modelId.orEmpty())
             .put("reasoning",options.effort.key).put("nativeReasoning",modelInfo.reasoning).put("wireEffort",wire ?: JSONObject.NULL).put("preferences", JSONArray(localPreferences)).put("ultraConcurrency",ultra.concurrency).put("ultraFloor",ultra.floor.key))
         // The kernel now holds this turn's tier; keep the local row in step so system-shell callbacks agree with it.
         if(sessionRows.value.firstOrNull{it.id==sessionId}?.tier!=options.tier)syncLocalTier(sessionId,options.tier)

@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { setTimeout as pause } from 'node:timers/promises';
-export function createMockLlm() {
+export function createMockLlm({toolFor, replyFor} = {}) {
   const requests = [];
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://127.0.0.1').pathname;
@@ -21,9 +21,10 @@ export function createMockLlm() {
     }
     const last = messages.at(-1);
     const hasResult = last?.role === 'tool' || last?.content?.some?.(c => c.type === 'tool_result');
-    const tool = !hasResult && /m2-desktop-todo/.test(prompt)?'todo_write':!hasResult && /m2-desktop-read/.test(prompt)?'read':!hasResult && /m2-desktop-bash/.test(prompt)?'bash':!hasResult && /system command|系统命令|shizuku.*id/i.test(prompt) ? 'system_shell' : !hasResult && /设备|device/.test(prompt) ? 'get_device_info' : !hasResult && /hello\.txt/.test(prompt) ? 'write' : undefined;
+    const providedTool = !hasResult ? toolFor?.(body) : undefined;
+    const tool = providedTool?.name ?? (!hasResult && /m2-desktop-todo/.test(prompt)?'todo_write':!hasResult && /m2-desktop-read/.test(prompt)?'read':!hasResult && /m2-desktop-bash/.test(prompt)?'bash':!hasResult && /system command|系统命令|shizuku.*id/i.test(prompt) ? 'system_shell' : !hasResult && /设备|device/.test(prompt) ? 'get_device_info' : !hasResult && /hello\.txt/.test(prompt) ? 'write' : undefined);
     const writeMarker=prompt.match(/m1-write-fixture-[a-z]+(?:-[a-f0-9]+)?/)?.[0];
-    const args = tool==='todo_write'?{todos:[{content:'Verify desktop plugin execution',status:'completed'}]}:tool==='read'?{file_path:'hello.txt'}:tool==='bash'?{command:'printf m2-desktop-plugin',description:'Verify the original desktop shell tool'}:tool === 'write' ? {file_path:'hello.txt', content:'Hello from dsh\n'+(writeMarker?writeMarker+'\n':'')} : tool==='system_shell' ? {command:'id -u; getprop ro.build.version.release',timeout_ms:5000} : {};
+    const args = providedTool?.args ?? (tool==='todo_write'?{todos:[{content:'Verify desktop plugin execution',status:'completed'}]}:tool==='read'?{file_path:'hello.txt'}:tool==='bash'?{command:'printf m2-desktop-plugin',description:'Verify the original desktop shell tool'}:tool === 'write' ? {file_path:'hello.txt', content:'Hello from dsh\n'+(writeMarker?writeMarker+'\n':'')} : tool==='system_shell' ? {command:'id -u; getprop ro.build.version.release',timeout_ms:5000} : {});
     const resultText = hasResult ? (typeof last.content === 'string' ? last.content : last.content.filter(c=>c.type==='tool_result').map(c=>typeof c.content==='string'?c.content:JSON.stringify(c.content)).join(' ')) : '';
     const answer = hasResult ? `工具已完成，返回结果：${resultText}` : '你好，我是 Hoshino。';
     // dsh may append another user-role context message; identify the fixture in the full request.
@@ -31,7 +32,8 @@ export function createMockLlm() {
     const benchmark=marker!==undefined || /benchmark/i.test(prompt);
     requests.at(-1).benchmark=benchmark;
     requests.at(-1).promptClass={selectedTextLength:prompt.length,benchmarkInMessages:/benchmark/i.test(JSON.stringify(messages)),userCount:messages.filter(m=>m.role==='user').length,lastRole:last?.role};
-    const textChunks=benchmark?[`M0:${marker??'benchmark'}`,...Array(60).fill('基准测试输出。')]:['你好，',answer];
+    const fixtureReply=replyFor?.(body);
+    const textChunks=fixtureReply!==undefined?[fixtureReply]:benchmark?[`M0:${marker??'benchmark'}`,...Array(60).fill('基准测试输出。')]:['你好，',answer];
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     const event = async (data, name) => { res.write(`${name ? `event: ${name}\n` : ''}data: ${JSON.stringify(data)}\n\n`); await pause(15); };
     if (anthropic) {

@@ -32,6 +32,12 @@ import app.hoshino.harness.ui.components.Tag
 import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoTheme
 import org.json.JSONObject
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import app.hoshino.harness.ui.components.HTextField
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * m2.21：App 经验库（m2.20 自学习的查看 / 删除界面）。AI 操作 App 时用 phone_app_note_save 记下的「怎么做成 / 哪里会失败」，
@@ -40,13 +46,36 @@ import org.json.JSONObject
 @Composable
 fun AppKnowledgeScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
-    var all by remember { mutableStateOf(AppKnowledge.load(ctx)) }
+    var all by remember { mutableStateOf<Map<String, Pair<String, List<AppKnowledge.Note>>>>(emptyMap()) }
+    var feedback by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var editing by remember { mutableStateOf<Pair<String, AppKnowledge.Note>?>(null) }
+    var draft by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     var confirmApp by remember { mutableStateOf<String?>(null) }
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
-    fun reload() { all = AppKnowledge.load(ctx) }
+    fun reload(request: JSONObject? = null) {
+        scope.launch {
+            try {
+                val updated = withContext(Dispatchers.IO) {
+                    if (request != null) {
+                        val result = AppKnowledge.handle(ctx, request)
+                        check(result.optBoolean("ok")) { result.optString("error", "修改未保存") }
+                    }
+                    AppKnowledge.load(ctx)
+                }
+                all = updated
+                feedback = ""
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { feedback = "无法打开设备上的经验库。请解锁手机后再试。" }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(Unit) { reload() }
     PageScaffold("App 经验库", onBack, subtitle = "AI 在各 App 里做成或踩坑后自动记下，下次进入该 App 时自动带上") {
-        if (all.isEmpty()) {
+        if (feedback.isNotBlank()) Text(feedback, modifier = Modifier.padding(16.dp), color = c.danger)
+        if (!loading && all.isEmpty() && feedback.isBlank()) {
             EmptyState("还没有经验", subtitle = "让 AI 操作一次手机上的 App，做完后它会把有用的路径和坑记在这里。", icon = HIcons.Layers)
         }
         all.entries.sortedByDescending { e -> e.value.second.sumOf { it.hits } }.forEach { (_, v) ->
@@ -66,8 +95,10 @@ fun AppKnowledgeScreen(onBack: () -> Unit) {
                             }
                             Text(n.text, style = t.body, color = c.text)
                         }
+                        IconBtn(HIcons.Edit, "编辑这条经验", { draft = n.text; editing = app to n }, tint = c.text3, iconSize = 16.dp)
                         IconBtn(HIcons.Close, "删除这条经验", {
-                            AppKnowledge.handle(ctx, JSONObject().put("op", "app_notes_forget").put("app", app).put("match", n.text)); reload()
+                            reload(JSONObject().put("op", "app_notes_forget").put("app", app).put("match", n.text)
+                                .put("kind", n.kind).put("exact", true))
                         }, tint = c.text3, iconSize = 16.dp)
                     }
                 }
@@ -88,9 +119,18 @@ fun AppKnowledgeScreen(onBack: () -> Unit) {
             }
         }
     }
+    editing?.let { (app, note) ->
+        HDialog("编辑经验", onDismiss = { editing = null }, confirmText = "保存", confirmEnabled = draft.isNotBlank(),
+            onConfirm = {
+                reload(JSONObject().put("op", "app_notes_edit").put("app", app).put("kind", note.kind)
+                    .put("previous", note.text).put("text", draft))
+                editing = null
+            }) { HTextField(draft, { draft = it.take(AppKnowledge.MAX_LEN) }, singleLine = false, minLines = 3) }
+    }
     confirmApp?.let { app ->
         HDialog("清空「$app」的全部经验？", onDismiss = { confirmApp = null }, confirmText = "清空", danger = true, onConfirm = {
-            AppKnowledge.handle(ctx, JSONObject().put("op", "app_notes_forget").put("app", app)); confirmApp = null; reload()
+            reload(JSONObject().put("op", "app_notes_forget").put("app", app))
+            confirmApp = null
         }) { Text("AI 下次进入这个 App 时会重新摸索。", style = t.body, color = c.text2) }
     }
 }

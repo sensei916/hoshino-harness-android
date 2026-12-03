@@ -102,3 +102,27 @@ internal fun RecordedAction.label(): String = when (action) {
     "hold" -> "长按"
     else -> "滚动"
 }
+
+/** Converts uniquely addressable demonstration events to the same macro used by the agent tool. */
+internal fun demonstrationWorkflow(demo: Walkthrough): org.json.JSONObject? {
+    if (demo.recording || demo.actions.isEmpty() || demo.actions.any { it.target.isBlank() }) return null
+    val actions = mutableListOf(org.json.JSONObject().put("action", "open_app").put("app", demo.packageId))
+    val inputs = LinkedHashMap<String, Int>()
+    for (action in demo.actions) {
+        val kind = if (action.action == "hold") "long_press" else action.action
+        val step = org.json.JSONObject().put("action", kind).put("resource_id", action.target)
+        if (action.direction.isNotBlank()) step.put("direction", action.direction)
+        actions.add(step)
+        if (action.parameterInput) {
+            val number = inputs.getOrPut(action.target) { inputs.size + 1 }
+            actions.add(org.json.JSONObject().put("action", "type").put("resource_id", action.target)
+                .put("text", "\${input.field_$number}"))
+        }
+    }
+    val groups = actions.chunked(app.hoshino.harness.phone.PhoneStep.MAX_STEPS).mapIndexed { index, rows ->
+        org.json.JSONObject().put("id", "part_${index + 1}").put("tool", "phone_do_steps")
+            .put("args", org.json.JSONObject().put("steps", org.json.JSONArray(rows)))
+    }
+    val id = "demo-" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+    return org.json.JSONObject().put("id", id).put("title", demo.label.take(80)).put("steps", org.json.JSONArray(groups))
+}

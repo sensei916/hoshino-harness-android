@@ -34,6 +34,10 @@ test('four approval modes, scoped priority, high-risk toggle, rules and failure 
  assert.equal(resolveApproval({mode:'auto'}, {...action,command:'rm -rf target'}).decision,'ask');
  assert.equal(resolveApproval({mode:'auto',highRiskAsk:false}, {...action,command:'rm -rf target'}).decision,'allow');
  assert.equal(resolveApproval({mode:'rules',rules:[{domain:'example.com',decision:'deny'}]}, {url:'https://sub.example.com/path'}).decision,'deny');
+ const oneApp={mode:'rules',rules:[{tool:'phone_tweak',app:'com.example.app',decision:'allow'}]};
+ assert.equal(resolveApproval(oneApp,{tool:'phone_tweak',arguments:{apps:['com.example.app']}}).decision,'allow');
+ assert.equal(resolveApproval(oneApp,{tool:'phone_tweak',arguments:{apps:['com.example.app','com.other.app']}}).decision,'ask');
+ assert.equal(resolveApproval({mode:'auto'},{tool:'phone_tweak_destructive',arguments:{apps:['com.example.app']}}).decision,'ask');
  assert.equal(scopePolicy({mode:'manual',scopes:{modes:{auto:{mode:'auto'}},workspaces:{w:{mode:'rules'}},sessions:{s:{mode:'model'}}}},'s','w','auto').mode,'model');
 });
 test('config reload preserves last good JSON and refuses plaintext credentials',async()=>{

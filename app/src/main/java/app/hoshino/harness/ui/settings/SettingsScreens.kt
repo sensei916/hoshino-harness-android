@@ -86,6 +86,40 @@ fun CollectToasts(vm: ConfigViewModel) {
     LaunchedEffect(vm) { vm.messages.collect { toast(ctx, it) } }
 }
 
+private data class SettingsDestination(val route: String, val name: String, val terms: String)
+
+@Composable
+private fun SettingsSearch(query: String, onNavigate: (String) -> Unit) {
+    val destinations = listOf(
+        SettingsDestination(Routes.MODELS, stringResource(R.string.settings_models), "API 供应商 provider 模型"),
+        SettingsDestination(Routes.APPEARANCE, stringResource(R.string.settings_appearance), "主题 动效 语言 theme language"),
+        SettingsDestination(Routes.SECURITY, stringResource(R.string.settings_security), "Shizuku 权限 审批 permission"),
+        SettingsDestination(Routes.PHONE_SETUP, "设置手机操作", "无线调试 Shizuku ADB accessibility"),
+        SettingsDestination(Routes.VIRTUAL_SCREEN, "虚拟屏", "后台屏 手机操作 virtual screen"),
+        SettingsDestination(Routes.MCP, "MCP 服务器", "MCP 目录 插件 server"),
+        SettingsDestination(Routes.MCP_VIEW, "MCP 实时视图", "MCP 画面 预览 viewport resource"),
+        SettingsDestination(Routes.WORKFLOWS, "工具联动流程", "MCP 编排 自动化 workflow pipe"),
+        SettingsDestination(Routes.LOCAL_TRIGGERS, "本机事件触发器", "通知 Wi-Fi 电量 充电 event trigger"),
+        SettingsDestination(Routes.PREFERENCES, stringResource(R.string.settings_preferences), "个人 本地偏好 记忆 memory"),
+        SettingsDestination(Routes.DEMONSTRATION, stringResource(R.string.settings_demonstration), "动作录制 教学 skill recorder"),
+        SettingsDestination(Routes.TWEAKS, "玩机工具箱", "DPI 分辨率 冻结 应用 回滚 refresh rate"),
+        SettingsDestination(Routes.TOKEN_USAGE, stringResource(R.string.settings_usage), "Token 费用 cost usage"),
+        SettingsDestination(Routes.CREDENTIALS, stringResource(R.string.settings_credentials), "Token 密钥 凭据 credential"),
+    )
+    val words = query.trim().split(Regex("\\s+"))
+    val matches = destinations.filter { row -> words.all { "${row.name} ${row.terms}".contains(it, ignoreCase = true) } }
+    if (matches.isEmpty()) {
+        app.hoshino.harness.ui.components.EmptyState(stringResource(R.string.settings_search_empty))
+    } else {
+        GroupCard(Modifier.padding(horizontal = 16.dp)) {
+            matches.forEachIndexed { index, item ->
+                if (index > 0) Hairline()
+                ListRow(item.name, showChevron = true, onClick = { onNavigate(item.route) })
+            }
+        }
+    }
+}
+
 @Composable
 fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (String) -> Unit) {
     val shizuku by vm.shizuku.collectAsStateWithLifecycle()
@@ -96,7 +130,16 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
     var proxyText by remember{mutableStateOf(dev.hoshino.bridge.KernelNetwork.appProxy(startupContext).orEmpty())}
     var inheritProxy by remember{mutableStateOf(dev.hoshino.bridge.KernelNetwork.inheritSystemProxy(startupContext))}
     var proxySaved by remember{mutableStateOf<String?>(null)}
-    PageScaffold(stringResource(R.string.settings), onBack) {
+    var search by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    PageScaffold(stringResource(R.string.settings), onBack) settings@{
+        HTextField(
+            search, { search = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            placeholder = stringResource(R.string.settings_search), leading = HIcons.Search
+        )
+        if (search.isNotBlank()) {
+            SettingsSearch(search, onNavigate)
+            return@settings
+        }
         // m2.21：顶部品牌卡（apple.com 账户卡式）：大图标 + 名称 + 版本 + 内核状态。
         HCard(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), onClick = { onNavigate(Routes.ABOUT) }, contentPadding = PaddingValues(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -182,6 +225,7 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
             Hairline()
             ListRow(stringResource(R.string.settings_credentials), icon = HIcons.Key, showChevron = true, onClick = { onNavigate(Routes.CREDENTIALS) })
         }
+        FrameMeasurementRow()
         SectionLabel("其他")
         GroupCard {
             ListRow(stringResource(R.string.settings_feedback), icon = HIcons.Message, value = "/feedback", showChevron = true, onClick = { onNavigate(Routes.FEEDBACK) })

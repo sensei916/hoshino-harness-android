@@ -34,6 +34,8 @@ import app.hoshino.harness.ui.components.SectionLabel
 import app.hoshino.harness.ui.components.SecureKeyScope
 import app.hoshino.harness.ui.theme.HoshinoTheme
 import app.hoshino.harness.workbench.PairedTask
+import app.hoshino.harness.workbench.PeerMailbox
+import app.hoshino.harness.ui.components.HSwitch
 import app.hoshino.harness.workbench.TaskExchange
 import app.hoshino.harness.workbench.capped
 import kotlinx.coroutines.CancellationException
@@ -45,19 +47,34 @@ import kotlinx.coroutines.withContext
 internal fun TaskExchangeScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val exchange = remember { TaskExchange(context) }
+    val mailbox = remember { PeerMailbox(context) }
     val scope = rememberCoroutineScope()
     val colors = HoshinoTheme.colors
     val type = HoshinoTheme.type
     var paired by remember { mutableStateOf(exchange.paired()) }
     var key by remember { mutableStateOf("") }
     var task by remember { mutableStateOf<PairedTask?>(null) }
+    var mailboxReceipt by remember { mutableStateOf<String?>(null) }
+    var mailboxSettings by remember { mutableStateOf(false) }
+    var mailboxAddress by remember { mutableStateOf(mailbox.address()) }
+    var automatic by remember { mutableStateOf(mailbox.automatic()) }
+    var mailboxToken by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
     var unpair by remember { mutableStateOf(false) }
     var resultId by remember { mutableStateOf(exchange.latestTask()) }
     var resultText by remember { mutableStateOf("") }
     var image by remember { mutableStateOf<android.net.Uri?>(null) }
-    if (key.isNotEmpty()) SecureKeyScope()
+    if (key.isNotEmpty() || mailboxToken.isNotEmpty()) SecureKeyScope()
+
+    suspend fun resultPacket(): ByteArray = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val selected = image
+        val bytes = selected?.let { file ->
+            checkNotNull(resolver.openInputStream(file)).use { it.capped(TaskExchange.MaxImage) }
+        }
+        exchange.result(resultId.trim(), resultText.trim(), bytes, selected?.let(resolver::getType))
+    }
 
     fun work(failure: String, job: suspend () -> Unit) {
         if (busy) return
@@ -77,6 +94,7 @@ internal fun TaskExchangeScreen(onBack: () -> Unit) {
     }
     val importTask = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) work("无法导入。请确认任务发给这台手机、尚未过期且从未导入。") {
+            mailboxReceipt = null
             task = withContext(Dispatchers.IO) {
                 checkNotNull(context.contentResolver.openInputStream(uri)).use(exchange::read)
             }
@@ -87,15 +105,8 @@ internal fun TaskExchangeScreen(onBack: () -> Unit) {
     }
     val exportResult = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) work("无法保存结果。请检查任务编号和图片，图片最多 2 MB。") {
-            withContext(Dispatchers.IO) {
-                val resolver = context.contentResolver
-                val selected = image
-                val bytes = selected?.let { file ->
-                    checkNotNull(resolver.openInputStream(file)).use { it.capped(TaskExchange.MaxImage) }
-                }
-                val packet = exchange.result(resultId.trim(), resultText.trim(), bytes, selected?.let(resolver::getType))
-                checkNotNull(resolver.openOutputStream(uri)).use { it.write(packet) }
-            }
+            val packet = resultPacket()
+            withContext(Dispatchers.IO) { checkNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(packet) } }
             notice = "已保存加密结果"
         }
     }
@@ -123,6 +134,20 @@ internal fun TaskExchangeScreen(onBack: () -> Unit) {
                     HButton("关闭密钥显示", { key = "" })
                 }
                 HButton("导入加密任务", { importTask.launch(arrayOf("*/*")) }, enabled = !busy, style = BtnStyle.Primary)
+                HButton("配对收件箱", { mailboxSettings = true }, enabled = !busy)
+                if (mailbox.address().isNotBlank() && !mailbox.automatic()) HButton("收取电脑任务", {
+                    work("无法从已配对电脑收取任务。") {
+                        val oldAck = withContext(Dispatchers.IO) { exchange.pendingMailboxAck() }
+                        if (oldAck.isNotBlank()) {
+                            mailbox.acknowledge(oldAck)
+                            withContext(Dispatchers.IO) { exchange.clearMailboxAck(oldAck) }
+                        }
+                        val offered = mailbox.getTask(exchange)
+                        mailboxReceipt = offered?.receipt
+                        task = offered?.task
+                        if (task == null) notice = "暂无电脑任务"
+                    }
+                }, enabled = !busy)
                 HButton("解除配对", { unpair = true }, enabled = !busy)
             }
             if (notice.isNotBlank()) Text(notice, style = type.caption, color = colors.text2)
@@ -140,7 +165,29 @@ internal fun TaskExchangeScreen(onBack: () -> Unit) {
                 }
                 HButton("保存加密结果", { exportResult.launch("hoshino-result.hoshino") },
                     enabled = !busy && resultId.length == 36 && (resultText.isNotBlank() || image != null))
+                if (mailbox.address().isNotBlank()) HButton("加密返还给电脑", {
+                    work("对端未确认收件。可检查连接后重试。") {
+                        mailbox.returnResult(resultPacket())
+                        notice = "电脑已收到加密结果"
+                    }
+                }, enabled = !busy && resultId.length == 36 && (resultText.isNotBlank() || image != null))
             }
+        }
+    }
+    if (mailboxSettings) HDialog("配置配对收件箱", onDismiss = { mailboxSettings = false; mailboxToken = "" },
+        confirmText = "保存", confirmEnabled = !busy, onConfirm = {
+            work("无法保存。请检查地址与令牌。") {
+                withContext(Dispatchers.IO) { mailbox.configure(mailboxAddress, mailboxToken, automatic) }
+                mailboxToken = ""
+                mailboxSettings = false
+                notice = "已保存收件箱"
+            }
+        }) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            HTextField(mailboxAddress, { mailboxAddress = it.take(426) }, label = "对端地址", placeholder = "https://你的电脑地址")
+            HTextField(mailboxToken, { mailboxToken = it.take(512) }, label = "访问令牌", placeholder = "同一地址可留空保留令牌", password = true)
+            ListRow("后台自动提交", subtitle = "使用主模型，仍按会话设置审批。安卓休眠时可能延后收取。",
+                trailing = { HSwitch(automatic, { automatic = it }) })
         }
     }
     val incoming = task
@@ -148,10 +195,14 @@ internal fun TaskExchangeScreen(onBack: () -> Unit) {
         "查看电脑发来的任务", onDismiss = { task = null }, confirmText = "带到对话草稿", confirmEnabled = !busy,
         onConfirm = {
             work("未能导入，可能已过期或已导入过。") {
-                withContext(Dispatchers.IO) { exchange.accept(incoming) }
+                val receipt = mailboxReceipt
+                withContext(Dispatchers.IO) { exchange.accept(incoming, receipt) }
                 resultId = incoming.id
                 task = null
                 M2Intents.pending.value = SharedTask(text = incoming.prompt, newTask = true)
+                if (receipt != null && runCatching { mailbox.acknowledge(receipt) }.isSuccess) {
+                    withContext(Dispatchers.IO) { exchange.clearMailboxAck(receipt) }
+                }
             }
         },
     ) {
@@ -160,7 +211,9 @@ internal fun TaskExchangeScreen(onBack: () -> Unit) {
     if (unpair) HDialog("解除电脑配对？", onDismiss = { unpair = false }, confirmText = "解除", danger = true, onConfirm = {
         unpair = false
         work("未能解除配对") {
-            withContext(Dispatchers.IO) { exchange.unpair() }
+            withContext(Dispatchers.IO) { mailbox.clear(); exchange.unpair() }
+            mailboxAddress = ""
+            automatic = false
             key = ""
             paired = false
         }

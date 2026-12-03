@@ -1,3 +1,4 @@
+import type {} from '../hoshino-workflows/index.js';
 import type { Context } from '../../node-host/src/platform.js';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { mkdir, readFile, writeFile, readdir, cp, rm, rename, lstat, realpath } from 'node:fs/promises';
@@ -15,7 +16,7 @@ type Json=string|number|boolean|null|Json[]|{[key:string]:Json};
 export interface HoshinoControl { invoke(action: string,request: Record<string,unknown>): Promise<Json> }
 declare module '@deepseek-ai/cordis' { interface Context { hoshinoControl: HoshinoControl } }
 export const name='hoshino-self';
-export const inject=['tools','androidBridge','systemPrompt','skills','mobileSkills','mobilePolicy','mobileM2'];
+export const inject=['tools','androidBridge','systemPrompt','skills','mobileSkills','mobilePolicy','mobileM2','hoshinoWorkflows'];
 export async function apply(ctx: Context): Promise<void> {
   const root=ctx.androidBridge.bootstrap.selfHome ?? resolve(ctx.androidBridge.bootstrap.home,'hoshino');
   const userRoots=['config','plugins','skills','ui','source','prompts','modes'];
@@ -79,6 +80,10 @@ export async function apply(ctx: Context): Promise<void> {
           // m2.32 reasoning level for this session (prompt strategy / Ultra fan-out live in plugins/hoshino-reasoning).
           reasoning:typeof request.reasoning==='string' ? request.reasoning : prior?.reasoning,nativeReasoning:typeof request.nativeReasoning==='boolean' ? request.nativeReasoning : prior?.nativeReasoning,
           wireEffort:typeof request.wireEffort==='string' ? request.wireEffort : request.wireEffort===null ? undefined : prior?.wireEffort,
+          phoneAdapter:typeof request.phoneAdapter==='string' && ['auto','semantic','visual','structured','dual'].includes(request.phoneAdapter)
+            ? request.phoneAdapter : prior?.phoneAdapter,
+          phoneExecutor:typeof request.phoneExecutorProvider==='string' && typeof request.phoneExecutorModel==='string'
+            ? {provider:request.phoneExecutorProvider,model:request.phoneExecutorModel} : prior?.phoneExecutor,
           preferences: Array.isArray(request.preferences) ? request.preferences : prior?.preferences ?? [],
           ultraConcurrency:typeof request.ultraConcurrency==='number' ? request.ultraConcurrency : prior?.ultraConcurrency,ultraFloor:typeof request.ultraFloor==='string' ? request.ultraFloor : prior?.ultraFloor};
         ctx.mobilePolicy.options.set(id,options);ctx.mobileM2.syncTools(id);return {};
@@ -162,6 +167,7 @@ export async function apply(ctx: Context): Promise<void> {
       case 'remove-plugin': return serial(async()=> {
         const id=identifier(request.id);await snapshot();await fibers.get(id)?.dispose();fibers.delete(id);await rm(await workspacePath(join(root,'plugins'),id),{recursive:true,force:true});return {};
       });
+      case 'workflows': return ctx.hoshinoWorkflows.manage(String(request.op),request) as Json;
       case 'm2': return await ctx.mobileM2.invoke(String(request.operation),request) as Json;
       default: throw new Error('Unknown Hoshino control operation');
     }

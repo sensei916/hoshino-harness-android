@@ -305,6 +305,20 @@ fun ChatScreen(
                         )
                     }
                 }
+                Box {
+                    var views by remember { mutableStateOf(false) }
+                    IconBtn(HIcons.Phone, stringResource(R.string.screen_views), { views = true })
+                    DropdownMenu(expanded = views, onDismissRequest = { views = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.android_view)) }, onClick = {
+                            views = false
+                            navigate(Routes.VIRTUAL_SCREEN)
+                        })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.mcp_view)) }, onClick = {
+                            views = false
+                            navigate(Routes.MCP_VIEW)
+                        })
+                    }
+                }
                 IconBtn(HIcons.Edit2, stringResource(R.string.new_session), { vm.newSession(); input = TextFieldValue("") })
                 Box {
                     var menu by remember { mutableStateOf(false) }

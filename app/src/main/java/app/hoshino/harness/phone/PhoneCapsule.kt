@@ -204,6 +204,13 @@ object PhoneCapsule {
         private val chatLog = MiniChatLog()
         @Volatile private var capsuleSid: String? = null
         private fun currentSid(): String? = capsuleSid ?: controller.state.value.sessionId ?: Hoshino.client.preferredSessionId
+        private var showingMcp = false
+        private val mcpPane = McpFloatingPane(ctx, scope, ::focusable).apply { visibility = View.GONE }
+        private val mcpButton = ui.pill("MCP", CapsuleWidgets.Kind.Link) {
+            showingMcp = !showingMcp
+            applyChatMode()
+            bindPreview()
+        }.apply { visibility = View.GONE }
         private val newChatButton = ui.pill("新对话", CapsuleWidgets.Kind.Link) { newChat() }.apply { setPadding(px(10), 0, px(6), 0) }
         private val chatList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, px(4), 0, px(8)) }
         private val chatEmpty = TextView(ctx).apply { text = "在下面说一句，Hoshino 帮你在手机上办"; setTextColor(st.ink3); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, px(32), 0, px(32)) }
@@ -253,7 +260,8 @@ object PhoneCapsule {
             minimumHeight = px(HEADER_DP)
             // Mika 式：圆形 logo + 单行标题 + 蓝字「新对话」（只在对话模式）+ ✕。全部 44dp 触控高。
             addView(logo, LinearLayout.LayoutParams(px(28), px(28)).apply { rightMargin = px(10); leftMargin = px(2) })
-            addView(title, LinearLayout.LayoutParams(0, -2, 1f)); addView(newChatButton, LinearLayout.LayoutParams(-2, px(HEADER_DP)))
+            addView(title, LinearLayout.LayoutParams(0, -2, 1f)); addView(mcpButton, LinearLayout.LayoutParams(-2, px(HEADER_DP)))
+            addView(newChatButton, LinearLayout.LayoutParams(-2, px(HEADER_DP)))
             addView(minimizeButton, LinearLayout.LayoutParams(px(HEADER_DP), px(HEADER_DP)).apply { rightMargin = -px(8) })
             contentDescription = "拖动移动面板；单击展开更多；双击收回悬浮球"
         }
@@ -356,6 +364,7 @@ object PhoneCapsule {
         private val middle = FrameLayout(ctx).apply {
             addView(chatScroll, FrameLayout.LayoutParams(-1, -1))
             addView(previewArea, FrameLayout.LayoutParams(-1, -1).apply { topMargin = px(2) })
+            addView(mcpPane, FrameLayout.LayoutParams(-1, -1))
         }
         /** m2.26：卡片内容列（无底色，外形由 [shell] 画）；高度 = 用户缩放出的高度，放不下时自己长高（[CardColumn]）。 */
         private val card = CardColumn(ctx).apply {
@@ -509,17 +518,21 @@ object PhoneCapsule {
         /** m2.19: with a virtual screen running the middle shows its picture; otherwise the conversation. Input stays at the bottom. */
         private fun applyChatMode() {
             val vd = controller.display.value != null
-            previewArea.visibility = if (vd) View.VISIBLE else View.GONE
-            chatScroll.visibility = if (vd) View.GONE else View.VISIBLE
+            val source = app.hoshino.harness.core.McpPreview.pinned.value
+            if (source == null) showingMcp = false
+            mcpButton.visibility = if (source == null) View.GONE else View.VISIBLE
+            mcpButton.text = if (showingMcp) "返回" else "MCP"
+            previewArea.visibility = if (vd && !showingMcp) View.VISIBLE else View.GONE
+            chatScroll.visibility = if (vd || showingMcp) View.GONE else View.VISIBLE
             newChatButton.visibility = if (vd) View.GONE else View.VISIBLE
             applyControls()
-            if (!vd) renderChat()
+            if (!vd && !showingMcp) renderChat()
             applyModeSize()
         }
 
         /** 控制行：有虚拟屏或任务在跑时才出现；「接管」和画面设置只在有虚拟屏时出现。 */
         private fun applyControls() {
-            val vd = controller.display.value != null
+            val vd = controller.display.value != null && !showingMcp
             val active = vd || controller.state.value.status != PhoneTaskState.Status.Idle || turnRunning()
             controls.visibility = if (active) View.VISIBLE else View.GONE
             takeButton.visibility = if (vd) View.VISIBLE else View.GONE
@@ -650,6 +663,11 @@ object PhoneCapsule {
             scope.launch { CapsuleAttachInbox.changes.collect { applyPickState() } }
             scope.launch { CapsuleAttachInbox.pending.collect { r -> if (r != null) CapsuleAttachInbox.consume(ctx)?.let { attachResult(it) } } }
             takeInput.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_DONE) { sendTakeoverText(); true } else false }
+            if (android.os.Build.VERSION.SDK_INT >= 30) cardFrame.setOnApplyWindowInsetsListener { _, insets ->
+                val ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
+                if (typing && ime > 0) slideForIme(imeTarget(ime))
+                insets
+            }
             scope.launch { runCatching { Hoshino.client.events.collect(::onEvent) } }
             scope.launch {
                 // Visibility is driven separately (debounced); render only when what is drawn changes.
@@ -673,6 +691,10 @@ object PhoneCapsule {
             }
             scope.launch { controller.orientationMode.collect { m -> orientationButtons.forEach { (k, b) -> b.setTextColor(if (k == m) st.accent else st.ink2); b.typeface = android.graphics.Typeface.create("sans-serif-medium", if (k == m) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL) } } }
             scope.launch { runCatching { Hoshino.client.sessions.collect { refreshVisibility() } } }
+            scope.launch { app.hoshino.harness.core.McpPreview.pinned.collect {
+                applyChatMode()
+                bindPreview()
+            } }
             // Collecting keeps DeviceState re-reading while "screen on but keyguard still up", so the ball comes back after unlock.
             scope.launch { device.locked.collect { refreshVisibility() } }
             scope.launch { PhoneConsent.of(ctx).state.collect { refreshVisibility() } }
@@ -1249,7 +1271,9 @@ object PhoneCapsule {
 
         private fun bindPreview() {
             val d = controller.display.value
-            val want = model.rendering && cardAdded && d != null
+            val showing = showingMcp && model.rendering && cardAdded
+            mcpPane.show(app.hoshino.harness.core.McpPreview.pinned.value.takeIf { showing })
+            val want = !showing && model.rendering && cardAdded && d != null
             if (!want) {
                 unbindPreview()
                 placeholder.text = if (d == null) "后台屏还没打开（任务开始后出现）" else ""
@@ -1469,6 +1493,7 @@ object PhoneCapsule {
             focusable(false)
             attachMenuShown(false)
             tickJob?.cancel(); tickJob = null
+            mcpPane.show(null)
             unbindPreview()
             // m2.27：挂起中被收起（如锁屏）：先撤掉隐藏，结果回来时 attachResult 会把卡片重新吐出来。
             if (hiddenForPick) setHiddenForPick(false)
@@ -1717,27 +1742,66 @@ object PhoneCapsule {
         /** 输入框有焦点（键盘开着）：点卡片外不收起（点键盘也算外面）。 */
         private var typing = false
         private var liftAnim: android.animation.ValueAnimator? = null
+        private var liftVelocity = 0f
+        private var liftTarget = 0f
+
+        private fun imeTarget(keyboard: Int): Float {
+            val screen = ctx.resources.displayMetrics.heightPixels
+            val bottom = cardY + if (card.height > 0) card.height else cardH
+            val available = if (keyboard > 0) (screen - keyboard).toFloat() else screen * IME_TOP
+            return (bottom - available).coerceIn(0f, (cardY - edge).coerceAtLeast(0f))
+        }
 
         private fun focusable(on: Boolean) {
-            if (!cardAdded) { typing = false; if (imeLift != 0f) { imeLift = 0f; layoutCard() }; return }
+            if (!cardAdded) {
+                typing = false
+                liftAnim?.cancel()
+                liftTarget = 0f
+                liftVelocity = 0f
+                if (imeLift != 0f) { imeLift = 0f; layoutCard() }
+                return
+            }
             typing = on
             cardParams.flags = if (on) cardParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv() else cardParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            // 悬浮层在输入法之上、拿不到输入法高度：打字时卡片底边高于屏幕 [IME_TOP] 处（临时上移，不保存），收起键盘回原位。
             cardParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             runCatching { wm.updateViewLayout(cardFrame, cardParams) }
-            val dm = ctx.resources.displayMetrics
-            val bottom = cardY + (if (card.height > 0) card.height else cardH)
-            val target = if (on) (bottom - dm.heightPixels * IME_TOP).coerceIn(0f, (cardY - edge).coerceAtLeast(0f)) else 0f
-            if (target == imeLift) return
+            val keyboard = if (on && android.os.Build.VERSION.SDK_INT >= 30)
+                cardFrame.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.ime())?.bottom ?: 0 else 0
+            slideForIme(if (on) imeTarget(keyboard) else 0f)
+            if (on) cardFrame.requestApplyInsets()
+        }
+
+        private fun slideForIme(target: Float) {
+            if (target == liftTarget && liftAnim?.isRunning == true || target == imeLift && liftAnim?.isRunning != true) return
+            liftTarget = target
+            val velocity = if (liftAnim?.isRunning == true) liftVelocity else 0f
             liftAnim?.cancel()
-            val ms = OverlayMotion.duration(if (on) OverlayMotion.IN_MS else OverlayMotion.OUT_MS, st.motion)
-            if (ms <= 0L) { imeLift = target; if (gestureOn || alwaysFull) layoutCard() else fitWindow(); return }
+            val response = CapsuleMorph.response(st.motion)
+            if (response <= 0f) {
+                imeLift = target
+                if (gestureOn || alwaysFull) layoutCard() else fitWindow()
+                return
+            }
+            val spring = CapsuleMorph.Spring(imeLift, target, velocity, response, damping = 0.95f)
+            val seconds = spring.settleSeconds(eps = 0.5f).coerceAtLeast(0.016f)
             stageFullOn()
-            liftAnim = android.animation.ValueAnimator.ofFloat(imeLift, target).apply {
-                duration = ms; interpolator = if (on) decel else accel
-                addUpdateListener { imeLift = it.animatedValue as Float; layoutCard() }
+            liftAnim = android.animation.ValueAnimator.ofFloat(0f, seconds).apply {
+                duration = (seconds * 1000).toLong(); interpolator = linear
+                addUpdateListener {
+                    val time = it.animatedValue as Float
+                    imeLift = spring.value(time).coerceAtLeast(0f)
+                    liftVelocity = spring.velocity(time)
+                    layoutCard()
+                }
                 addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(a: android.animation.Animator) { stageSettle() }
+                    private var cancelled = false
+                    override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
+                    override fun onAnimationEnd(a: android.animation.Animator) {
+                        if (cancelled) return
+                        imeLift = target
+                        liftVelocity = 0f
+                        stageSettle()
+                    }
                 })
                 start()
             }

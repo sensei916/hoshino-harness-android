@@ -17,6 +17,25 @@ export function checkSteps(steps: unknown): Data[] {
   });
 }
 
+/** Line-oriented syntax for callers that struggle with nested tool arguments. */
+export function parseStepScript(script: string): Data[] {
+  if (script.length > 16000) throw Error('Phone action script is too long');
+  const lines = script.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  return checkSteps(lines.map((line, i) => {
+    const match = /^([a-z_]+)(?:\s+(.+))?$/.exec(line);
+    if (!match) throw Error(`line ${i + 1}: use action or action {JSON arguments}`);
+    let args: Data = {};
+    if (match[2]) {
+      try { args = JSON.parse(match[2]); } catch { throw Error(`line ${i + 1}: invalid JSON arguments`); }
+      if (!args || typeof args !== 'object' || Array.isArray(args) || Object.hasOwn(args, 'action') ||
+          Object.hasOwn(args, '__proto__') || Object.hasOwn(args, 'constructor')) {
+        throw Error(`line ${i + 1}: use only a JSON object of arguments`);
+      }
+    }
+    return { ...args, action: match[1] };
+  }));
+}
+
 /**
  * Runs steps on the phone. When Android stops at an irreversible step (send / delete / order / submit) it
  * returns `pending` with a fingerprint of that step on that screen. We ask the existing approval policy once
