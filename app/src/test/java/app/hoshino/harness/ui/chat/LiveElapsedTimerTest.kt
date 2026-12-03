@@ -1,5 +1,8 @@
 package app.hoshino.harness.ui.chat
 
+import app.hoshino.harness.core.elapsedSince
+import app.hoshino.harness.core.formatLiveElapsed
+
 import app.hoshino.harness.core.ChatItem
 import app.hoshino.harness.core.HarnessEvent
 import app.hoshino.harness.core.SessionStore

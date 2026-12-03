@@ -6,7 +6,7 @@
 
 [![最新版本](https://img.shields.io/github/v/release/sensei916/hoshino-harness-android?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/sensei916/hoshino-harness-android/releases/latest) ![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white) ![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-555) [![MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 
-**⬇️ 下载最新版 [0.2.1-m2.32（arm64-v8a APK）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.32/Hoshino-Harness-0.2.1-m2.32-arm64-v8a.apk)** · [全部版本](#下载) · [更新日志](CHANGELOG.md)
+**⬇️ [下载最新发布版（arm64-v8a）](https://github.com/sensei916/hoshino-harness-android/releases/latest)** · [全部版本](#下载) · [更新日志](CHANGELOG.md)
 
 ---
 
@@ -73,6 +73,13 @@ Hoshino Harness 是一个原生 Android 应用：
 - 「设置 → 屏幕助手」可申请系统助手角色，将截图或圈选带入对话。
 - 详情见 [m2.34 开发与验收说明](docs/m2.34-local-workbench.md)。
 
+### 离线分享与自有设备协作
+
+- 会话可保存为无水印打印用途的 A4 PDF，分页保留对话正文与可选择的文字。
+- 在工具台连接自有电脑的原版 DSH。用 HTTPS 或手动建立的 SSH 隧道访问手机端的回环端口。
+- 手机与已配对的电脑可交换加密任务和结果文件，用户确认后再把任务带入对话。
+- 虚拟屏可录制带候选参数的操作演示。具体入口见 [m2.35 使用与验收](docs/m2.35-zero-cost.md)。
+
 ### 内核秒连接
 - proot seccomp 加速 + Node 编译缓存 + 预加载定时落盘，三档启动（加速 / 兼容 / 旧版）失败自动降档；进程一启动就后台预热内核；后台保活时长可设。
 - 内核未连上时也能立即打开任意会话看历史，消息排队连上自动发。
@@ -85,7 +92,7 @@ Hoshino Harness 是一个原生 Android 应用：
 
 ## 安装
 
-1. 下载 [最新版 APK](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.32/Hoshino-Harness-0.2.1-m2.32-arm64-v8a.apk)（只提供 **arm64-v8a**，适用于绝大多数 64 位安卓手机）。
+1. 在 [最新 Release](https://github.com/sensei916/hoshino-harness-android/releases/latest) 下载 **arm64-v8a APK**。
 2. 系统要求：**Android 10 及以上**（minSdk 29，targetSdk 37）。开发与真机测试主要在小米澎湃 OS（Android 16）上进行。
 3. 允许「安装未知来源应用」后安装。从 0.2.1-m2.11 及之后的版本升级：**直接覆盖安装，不要卸载**（签名证书 SHA-256 `6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502`）。0.2.1-m2.10 及更早使用旧证书，需卸载后重装（会清空本机数据）。
 4. 首次启动会解压内置 Linux 环境并启动内核，之后在设置里添加你的模型服务（协议、base URL、模型、API Key），等顶栏显示已连接即可对话。
@@ -97,11 +104,10 @@ Hoshino Harness 是一个原生 Android 应用：
 
 ## 下载
 
-**最新版：[0.2.1-m2.32](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.32)** — [直接下载 APK](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.32/Hoshino-Harness-0.2.1-m2.32-arm64-v8a.apk)
+最新已发布安装包以 [Releases](https://github.com/sensei916/hoshino-harness-android/releases/latest) 为准。
 
 | 版本 | versionCode | 日期 | 亮点 | APK |
 |---|---|---|---|---|
-| [0.2.1-m2.32](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.32) | 242 | 2026-12-03 | 推理等级改成 Claude Code 式滑块；新增 Ultra（Max 推理 + 并行子代理，子代理保底「高」），每个模型都能用；Max / Ultra 专属特效 | [APK（@SIZE@ MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.32/Hoshino-Harness-0.2.1-m2.32-arm64-v8a.apk) |
 | [0.2.1-m2.31](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.31) | 241 | 2026-12-03 | MCP 客户端：stdio + Streamable HTTP + 旧版 SSE 自动回退、OAuth 2.1、导入 Claude Desktop / Cursor 配置 | [APK（75.3 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.31/Hoshino-Harness-0.2.1-m2.31-arm64-v8a.apk) |
 | [0.2.1-m2.30](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.30) | 240 | 2026-12-03 | phone_data：AI 直接查联系人、通话记录、短信验证码、日历 | [APK（74.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.30/Hoshino-Harness-0.2.1-m2.30-arm64-v8a.apk) |
 | [0.2.1-m2.29.1](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.29.1) | 239 | 2026-12-02 | 应用内更新与全部链接迁移到新仓库 sensei916/hoshino-harness-android | [APK（74.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29.1/Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk) |

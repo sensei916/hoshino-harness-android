@@ -8,6 +8,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Closeable
@@ -30,13 +31,36 @@ class SessionClient(private val onFrame: (JSONObject) -> Unit, private val onFai
     private val followed=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     suspend fun connect(port: Int, token: String) = withContext(Dispatchers.IO) {
         base = "http://127.0.0.1:$port"
-        http.newCall(Request.Builder().url("$base/mobile/connect?token=$token").build()).execute().use {
-            check(it.code == 302) { "内核鉴权失败" }; cookie = it.header("Set-Cookie")!!.substringBefore(';')
+        exchange((base + "/mobile/connect").toHttpUrl(), token, desktop = false)
+        openSocket(autoReconnect = true)
+    }
+    /** The unmodified DSH Web host issues a short-lived API peer for this socket. */
+    suspend fun connectDesktop(origin: String, token: String) = withContext(Dispatchers.IO) {
+        val endpoint = desktopOrigin(origin)
+        require(token.length in 16..512 && token.none { it.isWhitespace() || it.isISOControl() })
+        base = endpoint.toString().removeSuffix("/")
+        exchange(endpoint.newBuilder().addPathSegment("connect").build(), token, desktop = true)
+        // A DSH API peer owns one socket. Reconnecting requires a fresh /connect exchange.
+        openSocket(autoReconnect = false)
+    }
+
+    private fun exchange(endpoint: HttpUrl, token: String, desktop: Boolean) {
+        val url = endpoint.newBuilder().addQueryParameter("token", token).apply {
+            if (desktop) addQueryParameter("interactions", "none")
+        }.build()
+        val call = http.newCall(Request.Builder().url(url).build())
+        call.timeout().timeout(12, TimeUnit.SECONDS)
+        call.execute().use {
+            check(it.code == 302) { "内核鉴权失败 (${it.code})" }
+            cookie = checkNotNull(it.header("Set-Cookie")) { "内核没有返回会话凭据" }.substringBefore(';')
         }
+    }
+
+    private suspend fun openSocket(autoReconnect: Boolean) {
         val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
         fun open(){
         val generation=socketGeneration.incrementAndGet()
-        socket = http.newWebSocket(Request.Builder().url(base.replace("http:","ws:") + "/api/remote.mux").header("Cookie",cookie).build(), object: WebSocketListener() {
+        socket = http.newWebSocket(Request.Builder().url("$base/api/remote.mux").header("Cookie",cookie).build(), object: WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 if(closed||generation!=socketGeneration.get()){webSocket.close(1000,null);return}
                 streamRequests.values.forEach{webSocket.send(it)}
@@ -61,11 +85,20 @@ class SessionClient(private val onFrame: (JSONObject) -> Unit, private val onFai
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if(closed||generation!=socketGeneration.get())return
+                if (!autoReconnect) {
+                    if (!ready.isCompleted) ready.completeExceptionally(IllegalStateException("远程会话连接失败"))
+                    else onFailure("disconnected")
+                    return
+                }
                 onFailure("reconnecting")
                 if(reconnecting.compareAndSet(false,true))scope.launch{var wait=100L;while(!closed&&generation==socketGeneration.get()){delay(wait);runCatching{open()}.onSuccess{reconnecting.set(false);return@launch};wait=minOf(wait*2,5000)};reconnecting.set(false)}
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 webSocket.close(code, null)
+                if (!autoReconnect) {
+                    if (!closed && generation == socketGeneration.get()) onFailure("disconnected")
+                    return
+                }
                 if(!closed&&generation==socketGeneration.get()){onFailure("reconnecting");if(reconnecting.compareAndSet(false,true))scope.launch{delay(100);reconnecting.set(false);if(!closed)open()}}
             }
         })
@@ -73,16 +106,30 @@ class SessionClient(private val onFrame: (JSONObject) -> Unit, private val onFai
         open()
         kotlinx.coroutines.withTimeout(15000) { ready.await() }
     }
+
+    companion object {
+        fun desktopOrigin(input: String): HttpUrl {
+            val endpoint = requireNotNull(input.trim().toHttpUrlOrNull()) { "请输入完整的主机地址" }
+            require(endpoint.scheme == "https" || endpoint.host == "127.0.0.1" || endpoint.host == "::1") {
+                "远程主机需要 HTTPS。SSH 隧道可使用手机的本机回环地址。"
+            }
+            require(endpoint.encodedPath == "/" && endpoint.username.isEmpty() && endpoint.password.isEmpty() &&
+                endpoint.query == null && endpoint.fragment == null) { "请输入主机根地址，连接令牌单独填写。" }
+            return endpoint
+        }
+    }
     suspend fun rpc(method: String, request: JSONObject? = null): JSONObject {
         // Exact named parameter in dsh-api-session-controller/lib/typert.host.js.
         val args = JSONObject(); if(request != null) args.put(if(method=="session/list")"_request" else "request",request)
         return rpcArgs(method,args) as? JSONObject ?: JSONObject()
     }
     /** Named wire parameters from dsh's generated Typert metadata (including agentId). */
-    suspend fun rpcArgs(method: String, args: JSONObject = JSONObject()): Any? = withContext(Dispatchers.IO) {
+    suspend fun rpcArgs(method: String, args: JSONObject = JSONObject(), timeoutSeconds: Long = 0): Any? = withContext(Dispatchers.IO) {
         require(method.matches(Regex("[a-zA-Z][a-zA-Z0-9/-]*")))
         val body = JSONObject().put("type","client-request").put("rpcId",UUID.randomUUID().toString()).put("method",method).put("payload",JSONObject().put("args",args))
-        http.newCall(Request.Builder().url("$base/api/$method").header("Cookie",cookie).post(body.toString().toRequestBody("application/json".toMediaType())).build()).execute().use {
+        val call = http.newCall(Request.Builder().url("$base/api/$method").header("Cookie",cookie).post(body.toString().toRequestBody("application/json".toMediaType())).build())
+        if (timeoutSeconds > 0) call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
+        call.execute().use {
             check(it.isSuccessful) { "内核请求失败 (${it.code})" }
             val result=JSONObject(it.body!!.string()).getJSONObject("result")
             if(!result.optBoolean("ok")){val error=result.optJSONObject("error");throw KernelRpcException(error?.optString("code").orEmpty(),"内核拒绝请求：" + (error?.optString("message")?.takeIf { message->message.isNotBlank() } ?: error?.optString("code","unknown")))}

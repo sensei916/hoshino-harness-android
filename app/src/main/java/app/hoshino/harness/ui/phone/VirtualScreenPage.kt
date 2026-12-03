@@ -81,6 +81,8 @@ import app.hoshino.harness.ui.components.Segmented
 import app.hoshino.harness.ui.components.toast
 import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoTheme
+import app.hoshino.harness.workbench.Demonstration
+import app.hoshino.harness.workbench.DEMO_LIMIT_MS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -115,6 +117,7 @@ fun VirtualScreenPage(onBack: () -> Unit) {
     val state by controller.state.collectAsState()
     val manual by controller.manual.active.collectAsState()
     val mode by takeover.mode.collectAsState()
+    val walkthrough by Demonstration.state.collectAsState()
     val notice by takeover.notice.collectAsState()
     val orientation by controller.orientationMode.collectAsState()
     val fps by PhoneDisplayFps.of(context).fps.collectAsState()
@@ -130,6 +133,7 @@ fun VirtualScreenPage(onBack: () -> Unit) {
     val doubleTapZoom = false // m2.9.4: double tap goes to the app; pinch resizes the screen
     var showInput by remember { mutableStateOf(false) }
     var showApps by remember { mutableStateOf(false) }
+    var recordApp by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     var starting by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -138,9 +142,22 @@ fun VirtualScreenPage(onBack: () -> Unit) {
     DisposableEffect(Unit) {
         controller.retainViewer()
         PhoneCapsule.inAppShown()
-        onDispose { takeover.leaving(); controller.releaseViewer(); PhoneCapsule.inAppHidden() }
+        onDispose { Demonstration.stopVirtual(); takeover.leaving(); controller.releaseViewer(); PhoneCapsule.inAppHidden() }
     }
-    LaunchedEffect(foreground) { if (!foreground) takeover.leaving() }
+    LaunchedEffect(foreground) {
+        if (!foreground) { Demonstration.stopVirtual(); takeover.leaving() }
+    }
+    val activeDemo = walkthrough?.takeIf { it.recording && display?.displayId == it.displayId }
+    LaunchedEffect(activeDemo?.started, manual != null) {
+        val recording = activeDemo ?: return@LaunchedEffect
+        if (manual == null) {
+            Demonstration.stopVirtual()
+        } else {
+            val elapsed = android.os.SystemClock.elapsedRealtime() - recording.started
+            delay((DEMO_LIMIT_MS - elapsed).coerceAtLeast(0))
+            Demonstration.stopVirtual()
+        }
+    }
     LaunchedEffect(notice) { notice?.let { toast(context, it); takeover.consumeNotice() } }
     LaunchedEffect(since) { while (since != null) { now = System.currentTimeMillis(); delay(1000) } }
     LaunchedEffect(display) { zoom = PreviewZoom.IDENTITY }
@@ -179,6 +196,13 @@ fun VirtualScreenPage(onBack: () -> Unit) {
         val step = state.recent.lastOrNull() ?: if (state.status == PhoneTaskState.Status.Idle) "没有任务在跑 · 可以直接在画面上操作" else "等待下一步"
         Text(step, style = t.caption, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp))
+        if (activeDemo != null) {
+            ListRow(
+                "正在录制 ${activeDemo.label}",
+                subtitle = "已记下 ${activeDemo.actions.size} 步。结束后可在「演示转技能」查看。",
+                trailing = { HButton("结束", Demonstration::stopVirtual, compact = true) },
+            )
+        }
         val alert = handoff?.let { "AI 请你处理：" + it.reason.ifBlank { "这一步需要你亲手完成" } + "（在对话或通知里点「我来处理 / 处理好了」）" } ?: state.reason?.takeIf { it.isNotBlank() }
         if (alert != null) {
             Text(alert, style = t.caption, color = c.warning, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -243,7 +267,21 @@ fun VirtualScreenPage(onBack: () -> Unit) {
             GroupCard(Modifier.padding(horizontal = 16.dp)) {
                 ListRow("查看模式", subtitle = "单指拖动画面，不操作手机", trailing = { HSwitch(viewMode, { viewMode = it }) })
                 Hairline()
-                ListRow("在虚拟屏打开 App", icon = HIcons.Phone, showChevron = true, onClick = { showMore = false; showApps = true })
+                ListRow("在虚拟屏打开 App", icon = HIcons.Phone, showChevron = true, onClick = {
+                    showMore = false
+                    recordApp = false
+                    showApps = true
+                })
+                Hairline()
+                ListRow("录制操作演示", icon = HIcons.Layers, showChevron = walkthrough == null, onClick = {
+                    showMore = false
+                    if (walkthrough != null) {
+                        toast(context, "请先到「演示转技能」处理已有演示")
+                    } else {
+                        recordApp = true
+                        showApps = true
+                    }
+                })
                 Hairline()
                 ListRow("画面恢复最大", icon = HIcons.Refresh, value = if (screenScale < 0.995f) "${(screenScale * 100).toInt()}%" else "已最大", onClick = {
                     screenScale = 1f; zoom = PreviewZoom.IDENTITY; screenPrefs.edit().putFloat("scale", 1f).apply()
@@ -271,13 +309,23 @@ fun VirtualScreenPage(onBack: () -> Unit) {
         var apps by remember { mutableStateOf<List<PhoneApps.App>>(emptyList()) }
         var query by remember { mutableStateOf("") }
         LaunchedEffect(Unit) { apps = withContext(Dispatchers.IO) { controller.launcherApps() } }
-        HSheet(onDismiss = { showApps = false }, title = "在虚拟屏打开 App") {
+        HSheet(onDismiss = { showApps = false }, title = if (recordApp) "选择要演示的 App" else "在虚拟屏打开 App") {
             HTextField(query, { query = it }, Modifier.padding(horizontal = 16.dp), placeholder = "搜索", leading = HIcons.Search)
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                 items(apps.filter { query.isBlank() || it.label.contains(query, true) || it.packageName.contains(query, true) }, key = { it.packageName }) { app ->
                     Text(app.label, style = t.body, color = c.text, modifier = Modifier.fillMaxWidth().clickable {
                         showApps = false
-                        if (takeover.ensure()) scope.launch { if (!controller.userLaunch(app.packageName)) toast(context, "没能在虚拟屏打开 ${app.label}（它可能正开在主屏上）") }
+                        if (recordApp && takeover.mode.value != AutoTakeoverModel.Mode.Sticky) takeover.button()
+                        if (takeover.ensure()) scope.launch {
+                            if (!controller.userLaunch(app.packageName)) {
+                                toast(context, "没能在虚拟屏打开 ${app.label}（它可能正开在主屏上）")
+                            } else if (recordApp) {
+                                val displayId = controller.agentDisplayId()
+                                if (displayId == null || !Demonstration.start(app.packageName, app.label, displayId)) {
+                                    toast(context, "未能开始录制，请检查「演示转技能」里的记录")
+                                }
+                            }
+                        }
                     }.padding(horizontal = 20.dp, vertical = 13.dp))
                 }
             }

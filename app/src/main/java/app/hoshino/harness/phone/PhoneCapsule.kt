@@ -928,12 +928,12 @@ object PhoneCapsule {
             val turn = state?.turnMarks?.lastOrNull()
             val start = state?.pendingTurn?.elapsedStart ?: turn?.elapsedStart
             val text = if (state?.running == true && start != null) {
-                app.hoshino.harness.ui.chat.formatLiveElapsed(
-                    app.hoshino.harness.ui.chat.elapsedSince(start, android.os.SystemClock.elapsedRealtime()),
+                app.hoshino.harness.core.formatLiveElapsed(
+                    app.hoshino.harness.core.elapsedSince(start, android.os.SystemClock.elapsedRealtime()),
                 )
             } else {
                 (model.elapsedMs(android.os.SystemClock.elapsedRealtime()) ?: turn?.elapsedMs)
-                    ?.let { app.hoshino.harness.ui.chat.formatLiveElapsed(it) }.orEmpty()
+                    ?.let { app.hoshino.harness.core.formatLiveElapsed(it) }.orEmpty()
             }
             if (elapsed.text != text) elapsed.text = text
         }

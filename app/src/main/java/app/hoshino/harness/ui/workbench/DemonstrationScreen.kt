@@ -36,12 +36,13 @@ import app.hoshino.harness.ui.theme.HoshinoTheme
 import app.hoshino.harness.workbench.Demonstration
 import app.hoshino.harness.workbench.DEMO_LIMIT_MS
 import app.hoshino.harness.workbench.demonstrationPrompt
+import app.hoshino.harness.workbench.label
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun DemonstrationScreen(onBack: () -> Unit) {
+internal fun DemonstrationScreen(onBack: () -> Unit, onVirtualScreen: () -> Unit) {
     val context = LocalContext.current
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
@@ -73,6 +74,7 @@ internal fun DemonstrationScreen(onBack: () -> Unit) {
                             .onFailure { toast(context, "请先在系统设置开启 Hoshino 无障碍服务") }
                     } else { query = ""; choosing = true }
                 }, Modifier.fillMaxWidth(), style = BtnStyle.Primary)
+                HButton("在虚拟屏演示", onVirtualScreen, Modifier.fillMaxWidth())
             } else {
                 Text(current.label, style = t.headline, color = c.text)
                 Text(if (current.recording) "正在录制 · 已记下 ${current.actions.size} 步" else "已记下 ${current.actions.size} 步", style = t.caption, color = c.text2)
@@ -83,7 +85,7 @@ internal fun DemonstrationScreen(onBack: () -> Unit) {
                 }, Modifier.fillMaxWidth(), style = BtnStyle.Primary, enabled = current.actions.isNotEmpty())
                 HButton("丢弃这次演示", Demonstration::clear)
                 current.actions.takeLast(15).forEach { action ->
-                    Text(listOf(if (action.action == "tap") "点击" else "滚动", action.target, action.direction)
+                    Text(listOf(action.label(), action.target, action.direction, if (action.parameterInput) "候选参数" else "")
                         .filter(String::isNotBlank).joinToString(" · "), style = t.footnote, color = c.text3)
                 }
             }
@@ -97,8 +99,7 @@ internal fun DemonstrationScreen(onBack: () -> Unit) {
                     if (index > 0) Hairline()
                     ListRow(app.second, subtitle = app.first, onClick = {
                         val intent = context.packageManager.getLaunchIntentForPackage(app.first)
-                        if (intent != null) {
-                            Demonstration.start(app.first, app.second)
+                        if (intent != null && Demonstration.start(app.first, app.second)) {
                             choosing = false
                             runCatching { context.startActivity(intent) }.onFailure {
                                 Demonstration.clear()

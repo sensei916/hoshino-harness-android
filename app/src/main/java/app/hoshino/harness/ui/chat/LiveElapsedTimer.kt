@@ -16,19 +16,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.hoshino.harness.core.Hoshino
+import app.hoshino.harness.core.elapsedSince
+import app.hoshino.harness.core.formatLiveElapsed
 import app.hoshino.harness.ui.theme.HoshinoTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.shareIn
-
-internal fun elapsedSince(startedAt: Long, now: Long): Long = (now - startedAt).coerceAtLeast(0)
-
-internal fun formatLiveElapsed(ms: Long): String {
-    if (ms >= 60_000) return formatElapsed(ms)
-    val tenths = ms.coerceAtLeast(0) / 100
-    return "${tenths / 10}.${tenths % 10}s"
-}
 
 internal fun elapsedTicks(clock: () -> Long) = flow {
     while (true) {

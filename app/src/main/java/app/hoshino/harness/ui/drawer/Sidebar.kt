@@ -187,6 +187,8 @@ fun Sidebar(
                         SidebarNav(Routes.HOOKS,null,stringResource(R.string.nav_hooks)),
                         SidebarNav(Routes.INSPECTOR,null,stringResource(R.string.nav_inspector)),
                         SidebarNav(Routes.WEB,null,stringResource(R.string.nav_web)),
+                        SidebarNav(Routes.DESKTOP,null,stringResource(R.string.desktop_nav)),
+                        SidebarNav(Routes.TASK_EXCHANGE,null,stringResource(R.string.paired_files_nav)),
                         SidebarNav(Routes.LSP,null,stringResource(R.string.nav_lsp)),
                     )).forEach{entry->NavEntry(entry.icon,entry.label,indent=true){onNavigate(entry.route)}}
                 }

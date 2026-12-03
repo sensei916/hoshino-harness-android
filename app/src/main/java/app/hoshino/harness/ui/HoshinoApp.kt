@@ -75,6 +75,8 @@ import app.hoshino.harness.ui.tools.TrajectoryScreen
 import app.hoshino.harness.ui.tools.WebPreviewScreen
 import app.hoshino.harness.ui.tools.ScreenshotScreen
 import app.hoshino.harness.ui.tools.FilesScreen
+import app.hoshino.harness.ui.tools.DesktopSessionsScreen
+import app.hoshino.harness.ui.tools.TaskExchangeScreen
 import app.hoshino.harness.ui.components.toast
 
 /** 应用根：主题 + 导航。ChatViewModel / AppViewModel 为 Activity 级，跨页面共享。 */
@@ -179,7 +181,7 @@ fun HoshinoApp() {
                 if (!nav.popBackStack(Routes.CHAT, inclusive = false)) go(Routes.CHAT)
             } }
             composable(Routes.WORKBENCH) { TrackersScreen(back) }
-            composable(Routes.DEMONSTRATION) { DemonstrationScreen(back) }
+            composable(Routes.DEMONSTRATION) { DemonstrationScreen(back) { go(Routes.VIRTUAL_SCREEN) } }
             composable(Routes.PREFERENCES) { PreferencesScreen(back) }
             composable(Routes.TOKEN_USAGE) { TokenUsageScreen(back) }
             composable(Routes.DEVICE_USAGE) { DeviceUsageScreen(back) }
@@ -192,6 +194,8 @@ fun HoshinoApp() {
             composable(Routes.FILES) { FilesScreen(back) }
             composable(Routes.INSPECTOR) { InspectorScreen(viewModel(), back) }
             composable(Routes.WEB) { WebPreviewScreen(back) }
+            composable(Routes.DESKTOP) { DesktopSessionsScreen(back) }
+            composable(Routes.TASK_EXCHANGE) { TaskExchangeScreen(back) }
             composable(Routes.LSP) { LspScreen(viewModel(), back) }
         }
     }

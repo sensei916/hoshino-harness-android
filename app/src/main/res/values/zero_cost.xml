@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="background_guide">后台运行指引</string>
+    <string name="background_guide_intro">系统过早停止长任务或通知规则时，可按机型检查下面的设置。菜单名称随系统版本变化。</string>
+    <string name="background_open_app_settings">打开 Hoshino 应用信息</string>
+    <string name="background_open_optimization">打开系统电池优化</string>
+    <string name="background_system_exempt">系统电池优化已为 Hoshino 放行</string>
+    <string name="background_system_optimized">系统仍可限制后台运行</string>
+    <string name="background_settings_unavailable">此设备无法直接打开这个设置页</string>
+    <string name="language_section">界面语言</string>
+    <string name="appearance_motion">动效强度</string>
+    <string name="appearance_theme">主题</string>
+    <string name="appearance_font_size">正文字号 · %1$d</string>
+    <string name="appearance_code_size">代码字号 · %1$d</string>
+    <string name="appearance_text_preview">今天想完成什么？这是正文预览。</string>
+    <string name="appearance_code_preview">$ ls -la  ·  编辑 Foo.kt +12 −3</string>
+    <string name="settings_general">通用</string>
+    <string name="settings_appearance_detail">主题、字号、语言</string>
+    <string name="settings_workspace">工作台</string>
+    <string name="settings_trackers">本地记录器</string>
+    <string name="settings_demonstration">演示转技能</string>
+    <string name="settings_preferences">偏好记忆</string>
+    <string name="settings_usage">用量与费用</string>
+    <string name="settings_device_usage">设备用量与勿扰</string>
+    <string name="settings_assistant">屏幕助手</string>
+    <string name="pdf_menu">会话长图与 PDF</string>
+    <string name="pdf_share_title">会话分享</string>
+    <string name="pdf_saving">正在生成 PDF</string>
+    <string name="pdf_save">保存可打印的 PDF</string>
+    <string name="pdf_description">按所选消息范围分页，只导出会话正文。</string>
+    <string name="pdf_saved">PDF 已保存</string>
+    <string name="pdf_empty">所选范围没有可打印的消息</string>
+    <string name="pdf_limit">内容过长，请缩小消息范围</string>
+    <string name="pdf_failure">PDF 保存失败</string>
+    <string name="pdf_destination">无法写入 PDF</string>
+    <string name="known_tips">内置参考</string>
+    <string name="known_tips_intro">常用应用的只读操作线索。界面变动时以当前画面为准。</string>
+    <string-array name="background_android">
+        <item>打开 Hoshino 的应用信息，在电池设置中允许后台使用。</item>
+        <item>若还有电池优化列表，可将 Hoshino 切到「不优化」。</item>
+        <item>确认状态栏任务通知允许显示，再用一条短任务测试锁屏后能否继续。</item>
+    </string-array>
+    <string-array name="background_xiaomi">
+        <item>在 Hoshino 应用信息中找到「省电策略」，选「无限制」。</item>
+        <item>在设置内搜索「后台自启动」，允许 Hoshino。</item>
+        <item>如果清理最近任务时中断，查看最近任务卡片是否有锁定入口；回到 Hoshino 检查无障碍状态。</item>
+    </string-array>
+    <string-array name="background_oppo">
+        <item>在电池设置下找「应用耗电管理」，选择 Hoshino 并开启「允许后台活动」。</item>
+        <item>在设置内搜索「自启动」或「自动启动」，允许 Hoshino。</item>
+        <item>若最近任务卡片菜单有「锁定」，可在运行长任务时开启。</item>
+    </string-array>
+    <string-array name="background_vivo">
+        <item>在电池设置中查找「后台耗电管理」，让 Hoshino 继续在后台运行。</item>
+        <item>在 i 管家或系统设置内搜索「自启动」，允许 Hoshino。</item>
+        <item>如果关闭屏幕后马上断开，回到 Hoshino 检查通知和无障碍开关。</item>
+    </string-array>
+    <string-array name="background_huawei">
+        <item>在设置内搜索「应用启动管理」，找到 Hoshino 并切换为手动管理。</item>
+        <item>按需要开启「允许自启动」「允许关联启动」和「允许后台活动」。</item>
+        <item>回到 Hoshino 发起短任务，确认锁屏后仍能看到通知和任务结果。</item>
+    </string-array>
+    <string-array name="background_honor">
+        <item>在设置内搜索「应用启动管理」，找到 Hoshino 并关闭自动管理。</item>
+        <item>在手动管理里允许后台活动和自启动，按需启用关联启动。</item>
+        <item>如果系统另有电池优化列表，确认 Hoshino 未被限制。</item>
+    </string-array>
+    <string name="desktop_nav">电脑会话</string>
+    <string name="paired_files_nav">跨设备文件派单</string>
+</resources>

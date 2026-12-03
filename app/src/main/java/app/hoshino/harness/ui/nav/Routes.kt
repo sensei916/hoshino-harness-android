@@ -49,6 +49,8 @@ object Routes {
     const val TRAJECTORY = "trajectory"
     const val INSPECTOR = "inspector"
     const val WEB = "web"
+    const val DESKTOP = "desktop-sessions"
+    const val TASK_EXCHANGE = "paired-files"
     const val LSP = "lsp"
 
     /** 新建供应商时的占位 id：new:<catalogId> */

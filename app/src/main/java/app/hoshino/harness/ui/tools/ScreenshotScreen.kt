@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -12,23 +14,25 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.hoshino.harness.R
 import app.hoshino.harness.core.*
 import app.hoshino.harness.ui.chat.ChatItemView
 import app.hoshino.harness.ui.chat.MessageActions
 import app.hoshino.harness.ui.components.*
 import app.hoshino.harness.ui.theme.HoshinoTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-data class CaptureSelection(val items:List<ChatItem> = emptyList(),val screen:Bitmap?=null)
+data class CaptureSelection(val items:List<ChatItem> = emptyList(),val screen:Bitmap?=null,val title:String="")
 object CaptureRequests {val selection=MutableStateFlow<CaptureSelection?>(null)}
 
 /** Measure and paint each detached message once. Never scroll or stitch viewport screenshots. */
@@ -40,12 +44,19 @@ object LongCapture {
         val parts=mutableListOf<Bitmap>();var height=0
         suspend fun paint(content:@Composable ()->Unit) {
             val view=ComposeView(activity);host.addView(view)
-            view.setContent {HoshinoTheme(mode=if(dark)app.hoshino.harness.ui.theme.ThemeMode.Dark else app.hoshino.harness.ui.theme.ThemeMode.Light){Box(Modifier.fillMaxWidth().background(HoshinoTheme.colors.bg)){content()}}}
-            delay(32)
-            view.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED))
-            val h=view.measuredHeight.coerceAtLeast(1);require(width.toLong()*(height+h)<=32_000_000){"所选内容过长，请缩小消息范围"}
-            view.layout(0,0,width,h);val part=Bitmap.createBitmap(width,h,Bitmap.Config.ARGB_8888);view.draw(Canvas(part));parts+=part;height+=h
-            view.disposeComposition();host.removeView(view)
+            try {
+                view.setContent {HoshinoTheme(mode=if(dark)app.hoshino.harness.ui.theme.ThemeMode.Dark else app.hoshino.harness.ui.theme.ThemeMode.Light){Box(Modifier.fillMaxWidth().background(HoshinoTheme.colors.bg)){content()}}}
+                delay(32)
+                view.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED))
+                val h=view.measuredHeight.coerceAtLeast(1);require(width.toLong()*(height+h)<=32_000_000){"所选内容过长，请缩小消息范围"}
+                view.layout(0,0,width,h)
+                val part=Bitmap.createBitmap(width,h,Bitmap.Config.ARGB_8888)
+                parts+=part
+                view.draw(Canvas(part));height+=h
+            } finally {
+                view.disposeComposition()
+                host.removeView(view)
+            }
         }
         try {
             for(item in items) {
@@ -67,21 +78,80 @@ fun ScreenshotScreen(onBack:()->Unit,onAttach:(Attachment)->Unit) {
     val request by CaptureRequests.selection.collectAsStateWithLifecycle()
     var bitmap by remember{mutableStateOf<Bitmap?>(null)};var error by remember{mutableStateOf("")}
     var thinking by remember{mutableStateOf(false)};var tools by remember{mutableStateOf(false)};var watermark by remember{mutableStateOf(true)}
-    var first by remember{mutableStateOf("1")};var last by remember{mutableStateOf(request?.items?.size?.toString() ?: "1")}
+    var first by remember(request){mutableStateOf("1")};var last by remember(request){mutableStateOf(request?.items?.size?.toString() ?: "1")}
     var cropTop by remember{mutableStateOf(0f)};var cropBottom by remember{mutableStateOf(1f)}
+    val items = request?.items.orEmpty()
+    val selected = remember(items, first, last) {
+        if (items.isEmpty()) emptyList() else {
+            val from = (first.toIntOrNull() ?: 1).coerceIn(1, items.size)
+            val to = (last.toIntOrNull() ?: items.size).coerceIn(from, items.size)
+            items.subList(from - 1, to)
+        }
+    }
+    var writingPdf by remember { mutableStateOf(false) }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) scope.launch {
+            writingPdf = true
+            try {
+                withContext(Dispatchers.IO) {
+                    val vault = dev.hoshino.bridge.ProviderStore(context)
+                    val text = selected.asSequence()
+                        .filter { it is ChatItem.User || it is ChatItem.Assistant }
+                        .map { vault.redact(it.plainText()) }
+                        .filter(String::isNotBlank)
+                        .joinToString("\n\n")
+                    require(text.isNotBlank()) { context.getString(R.string.pdf_empty) }
+                    require(text.length <= PrintableDocument.MaxCharacters) { context.getString(R.string.pdf_limit) }
+                    val title = vault.redact(request?.title.orEmpty()).ifBlank { "Hoshino Harness" }.take(140)
+                    val resolver = context.contentResolver
+                    val temporary = java.io.File.createTempFile("conversation-", ".pdf", context.cacheDir)
+                    try {
+                        temporary.outputStream().use { PrintableDocument.write(it, title, text) }
+                        checkNotNull(resolver.openOutputStream(uri)) { context.getString(R.string.pdf_destination) }.use { output ->
+                            temporary.inputStream().use { it.copyTo(output) }
+                        }
+                    } finally {
+                        temporary.delete()
+                    }
+                }
+                toast(context, context.getString(R.string.pdf_saved))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                toast(context, failure.message ?: context.getString(R.string.pdf_failure))
+            } finally {
+                writingPdf = false
+            }
+        }
+    }
     val dark=c.isDark
-    LaunchedEffect(request,thinking,tools,watermark,first,last) {
+    LaunchedEffect(request,thinking,tools,watermark,selected) {
         error=""
-        runCatching {
-            request?.screen ?: request?.items?.let{items->val from=(first.toIntOrNull() ?: 1).coerceIn(1,items.size.coerceAtLeast(1));val to=(last.toIntOrNull() ?: items.size).coerceIn(from,items.size.coerceAtLeast(from));LongCapture.render(items.subList(from-1,to),dark,thinking,tools,watermark)}
-        }.onSuccess{bitmap=it}.onFailure{error=it.message ?: "截图失败"}
+        bitmap = null
+        try {
+            bitmap = request?.screen ?: selected.takeIf { it.isNotEmpty() }?.let { LongCapture.render(it,dark,thinking,tools,watermark) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error = failure.message ?: "截图失败"
+        }
     }
     fun cropped():Bitmap {val source=bitmap ?: kotlin.error("尚未生成截图");val top=(source.height*cropTop).toInt();val bottom=(source.height*cropBottom).toInt().coerceAtLeast(top+1).coerceAtMost(source.height);return Bitmap.createBitmap(source,0,top,source.width,bottom-top)}
     fun action(block:suspend()->Unit){scope.launch{try{block()}catch(e:Exception){toast(context,e.message ?: "操作失败")}}}
-    PageScaffold("截图预览",onBack,subtitle=bitmap?.let{"${it.width} × ${it.height}"} ?: "离屏渲染") {
+    PageScaffold(if (request?.screen == null) stringResource(R.string.pdf_share_title) else "截图预览",onBack,subtitle=bitmap?.let{"${it.width} × ${it.height}"}) {
         if(request?.screen==null) {
             Row(Modifier.padding(16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){HTextField(first,{first=it},Modifier.weight(1f),label="首条消息");HTextField(last,{last=it},Modifier.weight(1f),label="末条消息")}
-            GroupCard {ListRow("隐藏 thinking",trailing={HSwitch(thinking,{thinking=it})});ListRow("隐藏工具细节",trailing={HSwitch(tools,{tools=it})});ListRow("H 标志水印",trailing={HSwitch(watermark,{watermark=it})})}
+            GroupCard {
+                ListRow("隐藏思考过程",trailing={HSwitch(thinking,{thinking=it})})
+                ListRow("隐藏工具细节",trailing={HSwitch(tools,{tools=it})})
+                ListRow("H 标志水印",trailing={HSwitch(watermark,{watermark=it})})
+                ListRow(
+                    stringResource(if (writingPdf) R.string.pdf_saving else R.string.pdf_save),
+                    subtitle = stringResource(R.string.pdf_description),
+                    onClick = if (selected.isEmpty() || writingPdf) null else ({ pdfPicker.launch("Hoshino-chat.pdf") }),
+                    showChevron = selected.isNotEmpty() && !writingPdf,
+                )
+            }
         }
         if(error.isNotEmpty())Text(error,color=c.danger,modifier=Modifier.padding(16.dp))
         bitmap?.let{image->Image(image.asImageBitmap(),"截图预览",Modifier.fillMaxWidth().heightIn(max=500.dp));Text("裁剪顶部 / 底部",style=HoshinoTheme.type.caption,color=c.text2,modifier=Modifier.padding(16.dp));HSlider(cropTop,{cropTop=it.coerceAtMost(cropBottom-0.01f)},0f..0.99f);HSlider(cropBottom,{cropBottom=it.coerceAtLeast(cropTop+0.01f)},0.01f..1f)}

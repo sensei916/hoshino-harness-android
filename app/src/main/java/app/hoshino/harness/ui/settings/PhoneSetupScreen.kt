@@ -282,8 +282,13 @@ fun PhoneSetupScreen(onBack: () -> Unit) {
             }
         }
 
-        SectionLabel("小米 / HyperOS 注意事项")
-        GroupCard { PhoneSetupFlow.HYPEROS_TIPS.forEachIndexed { i, tip -> if (i > 0) Hairline(); Text(tip, style = t.caption, color = c.text2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) } }
+        BackgroundGuideSection()
+        if (app.hoshino.harness.phone.setup.BackgroundGuide.forDevice(Build.MANUFACTURER, Build.BRAND) ==
+            app.hoshino.harness.phone.setup.BackgroundGuide.Xiaomi
+        ) {
+            SectionLabel("小米 / HyperOS 调试须知")
+            GroupCard { PhoneSetupFlow.HYPEROS_TIPS.forEachIndexed { i, tip -> if (i > 0) Hairline(); Text(tip, style = t.caption, color = c.text2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) } }
+        }
 
         SectionLabel("完成")
         GroupCard {

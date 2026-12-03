@@ -2,6 +2,8 @@ package app.hoshino.harness
 
 import android.os.Bundle
 import android.content.Intent
+import android.content.Context
+import android.content.res.Configuration
 import dev.hoshino.app.KernelService
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,6 +14,14 @@ import kotlinx.coroutines.launch
 import app.hoshino.harness.ui.HoshinoApp
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        val prefs = newBase.getSharedPreferences("hoshino-ui", Context.MODE_PRIVATE)
+        val locale = if (prefs.getString("language", "简体中文") == "English") java.util.Locale.ENGLISH
+            else java.util.Locale.SIMPLIFIED_CHINESE
+        val localized = Configuration(newBase.resources.configuration).apply { setLocale(locale) }
+        super.attachBaseContext(newBase.createConfigurationContext(localized))
+    }
+
     override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);lifecycleScope.launch{runCatching{app.hoshino.harness.core.M2Intents.receive(this@MainActivity,intent)}}}
     override fun onKeyLongPress(keyCode:Int,event:android.view.KeyEvent?):Boolean {
         if(keyCode==android.view.KeyEvent.KEYCODE_VOLUME_DOWN || keyCode==android.view.KeyEvent.KEYCODE_VOLUME_UP){app.hoshino.harness.core.M2SafeMode.set(this,true);lifecycleScope.launch{app.hoshino.harness.core.Hoshino.client.restartKernel()};return true}

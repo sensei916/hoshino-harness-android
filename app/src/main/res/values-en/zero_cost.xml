@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="background_guide">Keep Hoshino running in the background</string>
+    <string name="background_guide_intro">If long tasks or notification rules stop early, check these settings. Menu names vary by Android version.</string>
+    <string name="background_open_app_settings">Open Hoshino app info</string>
+    <string name="background_open_optimization">Open battery optimization</string>
+    <string name="background_system_exempt">Hoshino is exempt from system battery optimization</string>
+    <string name="background_system_optimized">Android can still restrict background activity</string>
+    <string name="background_settings_unavailable">This device could not open the settings page</string>
+    <string name="language_section">App language</string>
+    <string name="appearance_motion">Animations</string>
+    <string name="appearance_theme">Theme</string>
+    <string name="appearance_font_size">Text size · %1$d</string>
+    <string name="appearance_code_size">Code size · %1$d</string>
+    <string name="appearance_text_preview">What would you like to work on? This is a text preview.</string>
+    <string name="appearance_code_preview">$ ls -la  ·  Edit Foo.kt +12 −3</string>
+    <string name="settings_general">General</string>
+    <string name="settings_appearance_detail">Theme, text size and language</string>
+    <string name="settings_workspace">Workbench</string>
+    <string name="settings_trackers">Local trackers</string>
+    <string name="settings_demonstration">Teach by demonstration</string>
+    <string name="settings_preferences">Saved preferences</string>
+    <string name="settings_usage">Usage and costs</string>
+    <string name="settings_device_usage">Device usage and Do Not Disturb</string>
+    <string name="settings_assistant">Screen assistant</string>
+    <string name="pdf_menu">Share as image or PDF</string>
+    <string name="pdf_share_title">Share conversation</string>
+    <string name="pdf_saving">Creating PDF</string>
+    <string name="pdf_save">Save printable PDF</string>
+    <string name="pdf_description">Export the selected conversation messages as pages of text.</string>
+    <string name="pdf_saved">PDF saved</string>
+    <string name="pdf_empty">The selected range contains no printable messages</string>
+    <string name="pdf_limit">Select a shorter range of messages</string>
+    <string name="pdf_failure">Could not save PDF</string>
+    <string name="pdf_destination">Could not write the PDF</string>
+    <string name="known_tips">Built-in tips</string>
+    <string name="known_tips_intro">Read-only tips for common apps. Check the current screen if it looks different.</string>
+    <string-array name="background_android">
+        <item>Open Hoshino app info and allow background usage under Battery.</item>
+        <item>If a battery optimization list is available, set Hoshino to Not optimized.</item>
+        <item>Allow task notifications, then run a short task and lock the screen to check that it continues.</item>
+    </string-array>
+    <string-array name="background_xiaomi">
+        <item>In Hoshino app info, find the battery policy and select No restrictions.</item>
+        <item>Search Settings for Background autostart and enable it for Hoshino.</item>
+        <item>If clearing recent apps stops tasks, look for a lock option on the recents card and recheck accessibility in Hoshino.</item>
+    </string-array>
+    <string-array name="background_oppo">
+        <item>Under Battery, find app battery management for Hoshino and allow background activity.</item>
+        <item>Search Settings for Auto launch and allow Hoshino.</item>
+        <item>If the recents card has a Lock option, use it during long tasks.</item>
+    </string-array>
+    <string-array name="background_vivo">
+        <item>Under Battery, find background power management and allow Hoshino to keep running.</item>
+        <item>Search iManager or Settings for Autostart and allow Hoshino.</item>
+        <item>If tasks stop when the screen turns off, recheck notifications and accessibility in Hoshino.</item>
+    </string-array>
+    <string-array name="background_huawei">
+        <item>Find Hoshino in App launch settings and switch to manual management.</item>
+        <item>Enable Auto-launch, Secondary launch and Run in background as needed.</item>
+        <item>Run a short task and check that notifications and results arrive with the screen locked.</item>
+    </string-array>
+    <string-array name="background_honor">
+        <item>Find Hoshino in App launch settings and turn off automatic management.</item>
+        <item>Allow background activity and auto-launch. Enable secondary launch if needed.</item>
+        <item>If your device also lists battery optimization, check that Hoshino is allowed to run.</item>
+    </string-array>
+    <string name="desktop_nav">Desktop sessions</string>
+    <string name="paired_files_nav">Send tasks between devices</string>
+</resources>

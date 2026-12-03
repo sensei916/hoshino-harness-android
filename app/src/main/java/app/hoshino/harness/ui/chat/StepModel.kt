@@ -1,5 +1,8 @@
 package app.hoshino.harness.ui.chat
 
+import app.hoshino.harness.core.formatElapsed
+import app.hoshino.harness.core.formatLiveElapsed
+
 import androidx.compose.runtime.Immutable
 import app.hoshino.harness.core.ApprovalDecision
 import app.hoshino.harness.core.ChatItem
@@ -442,14 +445,4 @@ fun formatStepDuration(ms: Long): String = when {
     ms < 100L -> ""
     ms < 60_000L -> formatLiveElapsed(ms)
     else -> formatElapsed(ms)
-}
-
-/** 整轮用时：12s、1m 23s、1h 02m。 */
-fun formatElapsed(ms: Long): String {
-    val s = (ms / 1000).coerceAtLeast(0)
-    return when {
-        s < 60 -> "${s}s"
-        s < 3600 -> "${s / 60}m ${(s % 60).toString().padStart(2, '0')}s"
-        else -> String.format(Locale.US, "%dh %02dm", s / 3600, (s % 3600) / 60)
-    }
 }

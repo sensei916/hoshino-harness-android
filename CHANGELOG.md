@@ -1,6 +1,15 @@
 # 更新日志
 
-每个版本的 APK 都在 [Releases](https://github.com/sensei916/hoshino-harness-android/releases)。所有 0.2.1-m2.11 及之后的版本使用同一签名证书（SHA-256 `6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502`），可以直接覆盖升级。
+正式发布的 APK 可在 [Releases](https://github.com/sensei916/hoshino-harness-android/releases) 下载。0.2.1-m2.11 及之后使用同一签名证书（SHA-256 `6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502`），可以直接覆盖升级。
+
+## 0.2.1-m2.35（versionCode 245，2026-12-03）
+
+- 工具台可连接用户自有电脑的原版 DSH，查看、新建会话并流式接收回复。支持 HTTPS 和已建立的 SSH 回环隧道。
+- 加入跨设备加密派单文件。手机检查任务来源与有效期，确认后带到草稿，可将选定图片与结果文字加密返还。
+- 会话长图入口支持离线导出分页 PDF。
+- 虚拟屏可在手动接管时录制可访问点击、长按和滚动，自动标记可编辑控件为候选参数。
+- 增加常用应用的内置参考、多机型后台运行步骤、主界面英语资源与语言切换，虚拟屏入场和返回使用弹簧。
+- 详细入口、局域网部署条件与验收范围见 [m2.35-zero-cost.md](docs/m2.35-zero-cost.md)。
 
 ## 0.2.1-m2.34（versionCode 244，2026-12-03）
 

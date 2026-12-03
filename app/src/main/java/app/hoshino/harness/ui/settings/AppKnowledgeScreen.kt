@@ -16,8 +16,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.hoshino.harness.R
 import app.hoshino.harness.phone.AppKnowledge
+import app.hoshino.harness.phone.BuiltinAppGuides
 import app.hoshino.harness.ui.components.EmptyState
 import app.hoshino.harness.ui.components.GroupCard
 import app.hoshino.harness.ui.components.HDialog
@@ -67,6 +70,20 @@ fun AppKnowledgeScreen(onBack: () -> Unit) {
                             AppKnowledge.handle(ctx, JSONObject().put("op", "app_notes_forget").put("app", app).put("match", n.text)); reload()
                         }, tint = c.text3, iconSize = 16.dp)
                     }
+                }
+            }
+        }
+        SectionLabel(stringResource(R.string.known_tips))
+        Text(
+            stringResource(R.string.known_tips_intro),
+            style = t.caption, color = c.text2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+        GroupCard {
+            BuiltinAppGuides.guides.forEachIndexed { index, guide ->
+                if (index > 0) Hairline()
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(guide.name, style = t.body, color = c.text)
+                    guide.hints.forEach { Text(it, style = t.caption, color = c.text2) }
                 }
             }
         }

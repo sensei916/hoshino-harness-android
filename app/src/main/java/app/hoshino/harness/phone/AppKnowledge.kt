@@ -44,7 +44,13 @@ object AppKnowledge {
 
     fun forPackage(ctx: Context, pkg: String): Pair<String, List<Note>>? {
         val label = runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull()
-        return matchPackage(load(ctx), pkg, label)
+        return withGuide(matchPackage(load(ctx), pkg, label), BuiltinAppGuides.resolve(pkg))
+    }
+
+    private fun withGuide(learned: Pair<String, List<Note>>?, guide: BuiltinAppGuides.Guide?): Pair<String, List<Note>>? {
+        if (guide == null) return learned
+        val builtins = guide.hints.map { Note("howto", it, 0, 0) }
+        return (learned?.first ?: guide.name) to (learned?.second.orEmpty() + builtins).distinctBy { it.text }
     }
 
     private fun file(ctx: Context) = File(ctx.filesDir, "app-knowledge.json")
@@ -75,8 +81,15 @@ object AppKnowledge {
         fun view(a: Pair<String, List<Note>>) = JSONObject().put("app", a.first).put("notes", JSONArray(ranked(a.second).map {
             JSONObject().put("kind", it.kind).put("text", it.text).put("used", it.hits) }))
         return when (op) {
-            "app_notes_get" -> if (app.isEmpty()) JSONObject().put("apps", JSONArray(all.values.map { JSONObject().put("app", it.first).put("count", it.second.size) }))
-            else all[key(app)]?.let { view(it) } ?: JSONObject().put("app", app).put("notes", JSONArray()).put("hint", "还没有这个 App 的经验；做完后用 phone_app_note_save 记一条。")
+            "app_notes_get" -> if (app.isEmpty()) {
+                JSONObject().put("apps", JSONArray(all.values.map { JSONObject().put("app", it.first).put("count", it.second.size) }))
+                    .put("builtIn", JSONArray(BuiltinAppGuides.guides.map { it.name }))
+            } else {
+                val guide = BuiltinAppGuides.resolve(app)
+                val learned = all[key(app)] ?: guide?.packages?.firstNotNullOfOrNull { matchPackage(all, it, guide.name) }
+                withGuide(learned, guide)?.let { view(it) }
+                    ?: JSONObject().put("app", app).put("notes", JSONArray()).put("hint", "还没有这个 App 的经验；做完后用 phone_app_note_save 记一条。")
+            }
             "app_notes_save" -> {
                 if (app.isEmpty()) return JSONObject().put("error", "需要 app 名称")
                 val k = key(app)

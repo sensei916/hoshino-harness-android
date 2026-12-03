@@ -1,5 +1,7 @@
 package app.hoshino.harness.ui.chat
 
+import app.hoshino.harness.core.formatElapsed
+
 import app.hoshino.harness.core.ApprovalDecision
 import app.hoshino.harness.core.ChatItem
 import app.hoshino.harness.core.DiffLine
