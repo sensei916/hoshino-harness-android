@@ -14,6 +14,7 @@
     "baseUrl": ".",
     "paths": {
       "fflate": ["node_modules/fflate/esm/index.d.mts"],
+      "yaml": ["node_modules/yaml/dist/index.d.ts"],
       "@deepseek-ai/*": [
         "node_modules/@deepseek-ai/*/lib/types/index.d.ts"
       ]
