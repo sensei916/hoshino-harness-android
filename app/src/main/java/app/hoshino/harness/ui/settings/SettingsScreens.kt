@@ -120,6 +120,20 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
             Hairline()
             ListRow(stringResource(R.string.settings_presets), icon = HIcons.Sparkle, subtitle = "Standard / PTC / Minimal / Creator", showChevron = true, onClick = { onNavigate(Routes.PRESETS) })
         }
+        SectionLabel("工作台")
+        GroupCard {
+            ListRow("本地记录器", icon = HIcons.Chart, showChevron = true, onClick = { onNavigate(Routes.WORKBENCH) })
+            Hairline()
+            ListRow("演示转技能", icon = HIcons.Edit, showChevron = true, onClick = { onNavigate(Routes.DEMONSTRATION) })
+            Hairline()
+            ListRow("偏好记忆", icon = HIcons.Edit, showChevron = true, onClick = { onNavigate(Routes.PREFERENCES) })
+            Hairline()
+            ListRow("用量与费用", icon = HIcons.Chart, showChevron = true, onClick = { onNavigate(Routes.TOKEN_USAGE) })
+            Hairline()
+            ListRow("设备用量与勿扰", icon = HIcons.Clock, showChevron = true, onClick = { onNavigate(Routes.DEVICE_USAGE) })
+            Hairline()
+            ListRow("屏幕助手", icon = HIcons.Eye, showChevron = true, onClick = { onNavigate(Routes.ASSISTANT) })
+        }
         // m2.32：Ultra 推理 = Max + 主代理派子代理并行；这里定并发上限与子代理保底等级（输入栏滑块选 Ultra 时生效）。
         SectionLabel("推理等级 · Ultra")
         val reasoningPrefs = remember { app.hoshino.harness.core.ReasoningPrefs(startupContext) }

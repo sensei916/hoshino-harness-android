@@ -336,59 +336,8 @@ private fun InspectorTree(node: InspectorNode, depth: Int) {
 
 // ================================================================ Web 预览
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WebPreviewScreen(onBack: () -> Unit) {
-    val c = HoshinoTheme.colors
-    val t = HoshinoTheme.type
-    var address by remember { mutableStateOf("https://example.com") }
-    var loaded by remember { mutableStateOf("https://example.com") }
-    var reloadTick by remember { mutableStateOf(0) }
-    PageScaffold("Web 预览", onBack, subtitle = "实验性", scrollable = false) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.weight(1f).heightIn(min = 40.dp).hairlineCard(c.surface, c.line).padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                HIcon(HIcons.Globe, size = 16.dp, tint = c.text3)
-                Spacer(Modifier.width(8.dp))
-                BasicTextField(
-                    value = address,
-                    onValueChange = { address = it },
-                    singleLine = true,
-                    textStyle = t.codeSmall.copy(color = c.text),
-                    cursorBrush = SolidColor(c.accent),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = {
-                        loaded = if (address.startsWith("http")) address else "https://$address"
-                    }),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            IconBtn(HIcons.Refresh, "刷新", { reloadTick++ })
-        }
-        Hairline()
-        Box(Modifier.fillMaxWidth().weight(1f).navigationBarsPadding()) {
-            AndroidView(
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        webViewClient = WebViewClient()
-                    }
-                },
-                update = { wv ->
-                    val tag = "$loaded#$reloadTick"
-                    if (wv.tag != tag) {
-                        if (wv.url == loaded) wv.reload() else wv.loadUrl(loaded)
-                        wv.tag = tag
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
+fun WebPreviewScreen(onBack: () -> Unit) = BrowserScreen(onBack)
 
 // ================================================================ LSP
 

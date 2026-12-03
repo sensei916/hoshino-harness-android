@@ -226,6 +226,18 @@ export async function apply(ctx:Context){
   ['plugin_market_uninstall','Uninstall a market-installed plugin by package name (unloads it and deletes its files).',{name:{type:'string',required:true}},'plugin-market-uninstall'],
   ['plugin_install','Install an original Cordis/dsh plugin from npm, git, local directory or tgz.',{spec:{type:'string',required:true}},'install-plugin'],
  ];
+ const localTools: Array<[string, string, Data]> = [
+  ['preference_list', 'Read user-approved local preferences. The user controls access in Settings.', {}],
+  ['preference_save', 'Save a preference only when the user explicitly asks. Never store credentials or private identifiers.', {name:{type:'string',required:true},description:{type:'string',required:true}}],
+  ['tracker_list', 'List the native local trackers pinned to the Hoshino workbench.', {}],
+  ['tracker_create', 'Create and pin a local tracker, such as water, spending, or habits. An optional daily target shares the specified unit.', {title:{type:'string',required:true},unit:{type:'string',required:true},target:{type:'number'}}],
+  ['tracker_record', 'Record a positive quantity in a local tracker.', {id:{type:'string',required:true},value:{type:'number',required:true},note:{type:'string'}}],
+  ['tracker_read', 'Read the last seven days of totals and the most recent entries for a tracker.', {id:{type:'string',required:true}}],
+ ];
+ for (const [tool, description, parameters] of localTools) {
+  ctx.tools.register(defineTool({name:tool,description,parameters:parameters as any,output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
+   async execute(args) { return JSON.stringify(await originalCall('workbench',{...args,action:tool})); }}));
+ }
  for(const [tool,description,parameters,action]of tools)ctx.tools.register(defineTool({name:tool,description,parameters:parameters as any,output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},async execute(args,exec){return JSON.stringify(await invoke(action,{...args,sessionId:exec.agent?.id,...(action==='deliver'?{callId:exec.rootCallId??exec.callId}:{})}));}}));
 }
 

@@ -79,6 +79,7 @@ export async function apply(ctx: Context): Promise<void> {
           // m2.32 reasoning level for this session (prompt strategy / Ultra fan-out live in plugins/hoshino-reasoning).
           reasoning:typeof request.reasoning==='string' ? request.reasoning : prior?.reasoning,nativeReasoning:typeof request.nativeReasoning==='boolean' ? request.nativeReasoning : prior?.nativeReasoning,
           wireEffort:typeof request.wireEffort==='string' ? request.wireEffort : request.wireEffort===null ? undefined : prior?.wireEffort,
+          preferences: Array.isArray(request.preferences) ? request.preferences : prior?.preferences ?? [],
           ultraConcurrency:typeof request.ultraConcurrency==='number' ? request.ultraConcurrency : prior?.ultraConcurrency,ultraFloor:typeof request.ultraFloor==='string' ? request.ultraFloor : prior?.ultraFloor};
         ctx.mobilePolicy.options.set(id,options);ctx.mobileM2.syncTools(id);return {};
       }
