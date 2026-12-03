@@ -7,7 +7,7 @@
  * - 意外断开自动重连（指数退避，10 分钟内最多 5 次）；会话 404 时重新 initialize 并重试一次；
  * - stdio 空闲 10 分钟自动停（工具仍保留，下次调用自动拉起），退后台/内核重启时随 ctx 清理，被强杀遗留的子进程下次启动按 pid 文件收掉。
  */
-import {Client,StdioClientTransport,StreamableHTTPClientTransport,SSEClientTransport,UnauthorizedError,ToolListChangedNotificationSchema,ResourceListChangedNotificationSchema,PromptListChangedNotificationSchema,getDefaultEnvironment} from './vendor/mcp-sdk.js';
+import {Client,StdioClientTransport,StreamableHTTPClientTransport,SSEClientTransport,UnauthorizedError,ToolListChangedNotificationSchema,ResourceListChangedNotificationSchema,ResourceUpdatedNotificationSchema,PromptListChangedNotificationSchema,getDefaultEnvironment} from './vendor/mcp-sdk.js';
 import {lookup} from 'node:dns/promises';
 import {checkUrl,isLoopback,isPrivateAddress,redactText,secretsOf,restartAllowed,backoffMs,type ServerConfig,type Data} from './core.js';
 
@@ -18,6 +18,7 @@ export interface Hooks{
  registerTools(server:Server,tools:McpTool[]):()=>void;
  /** 资源/提示词能力有无变化时通知（index 决定要不要挂通用工具）。 */
  capabilitiesChanged?():void;
+ resourceUpdated?(server:Server,uri:string):void;
  /** OAuth 等需要持久化的秘密（App 侧 Keystore 加密存）。 */
  secret:{get(server:string,key:string):Promise<string|undefined>;put(server:string,key:string,value:string|undefined):Promise<void>};
  openUrl(url:string):Promise<void>;
@@ -61,6 +62,8 @@ export class Server{
  capabilities:Data={};serverInfo:Data={};instructions='';
  logs:string[]=[];restarts:number[]=[];authUrl='';lastUsed=0;
  client?:any;transport?:any;private unregister?:()=>void;private closing=false;private connecting?:Promise<void>;private idle?:NodeJS.Timeout;private retry?:NodeJS.Timeout;private attempt=0;pid?:number;
+ private readonly subscriptions=new Map<string,{revision:number;client:any;consumers:Set<string>}>();
+ private resourceRevision=0;
  private oauthState='';private authTransport?:any;
  constructor(public config:ServerConfig,private hooks:Hooks){if(!config.enabled)this.status='disabled';}
  get name(){return this.config.name;}
@@ -75,6 +78,13 @@ export class Server{
   const client=new Client(CLIENT_INFO(this.hooks.clientVersion??'0.2.1'),{capabilities:{}});
   client.setNotificationHandler(ToolListChangedNotificationSchema,async()=>{this.log('收到 tools/list_changed，刷新工具');await this.refreshTools().catch(e=>this.log('刷新工具失败：'+e.message));});
   client.setNotificationHandler(ResourceListChangedNotificationSchema,async()=>{await this.refreshResources().catch(()=>{});});
+  client.setNotificationHandler(ResourceUpdatedNotificationSchema,(notice:Data)=>{
+   const resource=this.subscriptions.get(String(notice.params?.uri??''));
+   if(resource&&resource.client===client){
+    resource.revision=++this.resourceRevision;
+    if(resource.consumers.has('workflow'))this.hooks.resourceUpdated?.(this,String(notice.params.uri));
+   }
+  });
   client.setNotificationHandler(PromptListChangedNotificationSchema,async()=>{await this.refreshPrompts().catch(()=>{});});
   return client;
  }
@@ -170,18 +180,42 @@ export class Server{
  publishTools(){this.unregister?.();this.unregister=undefined;const visible=this.tools.filter(t=>!this.config.disabledTools.includes(t.name));if(this.config.enabled&&visible.length)this.unregister=this.hooks.registerTools(this,visible);}
  async refreshResources(){if(!this.client||!this.capabilities?.resources){this.resources=[];this.templates=[];return;}const rows:Data[]=[];let cursor:string|undefined;for(let i=0;i<20;i++){const p=await this.client.listResources(cursor?{cursor}:{});rows.push(...(p.resources??[]));cursor=p.nextCursor;if(!cursor)break;}this.resources=rows;this.templates=(await this.client.listResourceTemplates({}).catch(()=>({resourceTemplates:[]}))).resourceTemplates??[];this.hooks.capabilitiesChanged?.();}
  async refreshPrompts(){if(!this.client||!this.capabilities?.prompts){this.prompts=[];return;}const rows:Data[]=[];let cursor:string|undefined;for(let i=0;i<20;i++){const p=await this.client.listPrompts(cursor?{cursor}:{});rows.push(...(p.prompts??[]));cursor=p.nextCursor;if(!cursor)break;}this.prompts=rows;this.hooks.capabilitiesChanged?.();}
- private touch(){this.lastUsed=this.hooks.now?.()??Date.now();if(this.config.transport!=='stdio')return;clearTimeout(this.idle);this.idle=setTimeout(()=>{if(this.status==='connected'){this.log('空闲 10 分钟，暂停子进程（下次调用自动拉起）');void this.stop('idle');}},IDLE_MS);this.idle.unref?.();}
+ async watchResource(uri:string,consumer="viewport"){
+  await this.connect();
+  if(this.capabilities.resources?.subscribe!==true)return;
+  const existing=this.subscriptions.get(uri);
+  if(existing&&existing.client===this.client){
+   existing.consumers.add(consumer);
+   return existing.revision;
+  }
+  if(this.subscriptions.size>=4)return;
+  const client=this.client;
+  const resource={revision:++this.resourceRevision,client,consumers:new Set([consumer])};
+  this.subscriptions.set(uri,resource);
+  try { await client.subscribeResource({uri},{timeout:3000}); return resource.revision; }
+  catch { if(this.subscriptions.get(uri)===resource)this.subscriptions.delete(uri); }
+ }
+ async unwatchResource(uri:string,consumer="viewport"){
+  const resource=this.subscriptions.get(uri);
+  if(!resource)return;
+  resource.consumers.delete(consumer);
+  if(resource.consumers.size>0)return;
+  this.subscriptions.delete(uri);
+  if(resource.client===this.client)await this.client.unsubscribeResource({uri},{timeout:3000}).catch(()=>{});
+  this.touch();
+ }
+ private touch(){this.lastUsed=this.hooks.now?.()??Date.now();if(this.config.transport!=='stdio')return;clearTimeout(this.idle);this.idle=setTimeout(()=>{if(this.status==='connected'&&![...this.subscriptions.values()].some(row=>row.consumers.has('workflow'))){this.log('空闲 10 分钟，暂停子进程（下次调用自动拉起）');void this.stop('idle');}},IDLE_MS);this.idle.unref?.();}
  /** 带重连的请求：会话失效（404）或连接断了就重新 initialize 再试一次。 */
- async request<T>(fn:(client:any)=>Promise<T>):Promise<T>{
+ async request<T>(fn:(client:any)=>Promise<T>, retry=true):Promise<T>{
   await this.connect();this.touch();
   try{return await fn(this.client);}
   catch(e){
    const code=Number((e as Data)?.code);const gone=code===404||!this.client||/session|not connected|closed/i.test(String((e as Error)?.message));
-   if(!gone)throw e;this.log('会话失效或连接已断，重新连接后重试');await this.stop('stopped',false);await this.connect();return fn(this.client);
+   if(!retry||!gone)throw e;this.log('会话失效或连接已断，重新连接后重试');await this.stop('stopped',false);await this.connect();return fn(this.client);
   }
  }
- callTool(name:string,args:Data,signal?:AbortSignal){const timeout=this.config.timeoutMs??120000;return this.request(c=>c.callTool({name,arguments:args},undefined,{timeout,signal,resetTimeoutOnProgress:true,onprogress:()=>{}}));}
- private async dropClient(){const t=this.transport;if(this.pid)try{this.hooks.killDescendants?.(this.pid);}catch{}this.client=undefined;this.transport=undefined;if(t){try{await t.close();}catch{}}if(this.pid){this.hooks.pids?.({remove:this.pid});this.pid=undefined;}}
+ callTool(name:string,args:Data,signal?:AbortSignal,retry=true){const timeout=this.config.timeoutMs??120000;return this.request(c=>c.callTool({name,arguments:args},undefined,{timeout,signal,resetTimeoutOnProgress:true,onprogress:()=>{}}),retry);}
+ private async dropClient(){this.subscriptions.clear();const t=this.transport;if(this.pid)try{this.hooks.killDescendants?.(this.pid);}catch{}this.client=undefined;this.transport=undefined;if(t){try{await t.close();}catch{}}if(this.pid){this.hooks.pids?.({remove:this.pid});this.pid=undefined;}}
  /** 停止连接。keepTools=true（默认）时 AI 工具保留，下次调用自动重连。 */
  async stop(status:Status='stopped',keepTools=true){
   this.closing=true;clearTimeout(this.idle);clearTimeout(this.retry);

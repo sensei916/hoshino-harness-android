@@ -16,10 +16,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.hoshino.harness.core.DshHarnessClient
+import app.hoshino.harness.core.Hoshino
 import app.hoshino.harness.core.M2Intents
 import app.hoshino.harness.core.SharedTask
 import app.hoshino.harness.phone.PhoneAccessibilityService
@@ -36,14 +39,20 @@ import app.hoshino.harness.ui.theme.HoshinoTheme
 import app.hoshino.harness.workbench.Demonstration
 import app.hoshino.harness.workbench.DEMO_LIMIT_MS
 import app.hoshino.harness.workbench.demonstrationPrompt
+import app.hoshino.harness.workbench.demonstrationWorkflow
 import app.hoshino.harness.workbench.label
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
 internal fun DemonstrationScreen(onBack: () -> Unit, onVirtualScreen: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
     val demo by Demonstration.state.collectAsState()
@@ -83,7 +92,24 @@ internal fun DemonstrationScreen(onBack: () -> Unit, onVirtualScreen: () -> Unit
                     M2Intents.pending.value = SharedTask(text = demonstrationPrompt(current), newTask = true)
                     Demonstration.clear()
                 }, Modifier.fillMaxWidth(), style = BtnStyle.Primary, enabled = current.actions.isNotEmpty())
-                HButton("丢弃这次演示", Demonstration::clear)
+                if (!current.recording && current.actions.isNotEmpty() && current.actions.all { it.target.isNotBlank() }) {
+                    HButton("直接保存为联动流程", {
+                        val workflow = demonstrationWorkflow(current) ?: return@HButton
+                        val client = Hoshino.client as? DshHarnessClient
+                        if (client == null) toast(context, "请等内核就绪后再保存")
+                        else scope.launch {
+                            saving = true
+                            try {
+                                client.control("workflows", JSONObject().put("op", "save").put("workflow", workflow))
+                                Demonstration.clear()
+                                toast(context, "已保存到联动流程")
+                            } catch (cancelled: CancellationException) { throw cancelled }
+                            catch (_: Exception) { toast(context, "流程未保存，请检查内核连接") }
+                            finally { saving = false }
+                        }
+                    }, Modifier.fillMaxWidth(), enabled = !saving)
+                }
+                HButton("丢弃这次演示", Demonstration::clear, enabled = !saving)
                 current.actions.takeLast(15).forEach { action ->
                     Text(listOf(action.label(), action.target, action.direction, if (action.parameterInput) "候选参数" else "")
                         .filter(String::isNotBlank).joinToString(" · "), style = t.footnote, color = c.text3)

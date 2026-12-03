@@ -1,11 +1,12 @@
 package app.hoshino.harness.phone
 
 import android.content.Context
+import app.hoshino.harness.core.DeviceEncryptedFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** m2.20 App 知识库：AI 每次操作完把「怎么做成 / 哪里会失败」按 App 记下来，下次先查再做。纯 JSON 文件，可看可删。 */
+/** App 使用经验按应用保存在设备上，可查阅、编辑和删除。 */
 object AppKnowledge {
     const val MAX_NOTES = 40
     const val MAX_LEN = 300
@@ -44,7 +45,8 @@ object AppKnowledge {
 
     fun forPackage(ctx: Context, pkg: String): Pair<String, List<Note>>? {
         val label = runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull()
-        return withGuide(matchPackage(load(ctx), pkg, label), BuiltinAppGuides.resolve(pkg))
+        val notes = runCatching { load(ctx) }.getOrDefault(emptyMap())
+        return withGuide(matchPackage(notes, pkg, label), BuiltinAppGuides.resolve(pkg))
     }
 
     private fun withGuide(learned: Pair<String, List<Note>>?, guide: BuiltinAppGuides.Guide?): Pair<String, List<Note>>? {
@@ -53,11 +55,11 @@ object AppKnowledge {
         return (learned?.first ?: guide.name) to (learned?.second.orEmpty() + builtins).distinctBy { it.text }
     }
 
-    private fun file(ctx: Context) = File(ctx.filesDir, "app-knowledge.json")
+    private fun file(ctx: Context) = DeviceEncryptedFile(File(ctx.filesDir, "app-knowledge.json"), "hoshino.local.appKnowledge")
 
-    fun load(ctx: Context): Map<String, Pair<String, List<Note>>> {
-        val f = file(ctx); if (!f.exists()) return emptyMap()
-        val o = runCatching { JSONObject(f.readText()) }.getOrNull() ?: return emptyMap()
+    @Synchronized fun load(ctx: Context): Map<String, Pair<String, List<Note>>> {
+        val bytes = file(ctx).read { JSONObject(it.decodeToString()) } ?: return emptyMap()
+        val o = JSONObject(bytes.decodeToString())
         return o.keys().asSequence().associateWith { k ->
             val e = o.getJSONObject(k)
             val a = e.optJSONArray("notes") ?: JSONArray()
@@ -71,7 +73,7 @@ object AppKnowledge {
             if (v.second.isNotEmpty()) o.put(k, JSONObject().put("app", v.first).put("notes", JSONArray(v.second.map {
                 JSONObject().put("kind", it.kind).put("text", it.text).put("ts", it.ts).put("hits", it.hits) })))
         }
-        file(ctx).writeText(o.toString())
+        file(ctx).write(o.toString().encodeToByteArray())
     }
 
     @Synchronized fun handle(ctx: Context, body: JSONObject): JSONObject {
@@ -98,11 +100,31 @@ object AppKnowledge {
                 all[k] = (all[k]?.first ?: app) to next; save(ctx, all)
                 JSONObject().put("ok", true).put("app", app).put("count", next.size)
             }
+            "app_notes_edit" -> {
+                val k = key(app)
+                val entry = all[k] ?: return JSONObject().put("ok", false).put("error", "找不到这条经验")
+                val kind = normKind(body.optString("kind"))
+                val previous = body.optString("previous")
+                val index = entry.second.indexOfFirst { it.kind == kind && it.text == previous }
+                val value = body.optString("text").trim()
+                if (index < 0 || value.length !in 1..MAX_LEN || value.any { it.isISOControl() }) {
+                    return JSONObject().put("ok", false).put("error", "请核对原经验，填写 1 至 300 字")
+                }
+                val notes = entry.second.toMutableList()
+                notes[index] = notes[index].copy(text = value, ts = System.currentTimeMillis())
+                all[k] = entry.first to notes.distinctBy { it.kind to it.text.lowercase() }
+                save(ctx, all)
+                JSONObject().put("ok", true)
+            }
             "app_notes_forget" -> {
                 val k = key(app)
                 if (app.isEmpty()) return JSONObject().put("error", "需要 app 名称")
                 val cur = all[k]?.second ?: emptyList()
-                val next = forget(cur, body.optString("match"))
+                val next = if (body.optBoolean("exact")) {
+                    val kind = normKind(body.optString("kind"))
+                    val match = body.optString("match")
+                    cur.filterNot { it.kind == kind && it.text == match }
+                } else forget(cur, body.optString("match"))
                 if (body.optString("match").isBlank()) all.remove(k) else all[k] = (all[k]?.first ?: app) to next
                 save(ctx, all); JSONObject().put("ok", true).put("removed", if (body.optString("match").isBlank()) cur.size else cur.size - next.size)
             }

@@ -35,6 +35,15 @@ class StepRunnerTest {
     private val chat = snap(el("e3", "", listOf(0, 900, 800, 990), editable = true, focused = true, role = "EditText"), el("e4", "发送", listOf(800, 900, 999, 990)), el("e5", "张三", listOf(0, 0, 999, 80), clickable = false))
     private val noApproval = ApprovalGate { false }
 
+    @Test fun resourceReplaySelectsOneExactIdAndStopsOnAmbiguity() {
+        val id = "com.example:id/search"
+        val node = home.elements.first().copy(exactResourceId = id)
+        val step = PhoneStep(StepKind.tap, resourceId = id)
+        assertEquals(StepRunner.Companion.Resolved.Ok(node), StepRunner.resolve(step, home.copy(elements = listOf(node))))
+        assertTrue(StepRunner.resolve(step, home) is StepRunner.Companion.Resolved.Fail)
+        assertTrue(StepRunner.resolve(step, home.copy(elements = listOf(node, node.copy(ref = "e7")))) is StepRunner.Companion.Resolved.Fail)
+    }
+
     @Test fun runsStepsAndWaitsForExpectationWithoutTheModel() = runBlocking {
         val port = FakePort(home)
         port.onPerform = { step, _ -> if (step.kind == StepKind.tap) { port.pendingScreens += snap(el("x", "加载中", listOf(0, 0, 999, 999), clickable = false)); port.pendingScreens += chat } }

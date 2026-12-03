@@ -47,6 +47,7 @@ export function sessionToolDeny(all:readonly string[],modeTools:unknown,tier:str
  */
 export const BUILTIN_TOOL_MARKERS:Readonly<Record<string,string>>={
   'android-phone':'phone_launch_app','android-shizuku':'system_shell','android-ui':'app_screenshot','android-device-info':'get_device_info','hoshino-m2':'self_doctor','android-tweaks':'phone_tweak','hoshino-mcp':'mcp_servers','hoshino-reasoning':'reasoning_level',
+  'hoshino-workflows':'m3_workflows',
 };
 export function inactiveBuiltinPlugins(registered:readonly string[]):Array<{plugin:string;missingTool:string}>{
   const names=new Set(registered);

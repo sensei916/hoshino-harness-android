@@ -279,8 +279,84 @@
       }
     },
     {
+      "name": "m3_workflow_run",
+      "description": "Run a saved workflow with standard approvals. Stops on the first failure. Check history before retrying.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "input": {}
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "m3_workflow_save",
+      "description": "Save {id,title,steps:[{id,tool,args}]} locally. Up to 8 steps. Whole-value refs: ${input.query}, ${search.text}. Never save credentials.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "workflow": {}
+        },
+        "required": [
+          "workflow"
+        ]
+      }
+    },
+    {
+      "name": "m3_workflow_schedule",
+      "description": "Attach a saved workflow to a local time or device event. Explicit user request only. Notification content is never forwarded.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "wifi",
+              "battery",
+              "charging",
+              "notice"
+            ]
+          },
+          "time": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "percent": {
+            "type": "integer"
+          },
+          "input": {}
+        },
+        "required": [
+          "id",
+          "trigger"
+        ]
+      }
+    },
+    {
+      "name": "m3_workflows",
+      "description": "List local workflows and run history.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
       "name": "mcp_add",
-      "description": "Add (or replace) MCP servers and connect them. Either json: a standard config such as {\"mcpServers\":{\"name\":{\"command\":\"npx\",\"args\":[\"-y\",\"@modelcontextprotocol/server-filesystem\",\"/root/workspace\"],\"env\":{}}}} or {\"mcpServers\":{\"name\":{\"url\":\"https://host/mcp\",\"headers\":{\"Authorization\":\"Bearer …\"}}}} (Claude Desktop / Cursor format, string or object); or name + command/args/env for a local stdio server (runs inside the Alpine Linux environment; npx/uvx work) or name + url/headers (+ transport auto|http|sse) for a remote server. Remote URLs must be public https (http only for 127.0.0.1/localhost); LAN addresses are refused. Remote servers needing OAuth open a browser sign-in.",
+      "description": "Add and connect a server. Use standard mcpServers JSON, name + command for stdio, or name + URL for remote MCP. Remote needs public HTTPS or loopback HTTP.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -323,6 +399,18 @@
       }
     },
     {
+      "name": "mcp_catalog",
+      "description": "Find bundled free MCP presets. Search by name or query.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "mcp_remove",
       "description": "Remove an MCP server: disconnect it, stop its process and delete its saved configuration and tokens.",
       "parameters": {
@@ -338,8 +426,33 @@
       }
     },
     {
+      "name": "mcp_resource_workflow",
+      "description": "Attach a saved workflow to MCP resource updates, or remove the link.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "server": {
+            "type": "string"
+          },
+          "uri": {
+            "type": "string"
+          },
+          "workflow": {
+            "type": "string"
+          },
+          "remove": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "server",
+          "uri"
+        ]
+      }
+    },
+    {
       "name": "mcp_restart",
-      "description": "Reconnect an MCP server (restarts a stdio process, re-detects the HTTP transport). authorize=true starts the browser OAuth sign-in for a remote server that needs it.",
+      "description": "Reconnect an MCP server. authorize=true starts OAuth sign-in.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -357,7 +470,7 @@
     },
     {
       "name": "mcp_servers",
-      "description": "List configured MCP servers: transport (stdio/http, streamable or legacy sse), connection status, error, tools (callable as mcp__<server>__<tool>), resource/prompt counts and the log tail; secrets are masked. name: one server. Read-only.",
+      "description": "List configured MCP servers, available tools, resources, connection status and recent redacted logs.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -365,6 +478,21 @@
             "type": "string"
           }
         }
+      }
+    },
+    {
+      "name": "mcp_stop",
+      "description": "Stop an MCP connection.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
       }
     },
     {
@@ -545,7 +673,7 @@
     },
     {
       "name": "phone_data",
-      "description": "Read and write the phone owner's personal data directly (no UI): contacts (query: name or number), contact_add (name, number), calls (call log; type missed|incoming|outgoing|rejected, number, since_ms, limit), sms (read-only; box inbox|sent|all, address, query, since_ms, limit; code=true returns the newest verification code), calendar (events between from_ms and to_ms, default next 7 days), calendar_add (title, start_ms, end_ms, location, description, remind_minutes: writes silently to the primary calendar), usage (foreground duration over the last 1 to 7 days, requires the phone owner to grant Usage access), status (which permissions are granted), grant (try to grant all via wireless debugging). Missing permissions are granted automatically when pairing is set up. Times are epoch milliseconds. Never send or delete anything with this tool.",
+      "description": "Read local contacts, calls (type/number/since_ms/limit), SMS (box/address/query/since_ms/limit or code=true), calendar (from_ms/to_ms) or app usage (last 1–7 days, requires Usage access). Add contacts or calendar events; calendar_add writes to the primary calendar. status checks permissions; grant requests them via wireless debugging. Timestamps are epoch milliseconds.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -633,7 +761,7 @@
     },
     {
       "name": "phone_do_steps",
-      "description": "Run 1-20 known actions in a row without a round-trip per step; each step: {action: tap|long_press|type|clear|scroll|swipe|back|key|open_app|wait, ref?, target?, x?, y?, text?, enter?, direction?, key?, app?, cold?, expect?}. Stops early on choosers, screens that need the user, missing targets, or an irreversible step that needs approval.",
+      "description": "Run 1-20 known actions in a row without a round-trip per step; each step: {action: tap|long_press|type|clear|scroll|swipe|back|key|open_app|wait, ref?, target?, x?, y?, text?, enter?, direction?, key?, app?, cold?, expect?}. Stops early on handoff or failed steps. Supply steps or script. In dual mode, goal asks the selected execution model to plan.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -657,6 +785,9 @@
                     "open_app",
                     "wait"
                   ]
+                },
+                "resource_id": {
+                  "type": "string"
                 },
                 "ref": {
                   "type": "string"
@@ -727,13 +858,16 @@
               }
             }
           },
+          "script": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
           "app_label": {
             "type": "string"
           }
-        },
-        "required": [
-          "steps"
-        ]
+        }
       }
     },
     {
@@ -819,7 +953,7 @@
     },
     {
       "name": "phone_intent",
-      "description": "Do things through Android system actions, without driving the UI: open_url (url, optional package), dial (number; opens dialer, does not call), sms (number, text: opens a draft), email (to, subject, text: draft), map (query), navigate (destination), alarm (time \"HH:MM\", label; set silently), timer (seconds or minutes, label), calendar_event (title, start_ms, end_ms, location, description: opens the prefilled event), share (text: system share sheet), settings (page: wifi, bluetooth, display, sound, battery, location, apps, notifications, accessibility, developer, vpn, overlay, battery_optimization, default_apps, input, ... ; op=list_settings lists all), app_info (package: app details page), camera (mode photo|video), copy (text: put on the clipboard), intent (raw: action, data, package, type, extras{}). Faster and more reliable than tapping through an app. Drafts are never sent: the user taps send.",
+      "description": "Native Android actions. dial opens the dialer; sms/email/calendar_event open drafts. map uses query; navigate uses destination. alarm takes time HH:MM; timer takes seconds/minutes. list_settings lists page values. copy writes text to the clipboard. intent accepts action/data/package/type/extras.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1097,6 +1231,51 @@
       }
     },
     {
+      "name": "phone_package_control",
+      "description": "Read/set selected AppOps or Doze exemption, restore last app batch, or open the system share sheet for an APK backup.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "app_op",
+              "doze",
+              "restore",
+              "backup"
+            ]
+          },
+          "package": {
+            "type": "string"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "clipboard_read",
+              "location_background",
+              "notifications",
+              "activity_recognition",
+              "body_sensors",
+              "run_background"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "ignore",
+              "deny",
+              "foreground",
+              "default"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
       "name": "phone_press_key",
       "description": "Press a navigation key: enter, tab, del, search, up, down, left, right, page_up, page_down, escape, move_home, move_end, space, forward_del, center, back.",
       "parameters": {
@@ -1230,7 +1409,7 @@
     },
     {
       "name": "phone_setting",
-      "description": "Change a phone system setting without root. setting: wifi/bluetooth/mobile_data/airplane/location/nfc/hotspot/battery_saver/auto_brightness/rotation/show_touches/stay_awake_charging value on|off; dnd value off|priority|alarms|silence; dark_mode value on|off|auto; brightness 0-100 (percent); volume_media/volume_ring/volume_alarm 0-100 (percent); screen_timeout seconds; density dpi number or \"reset\"; animation 0|0.5|1|1.5; refresh_rate 60|90|120|max|reset (if the device supports it); lock_screen (no value) turns the screen off.",
+      "description": "Set an Android setting. Switches use on/off; DND off/priority/alarms/silence; dark_mode on/off/auto; brightness and volume percent; timeout seconds; animation multiplier; refresh_rate Hz or reset. Density (160–640) and size (WIDTHxHEIGHT) revert after 15 seconds unless confirmed on the phone.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1254,6 +1433,7 @@
               "screen_timeout",
               "battery_saver",
               "density",
+              "size",
               "animation",
               "show_touches",
               "stay_awake_charging",
@@ -1387,7 +1567,7 @@
     },
     {
       "name": "phone_tweak",
-      "description": "Manage apps on the user's phone without root: freeze (disable, icon disappears, data kept), unfreeze, suspend/unsuspend (greyed icon), force_stop, restrict_background/allow_background, revoke_notifications, clear_cache, reinstall (restore an app uninstalled for this user), launch (unfreeze if needed and open it on the user's screen), grant_permission/revoke_permission (permission: camera, microphone, location, contacts, sms, phone, storage, notifications, overlay, calendar, body_sensors, nearby_devices, install_apps), auto_freeze_add/auto_freeze_remove (the list frozen on screen-off), freeze_auto_list (freeze everything in that list now). Several apps at once. Critical system components (system UI, settings, launcher, keyboard, Hoshino) are always refused.",
+      "description": "Manage apps: freeze, unfreeze, suspend, stop, set background limits, change permission, or manage auto-freeze. Restorable batches save a local snapshot. Critical packages are protected. Use phone_apps to resolve names.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1528,6 +1708,26 @@
         "required": [
           "text"
         ]
+      }
+    },
+    {
+      "name": "phone_view",
+      "description": "Observe the virtual screen with semantic text. mode=semantic sends zero images; auto adds a compact image only for sparse screens when the selected model declares image input; visual requests an image if supported. Secure and handoff screens never attach an image.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "semantic",
+              "auto",
+              "visual"
+            ]
+          },
+          "full": {
+            "type": "boolean"
+          }
+        }
       }
     },
     {
@@ -2612,9 +2812,9 @@
   ],
   "size": {
     "systemChars": 2411,
-    "toolsChars": 51627,
+    "toolsChars": 51747,
     "contextChars": 1298,
-    "tools": 97,
-    "estimatedTokens": 13834
+    "tools": 106,
+    "estimatedTokens": 13864
   }
 }

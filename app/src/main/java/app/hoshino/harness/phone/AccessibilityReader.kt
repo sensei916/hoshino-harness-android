@@ -52,8 +52,9 @@ object AccessibilityReader {
         var hash = FNV_OFFSET
         val rect = Rect()
 
-        fun visit(n: AccessibilityNodeInfo, depth: Int) {
+        fun visit(n: AccessibilityNodeInfo, depth: Int, level: Int) {
             if (depth > MAX_DEPTH || elements.size >= MAX_ELEMENTS) return
+            var childLevel = level
             if (n.isVisibleToUser) {
                 n.getBoundsInScreen(rect)
                 hash = mix(hash, n.className, if (n.isPassword) null else n.text, n.contentDescription, rect.flattenToString(), states(n))
@@ -71,6 +72,8 @@ object AccessibilityReader {
                             role = role, name = label,
                             bounds = listOf(norm(rect.left, width), norm(rect.top, height), norm(rect.right, width), norm(rect.bottom, height)),
                             px = rect.centerX(), py = rect.centerY(),
+                            exactResourceId = n.viewIdResourceName,
+                            level = level.coerceAtMost(8),
                             resourceId = if (label.isEmpty() || n.isEditable) readableResourceId(n.viewIdResourceName) else null,
                             clickable = n.isClickable, longClickable = n.isLongClickable, editable = n.isEditable, scrollable = n.isScrollable,
                             focused = n.isFocused, checked = if (n.isCheckable) checked(n) else null, selected = n.isSelected, enabled = n.isEnabled,
@@ -79,10 +82,11 @@ object AccessibilityReader {
                             searchField = n.isEditable && n.className?.toString()?.contains("Search", ignoreCase = true) == true,
                         )
                         nodes += n
+                        childLevel++
                     }
                 }
             }
-            for (i in 0 until n.childCount) n.getChild(i)?.let { visit(it, depth + 1) }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { visit(it, depth + 1, childLevel) }
         }
 
         var rootMissing = false
@@ -94,7 +98,7 @@ object AccessibilityReader {
             if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
                 if (root == null) { if (top == null) rootMissing = true } else if (top == null) top = pkg
             } else if (pkg != null && pkg !in overlays) overlays += pkg
-            if (root != null) visit(root, 0)
+            if (root != null) visit(root, 0, 0)
         }
         // A system/application dialog above the app (resolver, permission dialog) also counts as an overlay.
         content.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.drop(1).forEach { w ->

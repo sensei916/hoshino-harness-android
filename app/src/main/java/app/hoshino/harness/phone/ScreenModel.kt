@@ -29,6 +29,8 @@ data class UiElement(
     val searchField: Boolean = false,
     /** Text recognised by OCR (no accessibility node behind it): tap by coordinates only. */
     val ocr: Boolean = false,
+    val exactResourceId: String? = null,
+    val level: Int = 0,
 ) {
     val cx: Int get() = if (bounds.size == 4) (bounds[0] + bounds[2]) / 2 else 0
     val cy: Int get() = if (bounds.size == 4) (bounds[1] + bounds[3]) / 2 else 0

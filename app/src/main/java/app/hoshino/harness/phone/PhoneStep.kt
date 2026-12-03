@@ -48,10 +48,12 @@ data class PhoneStep(
     val expect: Expectation? = null,
     /** open_app only (A-5): force-stop first so the app starts from its first page (helper decides if that is safe). */
     val cold: Boolean = false,
+    val resourceId: String? = null,
 ) {
     fun describe(): String = buildString {
         append(kind.name)
         ref?.let { append(' ').append(it) }
+        resourceId?.let { append(' ').append(it) }
         target?.let { append(" \"").append(it.take(40)).append('"') }
         if (x != null && y != null) append(" @").append(x).append(',').append(y)
         if (kind == StepKind.type) text?.let { append(" text(").append(it.length).append(" chars)") }
@@ -75,6 +77,7 @@ data class PhoneStep(
                 durationMs = if (o.has("duration_ms")) o.optLong("duration_ms").coerceIn(50, 5_000) else null,
                 expect = Expectation.parse(o.optJSONObject("expect")),
                 cold = kind == StepKind.open_app && o.optBoolean("cold", false),
+                resourceId = str("resource_id"),
             )
             step.validate()
             return step
@@ -90,9 +93,13 @@ data class PhoneStep(
     }
 
     fun validate() {
-        val hasTarget = ref != null || target != null || (x != null && y != null)
+        val hasTarget = ref != null || target != null || resourceId != null || (x != null && y != null)
+        resourceId?.let {
+            require(it.matches(Regex("[A-Za-z0-9_.]{1,255}:id/[A-Za-z0-9_]{1,120}"))) { "invalid resource_id" }
+            require(ref == null && target == null && x == null && y == null) { "resource_id cannot be combined with other targets" }
+        }
         when (kind) {
-            StepKind.tap, StepKind.long_press -> require(hasTarget) { "$kind needs ref, target or x/y" }
+            StepKind.tap, StepKind.long_press -> require(hasTarget) { "$kind needs ref, target, resource_id or x/y" }
             StepKind.type -> require(text != null) { "type needs text" }
             StepKind.scroll -> require(direction in SCROLL_DIRECTIONS) { "scroll direction must be up/down/left/right" }
             StepKind.swipe -> require(x != null && y != null && x2 != null && y2 != null) { "swipe needs x,y,x2,y2" }

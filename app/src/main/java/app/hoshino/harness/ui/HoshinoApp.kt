@@ -32,6 +32,8 @@ import app.hoshino.harness.ui.chat.ChatScreen
 import app.hoshino.harness.ui.chat.ChatViewModel
 import app.hoshino.harness.ui.extensions.HooksScreen
 import app.hoshino.harness.ui.extensions.McpScreen
+import app.hoshino.harness.ui.extensions.McpViewportScreen
+import app.hoshino.harness.ui.extensions.WorkflowScreen
 import app.hoshino.harness.ui.extensions.McpDetailScreen
 import app.hoshino.harness.ui.extensions.PluginsScreen
 import app.hoshino.harness.ui.extensions.SkillsScreen
@@ -156,7 +158,7 @@ fun HoshinoApp() {
                 Routes.VIRTUAL_SCREEN,
                 enterTransition = { VirtualScreenChrome.enter(motion) },
                 popExitTransition = { VirtualScreenChrome.exit(motion) },
-            ) { VirtualScreenPage(back) }
+            ) { VirtualScreenPage(back) { go(Routes.MCP_VIEW) } }
             composable(Routes.APP_KNOWLEDGE) { AppKnowledgeScreen(back) }
             composable(Routes.TWEAKS) { TweaksScreen(back) { go(Routes.PHONE_SETUP) } }
             composable(Routes.KERNEL) { KernelScreen(viewModel(), back) }
@@ -169,6 +171,8 @@ fun HoshinoApp() {
             composable(Routes.PLUGINS) { PluginsScreen(viewModel(), back) }
             composable(Routes.SKILLS) { SkillsScreen(viewModel(), back) }
             composable(Routes.MCP) { McpScreen(viewModel(), back) { go(Routes.mcpServer(it)) } }
+            composable(Routes.MCP_VIEW) { McpViewportScreen(back) }
+            composable(Routes.WORKFLOWS) { WorkflowScreen(back) }
             composable(Routes.MCP_SERVER, arguments = listOf(navArgument("name") { type = NavType.StringType })) { entry ->
                 McpDetailScreen(viewModel(), entry.arguments?.getString("name") ?: "", back)
             }

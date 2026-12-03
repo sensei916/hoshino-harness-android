@@ -71,7 +71,9 @@ object TweaksRunner {
         val info = runCatching { @Suppress("DEPRECATION") ctx.packageManager.getApplicationInfo(pkg, android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS) }.getOrNull()
         val system = info?.let { it.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0 } ?: false
         val hideCmd = dev.hoshino.bridge.phone.shell.PackageOps.command(ctx.applicationInfo.sourceDir, pkg)
-        val steps = AppTweaks.freezeSteps(freezeMode(ctx), pkg, system, hideCmd)
+        val mode = freezeMode(ctx)
+        val useInstaller = mode == AppTweaks.FreezeMode.Hide || RomFamily.current() == RomFamily.HyperOs
+        val steps = AppTweaks.freezeSteps(mode, pkg, system, hideCmd.takeIf { useInstaller })
         if (steps.isEmpty()) return Result(false, "包名无效")
         val reasons = mutableListOf<String>()
         for (step in steps) {

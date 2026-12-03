@@ -73,7 +73,17 @@ export function matchRule(rule:Data,action:Data):boolean{
  if(rule.regex){if(String(rule.regex).length>500)throw Error('Rule regex too long');if(!new RegExp(rule.regex).test(String(action.command ?? '')))return false;}
  if(rule.path){const re='^'+String(rule.path).split('**').map(s=>s.split('*').map(p=>p.replace(/[.+?^${}()|[\]\\]/g,'\\$&')).join('[^/]*')).join('.*')+'$';if(!new RegExp(re).test(String(action.path ?? '')))return false;}
  if(rule.domain){let hostname='';try{hostname=new URL(String(action.url ?? '')).hostname;}catch{}if(hostname!==rule.domain && !hostname.endsWith('.'+rule.domain))return false;}
- return ['tool','prefix','regex','path','domain'].some(k=>rule[k]);
+ if(rule.app){
+  const name=String(rule.app);
+  if(!/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(name))return false;
+  const args=action.arguments??{};
+  const targets=action.tool==='phone_launch_app'?[args.app]:
+    action.tool==='phone_package_control'?[args.package]:
+    action.tool===PHONE_IRREVERSIBLE_TOOL?[args.app]:
+    ['phone_tweak','phone_tweak_destructive'].includes(action.tool)&&Array.isArray(args.apps)?args.apps:[];
+  if(targets.length===0||!targets.every((target:unknown)=>target===name))return false;
+ }
+ return ['tool','prefix','regex','path','domain','app'].some(k=>rule[k]);
 }
 /** Approval levels shown in the Android quick switch. `none` is opt-in only; the shipped default stays `manual`. */
 export const APPROVAL_MODES=['manual','rules','model','auto','none'] as const;
@@ -98,7 +108,7 @@ export function resolveApproval(policy:Data,action:Data):ApprovalResult{
  }
  // 手机不可逆步骤（发送/删除/下单/提交，android-phone 的 phone_irreversible）算高危：开着「高危确认」时，自动档或 allow 规则也要逐步问一次。
  // 付款不在这里：付款步骤永远不会被送来审批（android-phone 直接交给用户，Android 侧也不接受付款授权）。
- const risky=/\b(rm|reboot|shutdown|mkfs|dd|su|pm\s+uninstall|git\s+reset|chmod)\b|self_update|self_build|plugin_install|plugin_market_(?:install|update|uninstall)/.test(String(action.command ?? '')+' '+String(action.tool ?? ''))||action.tool===PHONE_IRREVERSIBLE_TOOL;
+ const risky=/\b(rm|reboot|shutdown|mkfs|dd|su|pm\s+uninstall|git\s+reset|chmod)\b|self_update|self_build|plugin_install|plugin_market_(?:install|update|uninstall)/.test(String(action.command ?? '')+' '+String(action.tool ?? ''))||action.tool===PHONE_IRREVERSIBLE_TOOL||action.tool==='phone_tweak_destructive';
  if(policy.highRiskAsk!==false && risky)return {decision:'ask',reason:'High-risk confirmation is enabled'};
  for(const rule of policy.rules ?? [])if(matchRule(rule,action))return {decision:['allow','deny','ask'].includes(rule.decision)?rule.decision:'ask',reason:String(rule.reason ?? 'Matched rule')};
  if(policy.mode==='auto')return {decision:'allow',reason:'User selected automatic approval'};

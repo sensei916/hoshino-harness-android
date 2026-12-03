@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -54,6 +55,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import app.hoshino.harness.core.Hoshino
+import app.hoshino.harness.core.ModelRef
+import app.hoshino.harness.core.PhoneModelMode
+import app.hoshino.harness.core.PhoneModelPrefs
 import app.hoshino.harness.phone.AutoTakeoverModel
 import app.hoshino.harness.phone.BallPanelModel
 import app.hoshino.harness.phone.FpsMath
@@ -106,7 +110,7 @@ internal fun phoneStatusLabel(s: PhoneTaskState, manual: Boolean): String = when
  * (single tap = panel, double tap = minimize) keeps working and shares the same frame source.
  */
 @Composable
-fun VirtualScreenPage(onBack: () -> Unit) {
+fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
     val context = LocalContext.current
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
@@ -120,6 +124,7 @@ fun VirtualScreenPage(onBack: () -> Unit) {
     val walkthrough by Demonstration.state.collectAsState()
     val notice by takeover.notice.collectAsState()
     val orientation by controller.orientationMode.collectAsState()
+    val resolution by controller.resolution.collectAsState()
     val fps by PhoneDisplayFps.of(context).fps.collectAsState()
     val since by controller.taskSince.collectAsState()
     val handoff by PhoneTakeover.of(context).pending.collectAsState()
@@ -135,8 +140,12 @@ fun VirtualScreenPage(onBack: () -> Unit) {
     var showApps by remember { mutableStateOf(false) }
     var recordApp by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
+    var showAdapter by remember { mutableStateOf(false) }
+    val modelPrefs = remember { PhoneModelPrefs(context) }
+    var adapter by remember { mutableStateOf(modelPrefs.mode()) }
+    var executor by remember { mutableStateOf(modelPrefs.executor()) }
     var starting by remember { mutableStateOf(false) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
 
     // While this page is shown the display is not released for idleness; leaving hands back an automatic takeover.
     DisposableEffect(Unit) {
@@ -159,7 +168,7 @@ fun VirtualScreenPage(onBack: () -> Unit) {
         }
     }
     LaunchedEffect(notice) { notice?.let { toast(context, it); takeover.consumeNotice() } }
-    LaunchedEffect(since) { while (since != null) { now = System.currentTimeMillis(); delay(1000) } }
+    LaunchedEffect(since) { while (since != null) { now = android.os.SystemClock.elapsedRealtime(); delay(1000) } }
     LaunchedEffect(display) { zoom = PreviewZoom.IDENTITY }
 
     val title = "虚拟屏"
@@ -174,7 +183,8 @@ fun VirtualScreenPage(onBack: () -> Unit) {
     val canStop = state.status != PhoneTaskState.Status.Idle || state.sessionId != null
     // m2.25：顶栏只留一个「⋯」（画面设置），其余设置、打开 App、停止都在弹层里；底部一个主操作 + 最少的次操作。
     PageScaffold(title = title, onBack = onBack, subtitle = subtitle, scrollable = false, actions = {
-        if (display != null) IconBtn(HIcons.More, "画面设置", { showMore = true })
+        if (onMcpView != null) IconBtn(HIcons.Server, "查看 MCP 画面", onMcpView)
+        IconBtn(HIcons.More, "画面设置", { showMore = true })
     }) {
         val d = display
         if (d == null) {
@@ -259,12 +269,21 @@ fun VirtualScreenPage(onBack: () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Segmented(OrientationMode.entries, orientation, { it.label }, { controller.setOrientationMode(it) }, Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("分辨率", style = t.body, color = c.text, modifier = Modifier.width(84.dp))
+                    Segmented(listOf(50, 75, 100), resolution, { "$it%" }, controller::setResolution, Modifier.weight(1f))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("帧率 $fps", style = t.body, color = c.text, modifier = Modifier.width(84.dp))
                     Box(Modifier.weight(1f)) { HSlider(fps.toFloat(), { PhoneDisplayFps.of(context).set(it.toInt()) }, FpsMath.MIN_FPS.toFloat()..FpsMath.MAX_FPS.toFloat(), FpsMath.SLIDER_STEPS) }
                 }
             }
             Spacer(Modifier.height(8.dp))
             GroupCard(Modifier.padding(horizontal = 16.dp)) {
+                ListRow("手机操作模型", value = adapter.title, showChevron = true, onClick = {
+                    showMore = false
+                    showAdapter = true
+                })
+                Hairline()
                 ListRow("查看模式", subtitle = "单指拖动画面，不操作手机", trailing = { HSwitch(viewMode, { viewMode = it }) })
                 Hairline()
                 ListRow("在虚拟屏打开 App", icon = HIcons.Phone, showChevron = true, onClick = {
@@ -291,6 +310,32 @@ fun VirtualScreenPage(onBack: () -> Unit) {
             }
             Text("双指捏合放大 / 缩小虚拟屏本身。点「接管」后 AI 暂停，单指点按、长按、滑动会操作虚拟屏；点「交还 AI」继续。",
                 style = t.footnote, color = c.text3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+        }
+    }
+
+    if (showAdapter) HSheet(onDismiss = { showAdapter = false }, title = "手机操作模型") {
+        val providers by Hoshino.client.providers.collectAsState()
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+            GroupCard {
+                PhoneModelMode.entries.forEach { mode ->
+                    ListRow(mode.title, subtitle = mode.description, value = if (adapter == mode) "已选择" else "", onClick = {
+                        adapter = mode; modelPrefs.setMode(mode)
+                    })
+                }
+            }
+            if (adapter == PhoneModelMode.Dual) {
+                app.hoshino.harness.ui.components.SectionLabel("选择执行模型")
+                val choices = providers.filter { it.enabled }.flatMap { provider -> provider.models.map { provider to it } }
+                if (choices.isEmpty()) Text("请先在模型设置配置供应商。", Modifier.padding(16.dp), color = c.text2)
+                else GroupCard {
+                    choices.forEach { (provider, model) ->
+                        val ref = ModelRef(provider.id, model.id)
+                        ListRow(model.displayName, subtitle = provider.name, value = if (ref == executor) "已选择" else "", onClick = {
+                            modelPrefs.setExecutor(ref); executor = ref
+                        })
+                    }
+                }
+            }
         }
     }
 

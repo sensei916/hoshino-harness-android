@@ -35,17 +35,19 @@ import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-internal enum class TriggerKind(val label: String) { Notice("指定应用的通知"), Wifi("连上 Wi-Fi"), LowBattery("电量跌至阈值"), Charging("开始充电") }
+internal enum class TriggerKind(val label: String) { Daily("每天定时"), Notice("指定应用的通知"), Wifi("连上 Wi-Fi"), LowBattery("电量跌至阈值"), Charging("开始充电") }
 internal data class LocalTrigger(
     val id: String = UUID.randomUUID().toString(), val name: String = "", val kind: TriggerKind = TriggerKind.Notice,
     val appId: String = "", val keyword: String = "", val percent: Int = 20, val prompt: String = "",
     val model: ModelRef = ModelRef("", ""), val enabled: Boolean = false,
+    val time: String = "08:00", val workflowId: String = "", val workflowRevision: String = "",
+    val workflowInput: String = "{}",
 )
 internal data class TriggerRun(val id: String, val rule: String, val at: Long, val status: String, val detail: String = "", val manual: Boolean = false)
 internal data class DeviceTriggerState(val wifi: Boolean?, val battery: Int?, val charging: Boolean?)
 
 internal fun LocalTrigger.matches(state: DeviceTriggerState): Boolean? = when (kind) {
-    TriggerKind.Notice -> null
+    TriggerKind.Notice, TriggerKind.Daily -> null
     TriggerKind.Wifi -> state.wifi
     TriggerKind.LowBattery -> state.battery?.let { it <= percent }
     TriggerKind.Charging -> state.charging
@@ -68,7 +70,8 @@ internal class LocalTriggers private constructor(private val context: Context) {
     @Synchronized fun rules(): List<LocalTrigger> = array("rules").objects().map { o ->
         LocalTrigger(o.getString("id"), o.getString("name"), TriggerKind.valueOf(o.getString("kind")),
             o.optString("app"), o.optString("keyword"), o.optInt("percent", 20), o.getString("prompt"),
-            ModelRef(o.getString("provider"), o.getString("model")), o.optBoolean("enabled"))
+            ModelRef(o.getString("provider"), o.getString("model")), o.optBoolean("enabled"),
+            o.optString("time", "08:00"), o.optString("workflowId"), o.optString("workflowRevision"), o.optString("workflowInput", "{}"))
     }
 
     @Synchronized fun runs(): List<TriggerRun> = array("runs").objects().map { o ->
@@ -76,11 +79,42 @@ internal class LocalTriggers private constructor(private val context: Context) {
             o.optString("detail"), o.optBoolean("manual"))
     }
 
+    fun addWorkflow(body: JSONObject): JSONObject {
+        val kind = when (body.optString("trigger")) {
+            "daily" -> TriggerKind.Daily
+            "wifi" -> TriggerKind.Wifi
+            "battery" -> TriggerKind.LowBattery
+            "charging" -> TriggerKind.Charging
+            "notice" -> TriggerKind.Notice
+            else -> error("不支持这项触发条件")
+        }
+        val rule = LocalTrigger(
+            name = body.optString("title").take(64), kind = kind, appId = body.optString("package"),
+            keyword = body.optString("keyword"), percent = body.optInt("percent", 20), enabled = true,
+            time = body.optString("time", "08:00"), workflowId = body.getString("id"),
+            workflowRevision = body.getString("revision"), workflowInput = body.optJSONObject("input")?.toString() ?: "{}",
+        )
+        save(rule)
+        return JSONObject().put("ok", true).put("trigger", rule.id).put("name", rule.name)
+    }
+
     @Synchronized fun save(rule: LocalTrigger) {
         val current = rules()
         val clean = rule.copy(name = rule.name.trim(), appId = rule.appId.trim(), keyword = rule.keyword.trim(), prompt = rule.prompt.trim())
-        require(clean.name.length in 1..64 && clean.prompt.length in 1..3000) { "请填写名称与任务内容，任务最多 3000 字" }
-        require(clean.model.providerId.isNotEmpty() && clean.model.modelId.isNotEmpty()) { "请先选择可用模型" }
+        require(clean.name.length in 1..64) { "请输入 1 至 64 字的名称" }
+        if (clean.workflowId.isBlank()) {
+            require(clean.prompt.length in 1..3000) { "请填写任务内容，最多 3000 字" }
+            require(clean.model.providerId.isNotEmpty() && clean.model.modelId.isNotEmpty()) { "请先选择可用模型" }
+        } else {
+            require(clean.workflowId.matches(Regex("[a-z][a-z0-9_-]{0,39}")) &&
+                clean.workflowRevision.matches(Regex("[a-f0-9]{64}"))) { "请重新选择要运行的流程" }
+            require(clean.workflowInput.toByteArray().size <= 24000 && runCatching { JSONObject(clean.workflowInput) }.isSuccess) {
+                "流程参数需要 JSON 对象"
+            }
+        }
+        if (clean.kind == TriggerKind.Daily) require(clean.time.matches(Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]"))) {
+            "请输入 24 小时时间，如 08:00"
+        }
         if (clean.kind == TriggerKind.Notice) {
             require(clean.appId.matches(Regex("[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)+")) && clean.appId != context.packageName) { "请填写要监听的应用包名" }
             require(clean.keyword.length in 1..64) { "请填写 1 至 64 字的通知关键词" }
@@ -91,6 +125,14 @@ internal class LocalTriggers private constructor(private val context: Context) {
         val edit = prefs.edit().putString("rules", encodeRules(next).toString())
             .remove("level.${clean.id}").remove("last.${clean.id}")
         clean.matches(deviceState(context))?.let { edit.putBoolean("level.${clean.id}", it) }
+        val previous = current.firstOrNull { it.id == clean.id }
+        if (clean.kind == TriggerKind.Daily && clean.enabled &&
+            (previous?.kind != TriggerKind.Daily || !previous.enabled || previous.time != clean.time)) {
+            val local = java.time.LocalDateTime.now()
+            if (local.toLocalTime() >= java.time.LocalTime.parse(clean.time)) {
+                edit.putLong("daily.${clean.id}", local.toLocalDate().toEpochDay())
+            } else edit.remove("daily.${clean.id}")
+        }
         if (!clean.enabled) {
             cancelQueued(edit, clean.id)
         }
@@ -100,14 +142,24 @@ internal class LocalTriggers private constructor(private val context: Context) {
 
     @Synchronized fun delete(id: String) {
         val next = rules().filterNot { it.id == id }
-        val edit = prefs.edit().putString("rules", encodeRules(next).toString()).remove("level.$id").remove("last.$id")
+        val edit = prefs.edit().putString("rules", encodeRules(next).toString()).remove("level.$id").remove("last.$id").remove("daily.$id")
         cancelQueued(edit, id)
         commit(edit)
         syncPeriodic(next)
     }
 
     @Synchronized fun sample(state: DeviceTriggerState) {
+        val local = java.time.LocalDateTime.now()
         for (rule in rules().filter { it.enabled }) {
+            if (rule.kind == TriggerKind.Daily) {
+                val day = "daily.${rule.id}"
+                val now = local.toLocalTime()
+                if (now >= java.time.LocalTime.parse(rule.time) && prefs.getLong(day, -1) != local.toLocalDate().toEpochDay() &&
+                    queue(rule, manual = false)) {
+                    prefs.edit().putLong(day, local.toLocalDate().toEpochDay()).commit()
+                }
+                continue
+            }
             val value = rule.matches(state) ?: continue
             val key = "level.${rule.id}"
             val previous = if (prefs.contains(key)) prefs.getBoolean(key, false) else null
@@ -132,18 +184,19 @@ internal class LocalTriggers private constructor(private val context: Context) {
         runs().filter { it.status in setOf("queued", "retry") }.forEach(::enqueue)
     }
 
-    private fun queue(rule: LocalTrigger, manual: Boolean) {
+    private fun queue(rule: LocalTrigger, manual: Boolean): Boolean {
         val now = System.currentTimeMillis()
         val last = prefs.getLong("last.${rule.id}", 0)
         val known = runs()
         if (known.count { it.status in setOf("queued", "retry") } >= 20) {
             if (manual) error("待提交队列已满")
-            return
+            return false
         }
-        if (!manual && (now - last in 0 until COOLDOWN_MS || known.any { it.rule == rule.id && it.status in setOf("queued", "retry") })) return
+        if (!manual && (now - last in 0 until COOLDOWN_MS || known.any { it.rule == rule.id && it.status in setOf("queued", "retry") })) return false
         val run = TriggerRun(UUID.randomUUID().toString(), rule.id, now, "queued", manual = manual)
         commit(prefs.edit().putString("runs", encodeRuns(retainRuns(known + run)).toString()).putLong("last.${rule.id}", now))
         enqueue(run)
+        return true
     }
 
     private fun enqueue(run: TriggerRun) {
@@ -168,7 +221,7 @@ internal class LocalTriggers private constructor(private val context: Context) {
         try {
             val client = Hoshino.client as? DshHarnessClient ?: error("内核暂时不可用")
             client.dispatchLocalRule(rule, id)
-            status(id, "submitted", "")
+            status(id, if (rule.workflowId.isBlank()) "submitted" else "workflow", "")
             true
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -217,6 +270,7 @@ internal class LocalTriggers private constructor(private val context: Context) {
     private fun encodeRules(values: List<LocalTrigger>) = JSONArray(values.map { r ->
         JSONObject().put("id", r.id).put("name", r.name).put("kind", r.kind.name).put("app", r.appId).put("keyword", r.keyword)
             .put("percent", r.percent).put("prompt", r.prompt).put("provider", r.model.providerId).put("model", r.model.modelId).put("enabled", r.enabled)
+            .put("time", r.time).put("workflowId", r.workflowId).put("workflowRevision", r.workflowRevision).put("workflowInput", r.workflowInput)
     })
     private fun encodeRuns(values: List<TriggerRun>) = JSONArray(values.map { r ->
         JSONObject().put("id", r.id).put("rule", r.rule).put("at", r.at).put("status", r.status).put("detail", r.detail).put("manual", r.manual)

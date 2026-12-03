@@ -113,7 +113,7 @@ test('phone_status gives clear setup steps when phone control is not set up', ()
 
 test('android-phone activates: every phone_* tool registers with dsh-tools strict schemas', () => {
   const tools = []; let prompt;
-  const ctx = {tools: {register: def => tools.push(def)}, systemPrompt: {context: c => { prompt = c; }}, androidBridge: {call: async () => ({})}, attachments: {}, llm: {}, agents: {}};
+  const ctx = {on() {}, tools: {register: def => tools.push(def)}, systemPrompt: {context: c => { prompt = c; }}, androidBridge: {call: async () => ({})}, attachments: {}, llm: {}, agents: {}};
   applyPhone(ctx);
   const names = tools.map(t => t.name);
   for (const n of ['phone_status', 'phone_observe', 'phone_list_apps', 'phone_handoff', 'phone_finish', 'phone_tap', 'phone_long_press', 'phone_type_text', 'phone_clear_text', 'phone_scroll', 'phone_swipe', 'phone_back', 'phone_press_key', 'phone_launch_app', 'phone_wait', 'phone_do_steps', 'phone_screenshot'])
@@ -131,8 +131,8 @@ test('mode allow-lists: legacy lists never hide phone_*, [] means all except cha
   assert.equal(modeAllows({id: 'custom', tools: ['read']}, 'write'), false);
   assert.equal(modeAllows({id: 'chat', tools: []}, 'phone_launch_app'), false);
   assert.equal(modeAllows({id: 'standard', tools: []}, 'write'), true);
-  assert.deepEqual(inactiveBuiltinPlugins(['phone_launch_app', 'system_shell', 'app_screenshot', 'get_device_info', 'self_doctor', 'phone_tweak', 'mcp_servers']), []);
-  assert.deepEqual(inactiveBuiltinPlugins(['system_shell', 'app_screenshot', 'get_device_info', 'self_doctor', 'phone_tweak', 'mcp_servers']), [{plugin: 'android-phone', missingTool: 'phone_launch_app'}]);
+  assert.deepEqual(inactiveBuiltinPlugins(['phone_launch_app', 'system_shell', 'app_screenshot', 'get_device_info', 'self_doctor', 'phone_tweak', 'mcp_servers', 'reasoning_level', 'm3_workflows']), []);
+  assert.deepEqual(inactiveBuiltinPlugins(['system_shell', 'app_screenshot', 'get_device_info', 'self_doctor', 'phone_tweak', 'mcp_servers', 'reasoning_level', 'm3_workflows']), [{plugin: 'android-phone', missingTool: 'phone_launch_app'}]);
 });
 
 test('self-document boot registry (npm run build output) lists the phone_* tools of the android-phone plugin', async () => {

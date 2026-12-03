@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.hoshino.harness.core.DshHarnessClient
 import app.hoshino.harness.core.Hoshino
 import app.hoshino.harness.core.ModelRef
 import app.hoshino.harness.core.Provider
@@ -53,6 +54,7 @@ import app.hoshino.harness.workbench.triggerSessionId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -101,8 +103,10 @@ internal fun LocalTriggersScreen(onBack: () -> Unit, onOpenSession: (String) -> 
                 )
                 if (expanded == rule.id) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(rule.prompt, style = t.caption, color = c.text2)
-                        Text(rule.model.modelId, style = t.footnote, color = c.text3)
+                        if (rule.workflowId.isBlank()) {
+                            Text(rule.prompt, style = t.caption, color = c.text2)
+                            Text(rule.model.modelId, style = t.footnote, color = c.text3)
+                        } else Text("执行已保存的联动流程", style = t.caption, color = c.text2)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             HButton("试跑", { action("已安排试跑") { store.trial(rule.id) } }, compact = true)
                             HButton("编辑", { edit = rule }, compact = true)
@@ -121,6 +125,7 @@ internal fun LocalTriggersScreen(onBack: () -> Unit, onOpenSession: (String) -> 
                         "queued" -> "等待内核"
                         "retry" -> "等待重试"
                         "submitted" -> "已提交到会话"
+                        "workflow" -> "已启动流程"
                         "cancelled" -> "已取消"
                         else -> "提交失败"
                     }
@@ -148,6 +153,7 @@ internal fun LocalTriggersScreen(onBack: () -> Unit, onOpenSession: (String) -> 
 private fun criterion(rule: LocalTrigger): String = when (rule.kind) {
     TriggerKind.Notice -> "${rule.appId} · ${rule.keyword}"
     TriggerKind.LowBattery -> "电量跌到 ${rule.percent}%"
+    TriggerKind.Daily -> "每天 ${rule.time}"
     else -> rule.kind.label
 }
 
@@ -162,6 +168,7 @@ private fun TriggerEditor(store: LocalTriggers, providers: List<Provider>, initi
     var apps by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
     var selectModel by remember { mutableStateOf(false) }
     var selectKind by remember { mutableStateOf(false) }
+    var workflows by remember { mutableStateOf<List<JSONObject>?>(null) }
     var selection by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -188,11 +195,26 @@ private fun TriggerEditor(store: LocalTriggers, providers: List<Provider>, initi
                         runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
                     }, compact = true)
                 }
+                TriggerKind.Daily -> HTextField(rule.time, { rule = rule.copy(time = it.take(5)) }, label = "本地时间", placeholder = "08:00")
                 TriggerKind.LowBattery -> HTextField(percent, { percent = it }, label = "电量百分比", keyboardType = KeyboardType.Number)
                 else -> Unit
             }
-            ListRow("运行模型", value = rule.model.modelId.ifBlank { "选择" }, showChevron = true, onClick = { selectModel = true })
-            HTextField(rule.prompt, { rule = rule.copy(prompt = it) }, label = "触发后提交的任务", singleLine = false, minLines = 2)
+            ListRow("执行方式", value = if (rule.workflowId.isBlank()) "提交到对话" else "执行联动流程",
+                showChevron = true, onClick = {
+                    scope.launch {
+                        val client = Hoshino.client as? DshHarnessClient
+                        val list = runCatching { client?.control("workflows", JSONObject().put("op", "list"))?.optJSONArray("items") }.getOrNull()
+                        if (list == null) error = "无法读取流程，请检查内核连接"
+                        else workflows = (0 until list.length()).mapNotNull(list::optJSONObject)
+                    }
+                })
+            if (rule.workflowId.isBlank()) {
+                ListRow("运行模型", value = rule.model.modelId.ifBlank { "选择" }, showChevron = true, onClick = { selectModel = true })
+                HTextField(rule.prompt, { rule = rule.copy(prompt = it) }, label = "触发后提交的任务", singleLine = false, minLines = 2)
+            } else {
+                HTextField(rule.workflowInput, { rule = rule.copy(workflowInput = it.take(24000)) },
+                    label = "固定流程参数", placeholder = "{}", singleLine = false)
+            }
             ListRow("保存后启用", trailing = { HSwitch(rule.enabled, { rule = rule.copy(enabled = it) }) })
             error?.let { Text(it, style = t.caption, color = c.danger) }
             HButton("保存规则", {
@@ -207,9 +229,23 @@ private fun TriggerEditor(store: LocalTriggers, providers: List<Provider>, initi
                     saving = false
                     result.onSuccess { close() }.onFailure { error = it.message }
                 }
-            }, Modifier.fillMaxWidth(), style = BtnStyle.Primary, enabled = !saving && rule.name.isNotBlank() && rule.prompt.isNotBlank())
+            }, Modifier.fillMaxWidth(), style = BtnStyle.Primary, enabled = !saving && rule.name.isNotBlank() && (rule.prompt.isNotBlank() || rule.workflowId.isNotBlank()))
         }
     }
+    workflows?.let { rows -> HSheet({ workflows = null }, title = "触发后执行") {
+        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+            ListRow("提交预设任务到对话", onClick = {
+                rule = rule.copy(workflowId = "", workflowRevision = "", workflowInput = "{}")
+                workflows = null
+            })
+            rows.forEach { row ->
+                ListRow(row.optString("title"), onClick = {
+                    rule = rule.copy(workflowId = row.optString("id"), workflowRevision = row.optString("revision"), workflowInput = "{}")
+                    workflows = null
+                })
+            }
+        }
+    } }
     if (selectKind) HSheet({ selectKind = false }, title = "触发条件") {
         GroupCard {
             TriggerKind.entries.forEachIndexed { index, kind ->

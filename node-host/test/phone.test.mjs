@@ -128,6 +128,8 @@ import {READ_TOOLS, readArgs} from '../dist/plugins/android-phone/read.js';
 function phonePlugin(reply = () => ({ok: true, screen: 'e9 btn "加入购物车" @840,440 click'})) {
   const tools = new Map(); const calls = [];
   const ctx = {
+    on() {},
+    mobilePolicy: {options: new Map()},
     tools: {register: t => tools.set(t.name, t)},
     androidBridge: {call: async (method, body) => { calls.push({method, body: structuredClone(body)}); return reply(body); }},
     attachments: {}, llm: {}, agents: {}, systemPrompt: {context: () => {}},

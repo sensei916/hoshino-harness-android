@@ -97,4 +97,9 @@
     <string name="cancel">取消</string>
     <string name="save">保存</string>
     <string name="back">返回</string>
+    <string name="settings_search">搜索设置</string>
+    <string name="settings_search_empty">没有匹配的设置</string>
+    <string name="screen_views">切换画面</string>
+    <string name="android_view">Android 虚拟屏</string>
+    <string name="mcp_view">MCP 画面</string>
 </resources>

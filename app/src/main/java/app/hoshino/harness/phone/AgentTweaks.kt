@@ -52,6 +52,7 @@ object AgentTweaks {
         "app" -> app(ctx, body, destructive = false)
         "app_destructive" -> app(ctx, body, destructive = true)
         "setting" -> setting(ctx, body)
+        "package_control" -> packageControl(ctx, body)
         else -> JSONObject().put("error", "unknown op")
     }
 
@@ -104,9 +105,18 @@ object AgentTweaks {
         if (targets.isEmpty()) return JSONObject().put("results", results).put("error", if (names.isEmpty()) "apps 为空" else "一个应用都没找到")
         val launcher = ctx.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
         val ime = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/')
+        val requested = ACTIONS[actionName]
+        val batch = if (requested != null && PackageBatch.isReversible(requested) && targets.size + missing.size > 1) {
+            if (missing.isNotEmpty()) return JSONObject().put("ok", false).put("results", results).put("error", "有目标应用未找到，未执行批量更改")
+            val byPackage = targets.associateBy { it.pkg }
+            PackageBatch.run(ctx, requested, targets.map { it.pkg }) { pkg ->
+                val target = byPackage.getValue(pkg)
+                AppTweaks.check(AppTweaks.Action.Freeze, pkg, ctx.packageName, target.system, launcher, ime) !is AppTweaks.Verdict.Refused
+            }.toMap()
+        } else emptyMap()
         for (a in targets) {
             val r = JSONObject().put("app", a.label).put("package", a.pkg)
-            val outcome: TweaksRunner.Result = when (actionName) {
+            val outcome: TweaksRunner.Result = batch[a.pkg] ?: when (actionName) {
                 "auto_freeze_add" -> { auto.toggle(a.pkg, true); TweaksRunner.Result(true, "") }
                 "auto_freeze_remove" -> { auto.toggle(a.pkg, false); TweaksRunner.Result(true, "") }
                 "launch" -> AppTweaks.launchCommand(a.pkg)?.let { TweaksRunner.run(ctx, it) } ?: TweaksRunner.Result(false, "包名无效")
@@ -138,6 +148,48 @@ object AgentTweaks {
         return JSONObject().put("action", actionName).put("results", results)
     }
 
+    private suspend fun packageControl(ctx: Context, body: JSONObject): JSONObject {
+        val pkg = body.optString("package")
+        val op = body.optString("action")
+        val launcher = ctx.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+        val ime = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/')
+        fun permits(id: String) = AppTweaks.check(AppTweaks.Action.Freeze, id, ctx.packageName, false, launcher, ime) !is AppTweaks.Verdict.Refused
+        val result = when (op) {
+            "restore" -> PackageBatch.restore(ctx, ::permits)
+            "app_op", "doze" -> {
+                val value = body.optString("value").takeIf { it.isNotBlank() }
+                if (!AppTweaks.validPackage(pkg) || value != null && !permits(pkg)) return JSONObject().put("ok", false).put("error", "包名无效或属于系统关键组件")
+                if (android.os.Process.myUid() / 100_000 != 0) return JSONObject().put("ok", false).put("error", "系统工具仅支持设备初始用户")
+                if (op == "app_op") PackageAccess.appOp(ctx, pkg, body.optString("access"), value)
+                else when (value) {
+                    null -> PackageAccess.doze(ctx, pkg, null)
+                    "allow" -> PackageAccess.doze(ctx, pkg, true)
+                    "default" -> PackageAccess.doze(ctx, pkg, false)
+                    else -> TweaksRunner.Result(false, "电池优化使用 allow 或 default")
+                }
+            }
+            "backup" -> {
+                val file = withContext(Dispatchers.IO) {
+                    val files = PackageBackup.files(ctx, pkg)
+                    val root = java.io.File(ctx.cacheDir, "share").apply { mkdirs() }
+                    root.listFiles()?.filter {
+                        it.name.startsWith("package-backup-") && System.currentTimeMillis() - it.lastModified() > 86_400_000L
+                    }?.forEach { it.deleteRecursively() }
+                    val directory = java.nio.file.Files.createTempDirectory(root.toPath(), "package-backup-").toFile()
+                    try {
+                        java.io.File(directory, PackageBackup.name(pkg, files.size > 1)).also { output ->
+                            output.outputStream().use { PackageBackup.write(files, it) }
+                        }
+                    } catch (error: Exception) { directory.deleteRecursively(); throw error }
+                }
+                withContext(Dispatchers.Main) { app.hoshino.harness.core.AppMedia(ctx).shareFile(file) }
+                TweaksRunner.Result(true, "已打开系统分享面板，请选择保存位置")
+            }
+            else -> TweaksRunner.Result(false, "不支持这项应用操作")
+        }
+        return JSONObject().put("ok", result.ok).put(if (result.ok) "state" else "error", result.output)
+    }
+
     private val DESTRUCTIVE = setOf("clear_data", "uninstall")
     private val ACTIONS = mapOf(
         "freeze" to AppTweaks.Action.Freeze, "unfreeze" to AppTweaks.Action.Unfreeze, "suspend" to AppTweaks.Action.Suspend,
@@ -149,6 +201,13 @@ object AgentTweaks {
 
     private suspend fun setting(ctx: Context, body: JSONObject): JSONObject {
         val setting = body.optString("setting")
+        val display = DisplaySetting.entries.firstOrNull { it.command == setting }
+        if (display != null) {
+            val value = body.optString("value").trim().lowercase().ifEmpty { "reset" }
+            val result = DisplayTrial.start(ctx, display, value)
+            return JSONObject().put("ok", result.ok).put("setting", setting)
+                .put(if (result.ok) "note" else "error", result.output)
+        }
         return when (val p = SystemTweaks.plan(setting, body.optString("value").ifEmpty { null })) {
             is SystemTweaks.Plan.Invalid -> JSONObject().put("ok", false).put("error", p.reason)
             is SystemTweaks.Plan.Volume -> withContext(Dispatchers.Main) {
@@ -161,7 +220,18 @@ object AgentTweaks {
             }
             is SystemTweaks.Plan.Shell -> {
                 val r = TweaksRunner.run(ctx, p.command)
-                JSONObject().put("ok", r.ok).put("setting", setting).apply { if (!r.ok) put("error", r.output.take(300)) }.put("status_now", status(ctx))
+                val value = body.optString("value").removeSuffix("hz").lowercase()
+                val rate = value.toFloatOrNull() ?: 1000f
+                val readback = if (setting == "refresh_rate" && r.ok) {
+                    val keys = listOf("min_refresh_rate", "peak_refresh_rate")
+                    keys.all { key ->
+                        val current = Settings.System.getString(ctx.contentResolver, key)
+                        if (value in setOf("reset", "auto", "default")) current == null else current?.toFloatOrNull() == rate
+                    }
+                } else r.ok
+                JSONObject().put("ok", readback).put("setting", setting).apply {
+                    if (!readback) put("error", if (r.ok) "系统回读与请求的刷新率策略不同" else r.output.take(300))
+                }.put("status_now", status(ctx))
             }
         }
     }
@@ -178,6 +248,10 @@ object AgentTweaks {
         val am = ctx.getSystemService(AudioManager::class.java)
         val ui = ctx.getSystemService(UiModeManager::class.java)
         val gb = 1024.0 * 1024 * 1024
+        val rom = RomFamily.current()
+        val version = if (rom.versionProperties.isNotEmpty() && PhoneServices.of(ctx).channel.value.name != "None") rom.version(ctx) else null
+        val power = ctx.getSystemService(android.os.PowerManager::class.java)
+        val display = ctx.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY)
         JSONObject()
             .put("battery_percent", bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
             .put("charging", bm.isCharging)
@@ -194,7 +268,11 @@ object AgentTweaks {
             .put("volume_media", "${am.getStreamVolume(AudioManager.STREAM_MUSIC)}/${am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}")
             .put("volume_ring", "${am.getStreamVolume(AudioManager.STREAM_RING)}/${am.getStreamMaxVolume(AudioManager.STREAM_RING)}")
             .put("battery_saver", g("low_power") == "1").put("dpi", ctx.resources.displayMetrics.densityDpi)
-            .put("android", Build.VERSION.RELEASE).put("model", "${Build.MANUFACTURER} ${Build.MODEL}")
+            .put("android", Build.VERSION.RELEASE).put("android_sdk", Build.VERSION.SDK_INT)
+            .put("model", "${Build.MANUFACTURER} ${Build.MODEL}").put("rom", rom.label).put("rom_version", version)
+            .put("thermal_status", power.currentThermalStatus).put("display_refresh_hz", display?.mode?.refreshRate)
+            .put("display_supported_hz", JSONArray(display?.supportedModes?.map { it.refreshRate }?.distinct()?.sorted().orEmpty()))
+            .put("battery_optimization_ignored", power.isIgnoringBatteryOptimizations(ctx.packageName))
             .put("system_channel", if (RootShell.enabled(ctx) && RootShell.available()) "root" else PhoneServices.of(ctx).channel.value.name.lowercase())
             .put("auto_freeze_apps", AutoFreeze.of(ctx).list.value.size)
     }

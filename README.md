@@ -104,6 +104,8 @@ Hoshino Harness 是一个原生 Android 应用：
 
 ## 下载
 
+M3 测试版为 `0.3.0-m3-test.1`，使用说明和验收范围见 [M3 测试版说明](docs/m3.md)。
+
 最新已发布安装包以 [Releases](https://github.com/sensei916/hoshino-harness-android/releases/latest) 为准。
 
 | 版本 | versionCode | 日期 | 亮点 | APK |

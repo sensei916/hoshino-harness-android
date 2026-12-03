@@ -72,6 +72,7 @@ class PhoneController private constructor(private val context: Context) {
     private var screen: AndroidPhoneScreen? = null
     private var owner: String? = null
     private val shown = ConcurrentHashMap<String, ScreenSnapshot>()
+    private var screenMisses = 0
     private val grants = ConcurrentHashMap<String, Long>()
     private val stops = ConcurrentHashMap<String, String>()
     private var idleJob: Job? = null
@@ -85,6 +86,9 @@ class PhoneController private constructor(private val context: Context) {
     private val _orientationMode = MutableStateFlow(OrientationMode.of(shapePrefs.getString("orientation", null)))
     /** m2.9.2: 竖屏 / 横屏 / 跟随 App for the agent display (panel control, persisted). */
     val orientationMode: StateFlow<OrientationMode> = _orientationMode.asStateFlow()
+    private val frameSizes = setOf(50, 75, 100)
+    private val _resolution = MutableStateFlow(shapePrefs.getInt("resolution-percent", 100).takeIf { it in frameSizes } ?: 100)
+    val resolution = _resolution.asStateFlow()
     private val follower = OrientationFollower()
     private var followJob: Job? = null
     /** m2.9.3: in-app virtual screen pages / picture-in-picture currently showing the display (keeps it from idling out). */
@@ -101,7 +105,7 @@ class PhoneController private constructor(private val context: Context) {
     init {
         scope.launch {
             _state.map { it.status != PhoneTaskState.Status.Idle }.distinctUntilChanged().collect { active ->
-                _taskSince.value = if (active) _taskSince.value ?: System.currentTimeMillis() else null
+                _taskSince.value = if (active) _taskSince.value ?: SystemClock.elapsedRealtime() else null
             }
         }
         // m2.9: a foreground service (with its ongoing notice) lives exactly as long as the agent display.
@@ -122,13 +126,19 @@ class PhoneController private constructor(private val context: Context) {
         scope.launch { combine(_display, PhoneDisplayFps.of(context).fps) { d, fps -> d to fps }.collect { (d, fps) -> d?.userFps = fps } }
         // m2.9.2: a new display starts in the picked orientation; Follow-App watches the app in front while it exists.
         scope.launch {
-            combine(_display, _orientationMode) { d, m -> d to m }.collect { (d, m) ->
+            combine(_display, _orientationMode, _resolution) { d, m, size -> Triple(d, m, size) }.collect { (d, m, _) ->
                 followJob?.cancel(); followJob = null; follower.reset()
                 if (d == null) return@collect
-                when (m) {
-                    OrientationMode.Portrait -> applyOrientation(d, DisplayOrientation.Portrait)
-                    OrientationMode.Landscape -> applyOrientation(d, DisplayOrientation.Landscape)
-                    OrientationMode.FollowApp -> followJob = scope.launch { while (true) { delay(FOLLOW_MS); followApp(d) } }
+                lock.withLock {
+                    if (_display.value !== d) return@withLock
+                    when (m) {
+                        OrientationMode.Portrait -> applyOrientation(d, DisplayOrientation.Portrait)
+                        OrientationMode.Landscape -> applyOrientation(d, DisplayOrientation.Landscape)
+                        OrientationMode.FollowApp -> applyOrientation(d, d.orientation)
+                    }
+                }
+                if (m == OrientationMode.FollowApp) {
+                    followJob = scope.launch { while (true) { delay(FOLLOW_MS); followApp(d) } }
                 }
             }
         }
@@ -140,9 +150,16 @@ class PhoneController private constructor(private val context: Context) {
         _orientationMode.value = mode
     }
 
+    fun setResolution(percent: Int) {
+        if (percent !in frameSizes) return
+        shapePrefs.edit().putInt("resolution-percent", percent).apply()
+        _resolution.value = percent
+    }
+
     private fun applyOrientation(d: AgentDisplay, o: DisplayOrientation): Boolean {
-        if (d.orientation == o) return true
-        val (w, h) = OrientationPolicy.sizeFor(o, d.shortSide, d.longSide)
+        val scale = _resolution.value / 100f
+        val (w, h) = OrientationPolicy.sizeFor(o, (d.shortSide * scale).toInt(), (d.longSide * scale).toInt())
+        if (w == d.width && h == d.height) return true
         val ok = d.resize(w, h)
         consent.audit("agent display ${o.key} ${w}x$h ok=$ok")
         if (!ok) _state.update { it.copy(reason = "后台屏横竖切换需要新版手机助手：到 设置 → 设置手机操作 重新连接助手后再试") }
@@ -180,7 +197,7 @@ class PhoneController private constructor(private val context: Context) {
             "status" -> status()
             "diagnose" -> diagnose()
             "observe" -> gated { observe(session(body), body.optBoolean("full", false)) }
-            "screenshot" -> gated { screenshot(session(body)) }
+            "screenshot" -> gated { screenshot(session(body), body.optBoolean("marked", false)) }
             "steps" -> gated(staleAfterWait = session(body)) { steps(session(body), body) }
             // WP-4 (B-1): composite reads that loop on the phone and return one structured result.
             // find/collect scroll the agent display, so they wait behind a manual takeover like observe/steps.
@@ -323,7 +340,9 @@ class PhoneController private constructor(private val context: Context) {
         claim(sessionId)
         touchIdle()
         val snap = s.read()
-        val prev = if (full) null else shown[sessionId]
+        val previous = shown[sessionId]
+        if (previous?.packageName != snap.packageName) screenMisses = 0
+        val prev = if (full) null else previous
         shown[sessionId] = snap
         _state.update { it.copy(sessionId = sessionId, app = snap.packageName) }
         screenJson(prev, snap).also { attachAppNotes(sessionId, snap.packageName, it) }
@@ -342,15 +361,20 @@ class PhoneController private constructor(private val context: Context) {
         .put("screen", ScreenDiff.render(prev, snap))
         .put("secure", snap.secure)
         .put("ocr", snap.ocrUsed)
+        .put("actionable_nodes", snap.elements.count { it.clickable || it.editable }).put("unchanged_actions", screenMisses)
         .apply {
             SystemScreens.chooser(snap)?.let { c -> put("chooser", JSONObject().put("title", c.title).put("options", JSONArray(c.options.map { o -> JSONObject().put("ref", o.ref).put("label", o.label).put("clone", o.clone ?: JSONObject.NULL) }))) }
             SystemScreens.needsUser(snap)?.let { n -> put("needs_user", JSONObject().put("reason", n.reason)) }
             if (snap.secure) put("hint", "secure screen (FLAG_SECURE or black frame): no picture/text; use phone_handoff so the user handles it")
         }
 
-    private suspend fun screenshot(sessionId: String): JSONObject = lock.withLock {
+    private suspend fun screenshot(sessionId: String, marked: Boolean): JSONObject = lock.withLock {
         val s = screenFor(requireReady())
         claim(sessionId)
+        val reference = if (marked) s.read() else null
+        if (reference != null && (reference.secure || SystemScreens.chooser(reference) != null || SystemScreens.needsUser(reference) != null)) {
+            return@withLock JSONObject().put("ok", false).put("error", "当前页面需要用户接管")
+        }
         val frame = s.frame() ?: error("no frame yet; open an app first")
         try {
             if (FrameMath.isBlack(frame.width, frame.height) { x, y -> frame.getPixel(x, y) }) return@withLock JSONObject().put("ok", false).put("error", "secure: the app forbids screenshots (FLAG_SECURE); use phone_handoff")
@@ -360,7 +384,11 @@ class PhoneController private constructor(private val context: Context) {
                 // m2.21：先降采样再压缩（长边 ≤1280，JPEG 72），体积约 1/4～1/6，上传与读图更快。
                 val (tw, th) = ShotScale.target(frame.width, frame.height)
                 val scaled = if (tw == frame.width && th == frame.height) frame else Bitmap.createScaledBitmap(frame, tw, th, true)
-                try { file.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, ShotScale.QUALITY, it) } } finally { if (scaled !== frame) scaled.recycle() }
+                try {
+                    val output = if (reference != null) ScreenMarkers.draw(scaled, reference) else scaled
+                    try { file.outputStream().use { output.compress(Bitmap.CompressFormat.JPEG, ShotScale.QUALITY, it) } }
+                    finally { if (output !== scaled) output.recycle() }
+                } finally { if (scaled !== frame) scaled.recycle() }
                 app.hoshino.harness.core.AppMedia(context).imageBlock(file, "phone-screen.jpg")
             } finally { file.delete() }
         } finally { frame.recycle() }
@@ -397,6 +425,8 @@ class PhoneController private constructor(private val context: Context) {
             }
             val after = r.screen
             val effect = ActionEffects.of(before, after, r.frameChanged)
+            val unchanged = before != null && after != null && before.hash == after.hash && before.packageName == after.packageName && !r.frameChanged
+            if (r.results.isNotEmpty()) screenMisses = if (unchanged) (screenMisses + 1).coerceAtMost(8) else 0
             val prev = shown[sessionId]
             after?.let { shown[sessionId] = it }
             val out = JSONObject().put("ok", r.completed).put("completed", r.completed)

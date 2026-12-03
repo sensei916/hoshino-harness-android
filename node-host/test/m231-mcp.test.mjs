@@ -168,20 +168,59 @@ test('旧版 HTTP+SSE：Streamable POST 404/405 时自动回退', {skip:!haveSdk
 test('插件 apply：配置从 App 拉取，工具以 mcp__<server>__<tool> 注册进 dsh 并可执行；管理工具与信任判定', {skip:!haveSdk&&'MCP_SDK_ROOT not set'}, async()=>{
   const dir=await mkdtemp(join(tmpdir(),'mcp-plugin-'));const script=join(dir,'server.mjs');
   await writeFile(script,`import {McpServer} from ${JSON.stringify(sdk('server/mcp.js'))};import {StdioServerTransport} from ${JSON.stringify(sdk('server/stdio.js'))};import {z} from ${JSON.stringify(pathToFileURL(zodPath).href)};
-const s=new McpServer({name:'p',version:'1.0.0'});s.registerTool('echo',{description:'Echo',inputSchema:{text:z.string(),opts:z.object({loud:z.boolean().optional()}).optional()}},async({text,opts})=>({content:[{type:'text',text:(opts?.loud?text.toUpperCase():text)}]}));
+const {SubscribeRequestSchema,UnsubscribeRequestSchema}=await import(${JSON.stringify(sdk('types.js'))});
+const s=new McpServer({name:'p',version:'1.0.0'},{capabilities:{resources:{subscribe:true}}});
+s.server.setRequestHandler(SubscribeRequestSchema,async()=>({}));
+s.server.setRequestHandler(UnsubscribeRequestSchema,async()=>({}));s.registerTool('echo',{description:'Echo',inputSchema:{text:z.string(),opts:z.object({loud:z.boolean().optional()}).optional()}},async({text,opts})=>({content:[{type:'text',text:(opts?.loud?text.toUpperCase():text)}]}));
+let position='start';
+s.registerResource('screen','test://interactive',{mimeType:'text/plain'},async(uri)=>({contents:[{uri:uri.href,text:position}]}));
+s.registerTool('hoshino_viewport_input',{description:'Input',inputSchema:{uri:z.string(),event:z.string(),x:z.number(),y:z.number()}},async({uri,event,x,y})=>{
+  if(uri!=='test://interactive'||event!=='tap')return {isError:true,content:[{type:'text',text:'Unexpected input'}]};
+  position='clicked:'+x+','+y;
+  await s.server.sendResourceUpdated({uri});
+  return {content:[{type:'text',text:'ok'}]};
+});
 await s.connect(new StdioServerTransport());`);
   const plugin=await import(pathToFileURL(join(dist,'index.js')).href);
-  const tools=new Map();let provided;const effects=[];const calls=[];
+  const tools=new Map();let provided;const effects=[];const calls=[];const workflowRuns=[];
   let config={mcpServers:{demo:{command:process.execPath,args:[script],trusted:true}}};
   const ctx={tools:{register(def){tools.set(def.name,def);return ()=>tools.delete(def.name);}},
     androidBridge:{bootstrap:{home:dir,selfHome:join(dir,'self'),workspace:dir},whenReady:Promise.resolve(),
       async call(method,body){calls.push(method);if(method==='mcp-config'){if(body.op==='list')return config;if(body.op==='put'){for(const s of body.servers)config.mcpServers[s.name]={...s,type:s.mode};return {ok:true};}if(body.op==='remove'){delete config.mcpServers[body.name];return {ok:true};}}return {};}},
+    hoshinoWorkflows:{manage(op,data){
+      if(op==='list')return {items:[{id:'resource-job',revision:'test-revision'}]};
+      workflowRuns.push({op,data});
+      return {ok:true};
+    }},
     provide(name,v){provided=v;},effect(fn){effects.push(fn());}};
   await plugin.apply(ctx);
   for(const n of ['mcp_servers','mcp_add','mcp_remove','mcp_restart'])assert.ok(tools.has(n),n);
   await until(()=>tools.has('mcp__demo__echo'));
   assert.equal(await tools.get('mcp__demo__echo').execute({text:'hey',opts:{loud:true}},{}),'HEY');
   assert.equal(provided.trusted('mcp__demo__echo'),true);assert.deepEqual(provided.describe('mcp__demo__echo'),{server:'demo',tool:'echo'});
+  const source={server:'demo',uri:'test://interactive'};
+  await until(async()=> (await provided.invoke('viewport-list',{})).resources.some(x=>x.interactive));
+  const first=await provided.invoke('viewport-frame',{...source,watch:true});
+  assert.deepEqual(first.frame,{kind:'text',text:'start'});
+  const link=await provided.invoke('resource-rule',{...source,workflow:'resource-job'});
+  assert.equal(link.ok,true);
+  assert.equal((await provided.invoke('viewport-frame',{...source,watch:true,since:first.revision})).unchanged,true);
+  const {token}=await provided.invoke('viewport-claim',source);
+  await assert.rejects(()=>provided.invoke('viewport-input',{...source,token:'bad',event:'tap',x:0.4,y:0.2}),/接管/);
+  let agentDone=false;
+  const echo=tools.get('mcp__demo__echo').execute({text:'waiting'},{}).then(value=>{agentDone=true;return value;});
+  await wait(100);
+  assert.equal(agentDone,false);
+  await provided.invoke('viewport-input',{...source,token,event:'tap',x:0.4,y:0.2});
+  assert.deepEqual((await provided.invoke('viewport-frame',{...source,token})).frame,{kind:'text',text:'clicked:0.4,0.2'});
+  await until(()=>workflowRuns.length===1);
+  assert.deepEqual(workflowRuns[0],{op:'run-direct',data:{id:'resource-job',revision:'test-revision',
+    input:{event:{server:'demo',uri:'test://interactive'}}}});
+  await provided.invoke('viewport-unwatch',source);
+  await provided.invoke('resource-rule',{...source,remove:true});
+  await provided.invoke('viewport-release',{...source,token});
+  assert.equal(await echo,'waiting');
+  assert.equal(tools.has('mcp__demo__hoshino_viewport_input'),false);
   const status=JSON.parse(await tools.get('mcp_servers').execute({},{}));assert.equal(status.servers[0].status,'connected');
   // AI 添加的服务器不信任
   const added=JSON.parse(await tools.get('mcp_add').execute({json:{mcpServers:{second:{command:process.execPath,args:[script]}}}},{}));

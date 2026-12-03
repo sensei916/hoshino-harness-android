@@ -19,3 +19,7 @@ HSPLapp/hoshino/harness/phone/CapsuleViews**;->**(**)**
 HSPLapp/hoshino/harness/phone/CapsuleStyle**;->**(**)**
 HSPLapp/hoshino/harness/phone/OverlayMotion**;->**(**)**
 Lapp/hoshino/harness/**;
+HSPLapp/hoshino/harness/ui/phone/VirtualScreenPageKt;->**(**)**
+HSPLapp/hoshino/harness/ui/extensions/McpViewportScreenKt;->**(**)**
+HSPLapp/hoshino/harness/ui/extensions/WorkflowScreenKt;->**(**)**
+HSPLapp/hoshino/harness/phone/ScreenDiff;->**(**)**

@@ -118,6 +118,11 @@ object AppTweaks {
         // HyperOS MIUI_CORE_APPS: the system itself refuses these, and hiding them can lock the phone.
         "com.android.updater", "com.xiaomi.market", "com.xiaomi.finddevice", "com.xiaomi.account", "com.miui.guardprovider",
         "moe.shizuku.privileged.api",
+        "com.sec.android.app.launcher", "com.samsung.android.honeyboard", "com.samsung.android.knox.containercore",
+        "com.oplus.launcher", "com.oplus.safecenter", "com.coloros.safecenter", "com.oppo.launcher",
+        "com.bbk.launcher2", "com.vivo.permissionmanager", "com.iqoo.secure",
+        "com.huawei.android.launcher", "com.hihonor.android.launcher", "com.huawei.systemmanager", "com.hihonor.systemmanager",
+        "com.google.android.apps.nexuslauncher", "com.google.android.inputmethod.latin",
     )
 
     sealed class Verdict {
