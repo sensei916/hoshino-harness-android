@@ -1,5 +1,9 @@
 package app.hoshino.harness.core
 
+import app.hoshino.harness.workbench.LocalWorkbench
+import app.hoshino.harness.workbench.LocalTrigger
+import app.hoshino.harness.workbench.triggerSessionId
+
 import android.content.Context
 import dev.hoshino.bridge.NativeKernel
 import dev.hoshino.bridge.ProviderStore
@@ -58,7 +62,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     override val providers=providerRows.asStateFlow()
     private val routingRow=MutableStateFlow(ModelRouting())
     override val routing=routingRow.asStateFlow()
-    override val catalog=listOf(CatalogProvider("anthropic","Anthropic",ProviderProtocol.Anthropic,"https://api.anthropic.com"),CatalogProvider("openai","OpenAI",ProviderProtocol.OpenAICompatible,"https://api.openai.com/v1"),CatalogProvider("deepseek","DeepSeek",ProviderProtocol.OpenAICompatible,"https://api.deepseek.com/v1"),CatalogProvider("ollama","Ollama",ProviderProtocol.OpenAICompatible,"http://127.0.0.1:11434/v1"),CatalogProvider("custom","自定义供应商",ProviderProtocol.OpenAICompatible,""))
+    override val catalog = providerPresets
     private val probedSearch=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     init {
         // Upgrade from the retired Codex-CLI login: move the provider to the Responses route at api.openai.com/v1.
@@ -252,6 +256,9 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             "app-knowledge" -> return app.hoshino.harness.phone.AppKnowledge.handle(context,body)
             "notifications" -> return app.hoshino.harness.phone.AgentNotifications.handle(context,body)
             "data" -> return app.hoshino.harness.phone.AgentData.handle(context,body)
+            "workbench" -> return withContext(Dispatchers.IO) {
+                LocalWorkbench.of(context).call(body.getString("action"), body)
+            }
             "mcp-config","mcp-secret","mcp-open-url" -> return mcpCallback(method,body)
             "intents" -> return app.hoshino.harness.phone.AgentIntents.handle(context,body)
             "tweaks" -> return app.hoshino.harness.phone.AgentTweaks.handle(context,body)
@@ -537,11 +544,35 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 dev.hoshino.bridge.KernelRecovery.Action.None -> throw cause
             }
         }
-    private suspend fun sendOnce(sessionId: String,text: String,attachments: List<Attachment>,options: TurnOptions) {
+    internal suspend fun dispatchLocalRule(rule: LocalTrigger, dispatchId: String) {
+        startKernel()
+        withTimeoutOrNull(45_000) { connection.first { it == ConnectionState.Connected } }
+            ?: error("内核尚未连接")
+        val model = providers.value.firstOrNull { it.id == rule.model.providerId && it.enabled }
+            ?.models?.firstOrNull { it.id == rule.model.modelId } ?: error("模型未配置")
+        val sessionId = triggerSessionId(dispatchId)
+        val client = api()
+        val found = client.rpc("session/list", JSONObject()).getJSONArray("items").rows().any { it.optString("sessionId") == sessionId }
+        if (!found) client.rpc("session/create", JSONObject().put("sessionId", sessionId).put("cwd", "/root/workspace"))
+        metadata.edit().putString("workspace:$sessionId", "ws-default").putString("preset:$sessionId", "standard")
+            .putString("tier:$sessionId", PermissionTier.WorkspaceWrite.key).apply()
+        client.follow(sessionId)
+        setApprovalMode(sessionId, ApprovalMode.Manual, ApprovalScope.Session)
+        if (!found) renameSession(sessionId, "触发器 · ${rule.name}")
+        val options = TurnOptions("standard", PermissionTier.WorkspaceWrite, rule.model, model.defaultEffort, false)
+        sendOnce(sessionId, rule.prompt, emptyList(), options, backgroundRequest = dispatchId)
+        runCatching { refreshSessions() }
+    }
+
+    private suspend fun sendOnce(
+        sessionId: String, text: String, attachments: List<Attachment>, options: TurnOptions,
+        backgroundRequest: String? = null,
+    ) {
         if(runtime.state.value.phase!="已连接"){
+            check(backgroundRequest == null) { "内核已离线" }
             val id="waiting:"+UUID.randomUUID();outbox.add(PendingKernelMessages.Pending(id,sessionId,text,attachments,options,workspaceRows.value.firstOrNull{it.id==sessionRows.value.firstOrNull{s->s.id==sessionId}?.workspaceId}?.path?:"/root/workspace"));Hoshino.store.enqueue(sessionId,QueuedMessage(id,text,attachments));persistCache();startKernel();return
         }
-        val client=api();activeSession=sessionId
+        val client=api();if (backgroundRequest == null) activeSession=sessionId
         val model=options.model ?: error("请先配置模型供应商")
         val provider=providers.value.first{it.id==model.providerId}
         metadata.edit().putString("session-provider:$sessionId",provider.id).apply()
@@ -555,9 +586,14 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             upsertProvider(provider.copy(models=provider.models.map{if(it.id==model.modelId)it.copy(defaultEffort=if(top)ReasoningEffort.Max else it.defaultEffort,maxOutput=maxBudget) else it}))
         val wire=ReasoningMap.wireEffort(options.effort,modelInfo.reasoning,modelInfo.reasoningLevels)
         val ultra=reasoningPrefs.ultra()
+        val localPreferences = withContext(Dispatchers.IO) {
+            LocalWorkbench.of(context).agentPreferences().map {
+                JSONObject().put("name", it.key).put("description", it.description)
+            }
+        }
         require(attachments.none{it.kind==AttachmentKind.Image || it.kind==AttachmentKind.Camera} || modelInfo.vision){"当前模型未开启视觉，请在模型设置开启或切换模型"}
         control("session-options",JSONObject().put("sessionId",sessionId).put("tier",options.tier.key).put("planMode",options.planMode).put("mode",options.presetId).put("model",model.modelId)
-            .put("reasoning",options.effort.key).put("nativeReasoning",modelInfo.reasoning).put("wireEffort",wire ?: JSONObject.NULL).put("ultraConcurrency",ultra.concurrency).put("ultraFloor",ultra.floor.key))
+            .put("reasoning",options.effort.key).put("nativeReasoning",modelInfo.reasoning).put("wireEffort",wire ?: JSONObject.NULL).put("preferences", JSONArray(localPreferences)).put("ultraConcurrency",ultra.concurrency).put("ultraFloor",ultra.floor.key))
         // The kernel now holds this turn's tier; keep the local row in step so system-shell callbacks agree with it.
         if(sessionRows.value.firstOrNull{it.id==sessionId}?.tier!=options.tier)syncLocalTier(sessionId,options.tier)
         // A relay model whose hosted search was detected on Responses is served by its "<id>--responses" route (plugins/android-api/routes.ts).
@@ -572,7 +608,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         client.rpc("session/selectModel",selection)
         val content=promptContent(client,sessionId,text,attachments)
         metadata.edit().putBoolean("pending:$sessionId",true).apply()
-        try{client.rpc("session/prompt",JSONObject().put("sessionId",sessionId).put("requestId",pendingRequestIds[sessionId]?:UUID.randomUUID().toString()).put("mode","queue").put("content",content))}catch(failure:Exception){metadata.edit().remove("pending:$sessionId").apply();throw failure}
+        try{client.rpc("session/prompt",JSONObject().put("sessionId",sessionId).put("requestId",backgroundRequest ?: pendingRequestIds[sessionId] ?: UUID.randomUUID().toString()).put("mode","queue").put("content",content))}catch(failure:Exception){metadata.edit().remove("pending:$sessionId").apply();throw failure}
     }
     private fun persistCache(){runCatching{val keep=preferredSessionId?:activeSession;nativeCache.save(sessionRows.value,cachedRecords.filterKeys{it==keep},vault::redact)}}
     fun restoreVisibleCache(){runBlocking{withTimeout(2000){eventBus.subscriptionCount.first{it>0}};for((id,records)in cachedRecords.toMap()){for(event in records)runCatching{durable(id,event,true)};publishDeliveries(id)}}}

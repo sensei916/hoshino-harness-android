@@ -1,6 +1,7 @@
 package app.hoshino.harness.ui
 
 import app.hoshino.harness.ui.tools.TweaksScreen
+import app.hoshino.harness.core.M2Intents
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -54,6 +55,13 @@ import app.hoshino.harness.ui.settings.ProviderEditScreen
 import app.hoshino.harness.ui.settings.SecurityScreen
 import app.hoshino.harness.ui.settings.SettingsHomeScreen
 import app.hoshino.harness.ui.settings.ShizukuScreen
+import app.hoshino.harness.ui.workbench.PreferencesScreen
+import app.hoshino.harness.ui.workbench.TrackersScreen
+import app.hoshino.harness.ui.workbench.LocalTriggersScreen
+import app.hoshino.harness.ui.workbench.TokenUsageScreen
+import app.hoshino.harness.ui.workbench.DeviceUsageScreen
+import app.hoshino.harness.ui.workbench.DemonstrationScreen
+import app.hoshino.harness.ui.workbench.ScreenAssistantSettings
 import app.hoshino.harness.ui.theme.HoshinoTheme
 import app.hoshino.harness.ui.theme.HoshinoMotion
 import app.hoshino.harness.ui.settings.M2Screen
@@ -89,6 +97,13 @@ fun HoshinoApp() {
     HoshinoTheme(mode = prefs.themeMode, bodyScale = custom.bodyScale ?: prefs.bodyScale, codeScale = custom.codeScale ?: prefs.codeScale,
         accent=custom.accent?.let{Color(android.graphics.Color.parseColor(it))},tokens=custom.raw.optJSONObject("themes")?.optJSONObject(custom.raw.optString("theme"))?:custom.raw.optJSONObject("tokens"), motion = prefs.motion) {
         val nav = rememberNavController()
+        LaunchedEffect(nav) {
+            M2Intents.pending.collect { task ->
+                if (task != null && nav.currentDestination?.route != Routes.CHAT) {
+                    if (!nav.popBackStack(Routes.CHAT, inclusive = false)) nav.navigate(Routes.CHAT)
+                }
+            }
+        }
         val back: () -> Unit = { nav.popBackStack() }
         val go: (String) -> Unit = { route -> nav.navigate(route) { launchSingleTop = true } }
         // m2.21：iOS / Mika 式推入——新页从右整屏滑入，旧页左移 1/4 并略暗（视差）；返回反向。动效强度「关闭」时直接切换。
@@ -158,7 +173,17 @@ fun HoshinoApp() {
             composable(Routes.HOOKS) { HooksScreen(viewModel(), back) }
 
             // ---------- 自动化
-            composable(Routes.SCHEDULES) { SchedulesScreen(viewModel(), back) }
+            composable(Routes.SCHEDULES) { SchedulesScreen(viewModel(), back) { go(Routes.LOCAL_TRIGGERS) } }
+            composable(Routes.LOCAL_TRIGGERS) { LocalTriggersScreen(back) { id ->
+                chat.openSession(id)
+                if (!nav.popBackStack(Routes.CHAT, inclusive = false)) go(Routes.CHAT)
+            } }
+            composable(Routes.WORKBENCH) { TrackersScreen(back) }
+            composable(Routes.DEMONSTRATION) { DemonstrationScreen(back) }
+            composable(Routes.PREFERENCES) { PreferencesScreen(back) }
+            composable(Routes.TOKEN_USAGE) { TokenUsageScreen(back) }
+            composable(Routes.DEVICE_USAGE) { DeviceUsageScreen(back) }
+            composable(Routes.ASSISTANT) { ScreenAssistantSettings(back) }
             composable(Routes.GOALS) { GoalsScreen(viewModel(), back) }
 
             // ---------- 工具台

@@ -225,7 +225,7 @@
     },
     {
       "name": "phone_data",
-      "description": "Read and write the phone owner's personal data directly (no UI): contacts (query: name or number), contact_add (name, number), calls (call log; type missed|incoming|outgoing|rejected, number, since_ms, limit), sms (read-only; box inbox|sent|all, address, query, since_ms, limit; code=true returns the newest verification code), calendar (events between from_ms and to_ms, default next 7 days), calendar_add (title, start_ms, end_ms, location, description, remind_minutes: writes silently to the primary calendar), status (which permissions are granted), grant (try to grant all via wireless debugging). Missing permissions are granted automatically when pairing is set up. Times are epoch milliseconds. Never send or delete anything with this tool.",
+      "description": "Read and write the phone owner's personal data directly (no UI): contacts (query: name or number), contact_add (name, number), calls (call log; type missed|incoming|outgoing|rejected, number, since_ms, limit), sms (read-only; box inbox|sent|all, address, query, since_ms, limit; code=true returns the newest verification code), calendar (events between from_ms and to_ms, default next 7 days), calendar_add (title, start_ms, end_ms, location, description, remind_minutes: writes silently to the primary calendar), usage (foreground duration over the last 1 to 7 days, requires the phone owner to grant Usage access), status (which permissions are granted), grant (try to grant all via wireless debugging). Missing permissions are granted automatically when pairing is set up. Times are epoch milliseconds. Never send or delete anything with this tool.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -239,7 +239,8 @@
               "calendar",
               "calendar_add",
               "status",
-              "grant"
+              "grant",
+              "usage"
             ]
           },
           "query": {
@@ -273,6 +274,9 @@
             "type": "number"
           },
           "limit": {
+            "type": "number"
+          },
+          "days": {
             "type": "number"
           },
           "title": {
@@ -1287,9 +1291,9 @@
   ],
   "size": {
     "systemChars": 1743,
-    "toolsChars": 23130,
+    "toolsChars": 23266,
     "contextChars": 463,
     "tools": 39,
-    "estimatedTokens": 6334
+    "estimatedTokens": 6368
   }
 }

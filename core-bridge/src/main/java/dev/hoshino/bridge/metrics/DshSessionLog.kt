@@ -12,6 +12,11 @@ object DshSessionLog {
     private val NAME = Regex("session(?:\\.v([0-9]+))?\\.jsonl")
     private const val MAX_DEPTH = 4
 
+    /** One current log generation per session, usable by read-only reports. */
+    fun currentFiles(root: File): List<File> =
+        root.walkTopDown().maxDepth(MAX_DEPTH).filter { it.isFile && NAME.matches(it.name) }
+            .groupBy { it.parentFile }.values.map(::latest)
+
     /** 这个会话的日志文件；找不到为 null。先认目录名（会话 id 编码后就是目录名），再按文件头里的 id 找。 */
     fun find(root: File, sessionId: String): File? {
         if (!root.isDirectory || sessionId.isBlank()) return null

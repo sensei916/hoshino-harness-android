@@ -52,6 +52,9 @@ object AgentData {
             PhoneConsent.of(ctx).audit("data grant")
             return@withContext JSONObject().put("ok", true).put("missing", names(DataSpec.ALL_PERMS.filter { it !in granted(ctx) }))
         }
+        if (op == "usage") return@withContext runCatching {
+            app.hoshino.harness.workbench.DeviceUsage.json(ctx, body.optInt("days", 1))
+        }.getOrElse { JSONObject().put("error", it.message ?: "无法读取应用用量") }
         if (op !in DataSpec.NEED) return@withContext JSONObject().put("error", "不支持的 op：$op（contacts/contact_add/calls/sms/calendar/calendar_add/status/grant）")
         ensure(ctx, op)?.let { return@withContext JSONObject().put("error", it) }
         runCatching { run(ctx, op, body, lim, now) }

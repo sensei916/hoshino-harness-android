@@ -164,7 +164,7 @@ fun approvalChoices(oneShot: Boolean): List<ApprovalDecision> =
     if (oneShot) listOf(ApprovalDecision.AllowOnce, ApprovalDecision.Deny) else listOf(ApprovalDecision.AllowOnce, ApprovalDecision.AllowSession, ApprovalDecision.Deny)
 
 /** Approval actions the kernel treats as one-shot (mirrors android-policy `onceOnly` and android-phone `phone_irreversible`). */
-val ONE_SHOT_APPROVAL_TOOLS = setOf("phone_irreversible", "clipboard_read", "clipboard_write", "app_screenshot", "share_text", "share_file")
+val ONE_SHOT_APPROVAL_TOOLS = setOf("phone_irreversible", "clipboard_read", "clipboard_write", "app_screenshot", "share_text", "share_file", "preference_save", "tracker_create", "tracker_record")
 
 // ---------- 模型供应商（opencode 风格：一个供应商 → 多个模型） ----------
 

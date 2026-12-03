@@ -52,7 +52,7 @@ export async function apply(ctx:Context){
  // ---- 秘密（OAuth 令牌等）：App 侧 Keystore 加密存 ----
  const secretCache=new Map<string,string|undefined>();
  const secret={
-  async get(server:string,key:string){const k=server+'\n'+key;if(secretCache.has(k))return secretCache.get(k);const r=await bridge.call<Data>('mcp-secret',{op:'get',server,key}).catch(()=>({}));const v=typeof r?.value==='string'?r.value:undefined;secretCache.set(k,v);return v;},
+  async get(server:string,key:string){const k=server+'\n'+key;if(secretCache.has(k))return secretCache.get(k);const r=await bridge.call<Data>('mcp-secret',{op:'get',server,key}).catch(():Data=>({}));const v=typeof r?.value==='string'?r.value:undefined;secretCache.set(k,v);return v;},
   async put(server:string,key:string,value:string|undefined){secretCache.set(server+'\n'+key,value);await bridge.call('mcp-secret',{op:value===undefined?'delete':'put',server,key,...(value===undefined?{}:{value})}).catch(()=>{});},
  };
  // ---- 工具注册 ----
