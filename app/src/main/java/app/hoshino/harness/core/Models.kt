@@ -15,8 +15,17 @@ enum class PermissionTier(val label: String, val key: String, val description: S
     FullAccess("完全访问", "full-access", "通过 Shizuku 或 内置无线调试助手使用系统执行能力；危险操作仍需审批。打开/操作 App 不需要完全访问。"),
 }
 
+/**
+ * 推理等级（m2.32 起是输入栏 / 模型面板里的离散滑块，照 Claude Code /effort 滑块）。
+ * Ultra 不是模型参数：= 该模型最高推理档 + 主代理派子代理并行（plugins/hoshino-reasoning），映射见 [ReasoningMap]。
+ */
 enum class ReasoningEffort(val label: String, val key: String) {
-    Off("关", "off"), Low("低", "low"), Medium("中", "medium"), High("高", "high"), XHigh("超高", "xhigh"), Max("max", "max")
+    Off("关", "off"), Low("低", "low"), Medium("中", "medium"), High("高", "high"), XHigh("超高", "xhigh"), Max("Max", "max"), Ultra("Ultra", "ultra");
+    companion object {
+        /** 模型「默认推理等级」可选的档（Ultra 是会话级模式，不作模型默认）。 */
+        val modelDefaults: List<ReasoningEffort> get() = entries.filter { it != Ultra }
+        fun parse(v: String?): ReasoningEffort? = v?.trim()?.let { s -> entries.firstOrNull { it.key.equals(s, true) || it.name.equals(s, true) || it.label == s } }
+    }
 }
 
 enum class ShizukuStatus(val label: String) {
@@ -93,7 +102,18 @@ data class SubTask(
     val status: TaskStatus,
     val progress: Float,
     val log: List<String> = emptyList(),
+    /** m2.32 Ultra 子代理：内部步骤（工具名 + 精简参数 + 状态 + 耗时）、总耗时、token、实际推理档。 */
+    val steps: List<SubStep> = emptyList(),
+    val durationMs: Long = 0,
+    val startedAt: Long = 0,
+    val tokensIn: Int = 0,
+    val tokensOut: Int = 0,
+    val effort: String = "",
+    val error: String = "",
 )
+
+/** 子代理里的一步（App 侧用 StepRules.tool 生成动词式摘要）。 */
+data class SubStep(val id: String, val name: String, val args: String, val status: TaskStatus, val startedAt: Long, val ms: Long)
 
 data class QuestionOption(val id: String, val label: String, val description: String = "", val recommended: Boolean = false)
 
@@ -155,6 +175,8 @@ data class ModelInfo(
     val webSearchMode: String = "auto",
     /** Detected hosted-search method id, "none", or "" when not yet known (see dev.hoshino.bridge.WebSearchMethods). */
     val webSearchMethod: String = "",
+    /** m2.32：模型声明的推理档位（如 ChatGPT 模型表的 low/medium/high/xhigh）；空 = 未声明，滑块按档名原样发。 */
+    val reasoningLevels: List<String> = emptyList(),
 )
 
 data class Provider(

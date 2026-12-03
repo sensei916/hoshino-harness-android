@@ -364,7 +364,7 @@ private fun ModelEditSheet(
             Column {
                 Text("默认推理等级", style = t.caption, color = c.text2)
                 Spacer(Modifier.height(6.dp))
-                Segmented(ReasoningEffort.entries, effort, { it.label }, { effort = it }, Modifier.fillMaxWidth(), enabled = reasoning)
+                Segmented(ReasoningEffort.modelDefaults, effort, { it.label }, { effort = it }, Modifier.fillMaxWidth(), enabled = reasoning)
             }
             Column {
                 // Model-hosted web search: preferred over Hoshino's own search tool, which stays as the fallback.

@@ -120,6 +120,17 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
             Hairline()
             ListRow(stringResource(R.string.settings_presets), icon = HIcons.Sparkle, subtitle = "Standard / PTC / Minimal / Creator", showChevron = true, onClick = { onNavigate(Routes.PRESETS) })
         }
+        // m2.32：Ultra 推理 = Max + 主代理派子代理并行；这里定并发上限与子代理保底等级（输入栏滑块选 Ultra 时生效）。
+        SectionLabel("推理等级 · Ultra")
+        val reasoningPrefs = remember { app.hoshino.harness.core.ReasoningPrefs(startupContext) }
+        var ultra by remember { mutableStateOf(reasoningPrefs.ultra()) }
+        GroupCard {
+            ListRow("子代理并发上限", subtitle = "Ultra 下同时运行的子代理数（1–5）；越多越快，也越费 token")
+            Segmented((1..5).toList(), ultra.concurrency, { "$it" }, { n -> ultra = ultra.copy(concurrency = n); reasoningPrefs.setUltra(ultra) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp))
+            Hairline()
+            ListRow("子代理保底推理等级", subtitle = "子代理不低于这一档；模型不支持推理参数时用深度思考提示词保底")
+            Segmented(app.hoshino.harness.core.SubagentFloor.entries, ultra.floor, { it.label }, { f -> ultra = ultra.copy(floor = f); reasoningPrefs.setUltra(ultra) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp))
+        }
         SectionLabel("内核常驻")
         GroupCard{ListRow("开机与更新后预热",subtitle="后台保留本地内核，重新打开立即连接",trailing={HSwitch(prewarm,{value->prewarm=value;app.hoshino.harness.core.KernelPrewarm.set(startupContext,value)})})}
         SectionLabel("网络与代理")

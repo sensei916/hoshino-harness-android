@@ -209,7 +209,9 @@ internal fun StepLine(step: Step, actions: MessageActions, live: Boolean) {
     val detail = hasDetail(step)
     // 命令在跑时自动露出输出尾部；用户点过以后听用户的。
     var userOpen by rememberSaveable(step.id) { mutableStateOf<Boolean?>(null) }
-    val autoOpen = step.needsUser || step.state == StepState.Running && step.kind in OUTPUT_KINDS && step.item is ChatItem.Terminal
+    val autoOpen = step.needsUser || step.state == StepState.Running && step.kind in OUTPUT_KINDS && step.item is ChatItem.Terminal ||
+        // m2.32：Ultra 子代理组在跑时展开，看得到每个子代理在做什么。
+        step.state == StepState.Running && (step.item as? ChatItem.Subagents)?.id?.startsWith(app.hoshino.harness.core.UltraProgress.PREFIX) == true
     val open = detail && (step.needsUser || (userOpen ?: autoOpen))
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -313,7 +315,7 @@ private fun StepDetail(step: Step, actions: MessageActions) {
         is ChatItem.Approval -> ApprovalInline(item, actions.onApprove)
         is ChatItem.Question -> QuestionBody(item, actions.onAnswer)
         is ChatItem.Todos -> TodoCard(item)
-        is ChatItem.Subagents -> SubagentCard(item, actions.onOpenSubTask)
+        is ChatItem.Subagents -> if (item.id.startsWith(app.hoshino.harness.core.UltraProgress.PREFIX)) UltraAgentGroups(item, actions, step.state == StepState.Running) else SubagentCard(item, actions.onOpenSubTask)
         is ChatItem.GoalCard -> GoalCardView(item, actions.onOpenGoals)
         is ChatItem.ScheduleCard -> ScheduleCardView(item, actions.onOpenSchedules)
         else -> Unit

@@ -1707,6 +1707,36 @@
       }
     },
     {
+      "name": "reasoning_level",
+      "description": "Read or change this conversation's reasoning level (off, low, medium, high, xhigh, max, ultra). ultra = max reasoning plus parallel subagents (subagent_batch). Set it only when the user asks or clearly wants deeper/faster work; the new level's model parameters apply from the next message.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "get (default) or set",
+            "enum": [
+              "get",
+              "set"
+            ]
+          },
+          "level": {
+            "type": "string",
+            "description": "Required for set.",
+            "enum": [
+              "off",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "ultra"
+            ]
+          }
+        }
+      }
+    },
+    {
       "name": "schedule_create",
       "description": "Create a reminder in the current session that delivers prompt when it becomes due. Supply exactly one timing parameter: after_seconds, at, every_seconds, daily, weekly, or cron. Local times that do not exist in the zone are skipped; repeated local times fire once, at the earlier instant. After downtime, a recurring reminder delivers only its latest missed occurrence. Delivery can repeat after a crash.",
       "parameters": {
@@ -2484,9 +2514,9 @@
   ],
   "size": {
     "systemChars": 2411,
-    "toolsChars": 49555,
+    "toolsChars": 50138,
     "contextChars": 1298,
-    "tools": 90,
-    "estimatedTokens": 13316
+    "tools": 91,
+    "estimatedTokens": 13462
   }
 }

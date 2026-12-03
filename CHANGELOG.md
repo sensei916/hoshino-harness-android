@@ -2,6 +2,20 @@
 
 每个版本的 APK 都在 [Releases](https://github.com/sensei916/hoshino-harness-android/releases)。所有 0.2.1-m2.11 及之后的版本使用同一签名证书（SHA-256 `6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502`），可以直接覆盖升级。
 
+## 0.2.1-m2.32（versionCode 242，2026-12-03）
+
+**推理等级改成 Claude Code 式滑块，新增 Ultra**
+
+- 模型面板的推理等级换成离散滑块：关 / 低 / 中 / 高 / 超高 / Max / Ultra；拖动、点按、实体键盘 ←/→ 都能调，松手吸附，跨档轻触觉；上方当前档名 + 一句说明，下方写明这一档在当前模型上靠什么生效（参考 Claude Code `/effort` 滑块与各档说明）。
+- 特效：Max = 已选轨道与档名上的流光；Ultra = 进入时一次性彩色流动 + 脉冲环 + 粒子，之后静态彩色；只在绘制阶段做，跟随系统「移除动画」与 App 动效强度。输入栏发送键在 Max / Ultra 下有一圈细环。
+- **Ultra = Max 推理 + 派子代理**：新内核插件 hoshino-reasoning，`subagent_batch` 复用 dsh 原生子代理运行时，并行跑自足子任务（独立上下文、独立推理等级），并发上限（设置里 1–5，默认 3）、单个超时、点停止即全部中止，结果（含步数、耗时、token）回到主代理汇总；子代理推理等级保底「高」（可设 Max）。只在 Ultra 会话可见，子代理执行的工具照旧走审批。
+- 步骤流：「并行子代理 Ultra · N 个」一步，里面每个子代理一组可折叠步骤（子代理 · 名称 + 自己的步骤 + 耗时 + token）。
+- 每个模型都支持全部档：原生推理模型按声明档位取「不高于所选档的最高一档」（Max / Ultra 取最高）；不支持推理参数的模型不再被自动改成「推理」（以前会让不认识 `reasoning_effort` 的接口报 400），改用分档「深度思考」提示词，Ultra 照样派子代理。
+- AI 工具 `reasoning_level`：查询 / 设置当前推理等级（设置后输入栏滑块跟着变）。
+- 设置首页新增「推理等级 · Ultra」：子代理并发上限、子代理保底推理等级。
+- 详细说明（含 Claude Code 调研出处与各模型映射表）：[m2.32-reasoning-slider-ultra.md](docs/m2.32-reasoning-slider-ultra.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.32-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.32/Hoshino-Harness-0.2.1-m2.32-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.32)
+
 ## 0.2.1-m2.31（versionCode 241，2026-12-03）
 
 **MCP 客户端：两种协议都支持**

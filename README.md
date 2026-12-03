@@ -6,7 +6,7 @@
 
 [![最新版本](https://img.shields.io/github/v/release/sensei916/hoshino-harness-android?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/sensei916/hoshino-harness-android/releases/latest) ![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white) ![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-555) [![MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 
-**⬇️ 下载最新版 [0.2.1-m2.31（arm64-v8a APK）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.31/Hoshino-Harness-0.2.1-m2.31-arm64-v8a.apk)** · [全部版本](#下载) · [更新日志](CHANGELOG.md)
+**⬇️ 下载最新版 [0.2.1-m2.32（arm64-v8a APK）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.32/Hoshino-Harness-0.2.1-m2.32-arm64-v8a.apk)** · [全部版本](#下载) · [更新日志](CHANGELOG.md)
 
 ---
 
@@ -36,6 +36,11 @@ Hoshino Harness 是一个原生 Android 应用：
 ### Codex 式过程流
 - AI 的每一轮是一条**步骤流**：每步一行「图标 + 动词式摘要（运行 ls -la / 读取 Foo.kt / 编辑 Foo.kt +12 −3 / 点击 蓝牙 / 截图）+ 耗时」，进行中转圈计时并实时露出命令输出，结束自动折叠；审批和提问内联在流里。
 - 会话可一键导出**离线回放网页**（逐条回放、调速、拖进度、搜索，自动去密钥）。
+
+### 推理等级滑块与 Ultra
+- 模型面板里的推理等级是 **Claude Code 式离散滑块**：关 · 低 · 中 · 高 · 超高 · Max · Ultra，拖动或点按、松手吸附、轻触觉，显示当前档与一句说明；接键盘可 ←/→ 调档。
+- **Max** = 该模型最高推理档，滑块与档名上一道流光；**Ultra** = Max 推理 + 主代理自动拆分任务、**并行派子代理**（独立上下文，并发上限可设 1–5，子代理推理等级保底「高」可改 Max，超时 / 可随时停止），结果交叉核对后汇总；进入时一次彩色流动 + 脉冲 + 粒子，之后静态。步骤流里每个子代理是一组可折叠的步骤（「子代理 · 名称」+ 它自己的步骤 + 耗时 + token）。
+- **每个模型都支持**：原生推理模型映射到各家参数（DeepSeek / OpenAI 兼容 `reasoning_effort`、Responses `reasoning.effort`、Anthropic 自适应思考 effort / 思考预算），不支持推理参数的模型改用分档「深度思考」提示词，Ultra 照样派子代理。AI 也能用 `reasoning_level` 查询 / 设置当前档。
 
 ### AI 可调用的手机能力（内核插件工具）
 - **手机操作** `phone_*`：打开 App、点击、输入、滑动、读屏、截图、多步操作。
@@ -71,7 +76,7 @@ Hoshino Harness 是一个原生 Android 应用：
 
 ## 安装
 
-1. 下载 [最新版 APK](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.31/Hoshino-Harness-0.2.1-m2.31-arm64-v8a.apk)（只提供 **arm64-v8a**，适用于绝大多数 64 位安卓手机）。
+1. 下载 [最新版 APK](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.32/Hoshino-Harness-0.2.1-m2.32-arm64-v8a.apk)（只提供 **arm64-v8a**，适用于绝大多数 64 位安卓手机）。
 2. 系统要求：**Android 10 及以上**（minSdk 29，targetSdk 37）。开发与真机测试主要在小米澎湃 OS（Android 16）上进行。
 3. 允许「安装未知来源应用」后安装。从 0.2.1-m2.11 及之后的版本升级：**直接覆盖安装，不要卸载**（签名证书 SHA-256 `6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502`）。0.2.1-m2.10 及更早使用旧证书，需卸载后重装（会清空本机数据）。
 4. 首次启动会解压内置 Linux 环境并启动内核，之后在设置里添加你的模型服务（协议、base URL、模型、API Key），等顶栏显示已连接即可对话。
@@ -83,10 +88,11 @@ Hoshino Harness 是一个原生 Android 应用：
 
 ## 下载
 
-**最新版：[0.2.1-m2.31](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.31)** — [直接下载 APK](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.31/Hoshino-Harness-0.2.1-m2.31-arm64-v8a.apk)
+**最新版：[0.2.1-m2.32](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.32)** — [直接下载 APK](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.32/Hoshino-Harness-0.2.1-m2.32-arm64-v8a.apk)
 
 | 版本 | versionCode | 日期 | 亮点 | APK |
 |---|---|---|---|---|
+| [0.2.1-m2.32](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.32) | 242 | 2026-12-03 | 推理等级改成 Claude Code 式滑块；新增 Ultra（Max 推理 + 并行子代理，子代理保底「高」），每个模型都能用；Max / Ultra 专属特效 | [APK（@SIZE@ MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.32/Hoshino-Harness-0.2.1-m2.32-arm64-v8a.apk) |
 | [0.2.1-m2.31](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.31) | 241 | 2026-12-03 | MCP 客户端：stdio + Streamable HTTP + 旧版 SSE 自动回退、OAuth 2.1、导入 Claude Desktop / Cursor 配置 | [APK（75.3 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.31/Hoshino-Harness-0.2.1-m2.31-arm64-v8a.apk) |
 | [0.2.1-m2.30](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.30) | 240 | 2026-12-03 | phone_data：AI 直接查联系人、通话记录、短信验证码、日历 | [APK（74.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.30/Hoshino-Harness-0.2.1-m2.30-arm64-v8a.apk) |
 | [0.2.1-m2.29.1](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.29.1) | 239 | 2026-12-02 | 应用内更新与全部链接迁移到新仓库 sensei916/hoshino-harness-android | [APK（74.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29.1/Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk) |
@@ -126,6 +132,7 @@ Hoshino Harness 是一个原生 Android 应用：
 | 悬浮入口 | 悬浮球 + 迷你对话卡（看虚拟屏画面、接管、附件、自由缩放） | 桌宠（Deepy / 鲸娘）可显示到 App 外；悬浮对话未公开 | 悬浮胶囊：「问这个屏幕」、小窗实时画面；长按电源键唤起 |
 | 过程可视化 | Codex 式步骤流（动词摘要、实时计时、自动折叠、内联审批）；离线 HTML 回放 | 过程折叠成一行；分享卡；对话回放链接（端到端加密） | 回放每一步点了 / 输入了什么；按天、按服务商的 token 用量 |
 | 插件生态 | DSH 插件市场；国内多源下载与完整性校验；AI 可调用市场工具 | 原生插件界面（工具卡、表单、面板），提供 SDK、教程、示例 | MCP 服务器（引导配置）与插件；飞书机器人 |
+| 推理等级 | ✅ 7 档滑块（关…Max + Ultra）；Ultra = Max + 并行子代理（并发上限、子代理保底「高」）；不支持推理参数的模型用提示词分档，每个模型都可选；AI 可查询 / 设置 | 未公开（README 未提） | 未公开（README 未提） |
 | MCP | ✅ stdio + Streamable HTTP + 旧版 SSE 自动回退；OAuth 2.1；导入 Claude Desktop / Cursor 配置；AI 可自行添加 | 未公开 | MCP 服务器（引导配置） |
 | 国内网络 | 插件索引 / 包 / Alpine 镜像均有国内源与自动回退；国内不开代理可连 | 未公开 | 更新检查支持更新镜像（可编辑）；其余未公开 |
 | 免 root 系统能力 | 澎湃 OS 免 root 冻结系统应用、挂起、禁后台、权限管理、20+ 系统开关；可选 root 通道 | 免 Root、免 Termux 运行环境；厂商后台放行引导（vivo / 小米 / 华为 / 荣耀 / OPPO） | 免 root，无线调试配对一次 |

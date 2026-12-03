@@ -8,7 +8,9 @@ import {resolve} from 'node:path';
 import type {} from '@deepseek-ai/dsh-working-directory';
 import type { FsInfo, FsTarget } from '@deepseek-ai/dsh-fs';
 import type { ToolExecutionToken } from '@deepseek-ai/dsh-tools';
-export interface SessionOptions { tier?: string; planMode?: boolean; prompt?: string;mode?:string;model?:string }
+export interface SessionOptions { tier?: string; planMode?: boolean; prompt?: string;mode?:string;model?:string;
+  /** m2.32 reasoning level (off…max, ultra), whether the model takes a native reasoning parameter, the effort actually sent, Ultra settings. */
+  reasoning?:string;nativeReasoning?:boolean;wireEffort?:string;ultraConcurrency?:number;ultraFloor?:string }
 interface Change { sessionId: string; target: FsTarget; before: string|null; after: string; version: NonNullable<FsInfo>['version'] }
 export interface MobilePolicy {
   options: Map<string,SessionOptions>;
@@ -82,7 +84,8 @@ export function apply(ctx: Context): void {
     }
     // m2.31: tools of an MCP server the user marked trusted (in the app only; the AI cannot) skip the approval prompt.
     const mcp=ctx.get('hoshinoMcp') as {trusted(tool:string):boolean}|undefined;
-    if(!reads.has(exec.name) && !(exec.name.startsWith('mcp__') && mcp?.trusted(exec.name))) {
+    // m2.32: subagent_batch only delegates (the user picked Ultra); every tool its subagents run still goes through this gate.
+    if(!reads.has(exec.name) && exec.name!=='subagent_batch' && !(exec.name.startsWith('mcp__') && mcp?.trusted(exec.name))) {
       const onceOnly=['clipboard_read','clipboard_write','app_screenshot','share_text','share_file','phone_tweak_destructive','mcp_add','mcp_remove'].includes(exec.name);
       // phone_* tools share one "allow for this session" decision; irreversible phone steps still ask once per step (android-phone).
       const key=`${sessionId}:${exec.name.startsWith('phone_') ? 'phone_*' : exec.name}`;

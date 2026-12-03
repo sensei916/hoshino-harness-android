@@ -32,8 +32,10 @@ export function modeAllows(mode:{id?:unknown;tools?:unknown}|undefined,tool:stri
  * is never tempted to ask for Shizuku just to open an app (m2.8.1). The tier gate still denies it at runtime.
  * `modeTools` may be the mode object ({id, tools}) or, for older callers, the bare tools value.
  */
-export function sessionToolDeny(all:readonly string[],modeTools:unknown,tier:string|undefined):string[]{
+export function sessionToolDeny(all:readonly string[],modeTools:unknown,tier:string|undefined,reasoning?:string):string[]{
   const hidden=new Set(tierHiddenTools(tier));
+  // m2.32: subagent_batch only exists for sessions at the Ultra reasoning level.
+  if(reasoning!=='ultra')hidden.add('subagent_batch');
   const mode=modeTools && typeof modeTools==='object' && !Array.isArray(modeTools) ? modeTools as {id?:unknown;tools?:unknown} : {tools:modeTools};
   return all.filter(name=>hidden.has(name) || !modeAllows(mode,name));
 }
@@ -44,7 +46,7 @@ export function sessionToolDeny(all:readonly string[],modeTools:unknown,tier:str
  * self_doctor reports the plugins whose marker tool is not registered.
  */
 export const BUILTIN_TOOL_MARKERS:Readonly<Record<string,string>>={
-  'android-phone':'phone_launch_app','android-shizuku':'system_shell','android-ui':'app_screenshot','android-device-info':'get_device_info','hoshino-m2':'self_doctor','android-tweaks':'phone_tweak','hoshino-mcp':'mcp_servers',
+  'android-phone':'phone_launch_app','android-shizuku':'system_shell','android-ui':'app_screenshot','android-device-info':'get_device_info','hoshino-m2':'self_doctor','android-tweaks':'phone_tweak','hoshino-mcp':'mcp_servers','hoshino-reasoning':'reasoning_level',
 };
 export function inactiveBuiltinPlugins(registered:readonly string[]):Array<{plugin:string;missingTool:string}>{
   const names=new Set(registered);

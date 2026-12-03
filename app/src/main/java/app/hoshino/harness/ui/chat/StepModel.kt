@@ -95,8 +95,11 @@ object StepRules {
         val diffs = items.filterIsInstance<ChatItem.Diff>()
         val paired = pairDiffs(items, diffs)
         val used = paired.values.mapTo(HashSet()) { it.id }
+        // m2.32：Ultra 子代理组（id = "ultra:" + subagent_batch 的步骤 id）取代那一步工具调用。
+        val ultraGroups = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Subagents)?.id?.takeIf { id -> id.startsWith(app.hoshino.harness.core.UltraProgress.PREFIX) } }
         val out = ArrayList<StreamEntry>(items.size)
         for (item in items) {
+            if (item is ChatItem.Tool && item.name == "subagent_batch" && app.hoshino.harness.core.UltraProgress.PREFIX + item.id in ultraGroups) continue
             when (item) {
                 is ChatItem.User, is ChatItem.UsageFooter -> Unit
                 is ChatItem.Assistant -> if (!item.content.isBlankText() || item.streaming) out.add(StreamEntry.Text(item))
@@ -174,7 +177,11 @@ object StepRules {
             val done = item.tasks.count { it.status == TaskStatus.Done }
             val running = item.tasks.any { it.status == TaskStatus.Running || it.status == TaskStatus.Pending }
             val failed = item.tasks.any { it.status == TaskStatus.Failed }
-            Step(item.id, StepKind.Agents, if (item.workflow) "工作流" else "子代理", clip(item.title), if (running) StepState.Running else if (failed) StepState.Failed else StepState.Done, meta = "$done/${item.tasks.size}", item = item)
+            val ultra = item.id.startsWith(app.hoshino.harness.core.UltraProgress.PREFIX)
+            val started = item.tasks.filter { it.startedAt > 0 }.minOfOrNull { it.startedAt } ?: 0L
+            val took = if (running) 0L else item.tasks.maxOfOrNull { it.startedAt + it.durationMs }?.let { end -> if (started > 0) end - started else 0L } ?: 0L
+            if (ultra) Step(item.id, StepKind.Agents, "并行子代理", "Ultra · ${item.tasks.size} 个", if (running) StepState.Running else if (failed) StepState.Failed else StepState.Done, started, took.coerceAtLeast(0), meta = "$done/${item.tasks.size} 完成", metaBad = failed && !running, item = item)
+            else Step(item.id, StepKind.Agents, if (item.workflow) "工作流" else "子代理", clip(item.title), if (running) StepState.Running else if (failed) StepState.Failed else StepState.Done, meta = "$done/${item.tasks.size}", item = item)
         }
         is ChatItem.GoalCard -> Step(item.id, StepKind.Card, "设定目标", clip(item.goal.title), StepState.Done, item = item)
         is ChatItem.ScheduleCard -> Step(item.id, StepKind.Card, "创建定时任务", clip(item.schedule.title), StepState.Done, item = item)
@@ -325,6 +332,13 @@ object StepRules {
             name == "deliver_file" -> step(StepKind.Tool, "交付文件", path?.let(::basename) ?: arg(input, "name"))
             name in setOf("todo", "todowrite", "todo_write", "update_plan", "plan") -> step(StepKind.Plan, "更新计划", null)
             name in setOf("task", "agent", "subagent", "spawn_agent") -> step(StepKind.Agents, "子代理", arg(input, "description", "prompt", "title"))
+            // m2.32 Ultra：派出子代理（进度到了以后这一步换成子代理组）；AI 查询 / 设置推理等级。
+            name == "subagent_batch" -> step(StepKind.Agents, "派出子代理", runCatching { "${JSONObject(input).optJSONArray("tasks")?.length() ?: 0} 个并行" }.getOrNull())
+            name == "reasoning_level" -> {
+                val o = runCatching { JSONObject(input) }.getOrNull()
+                if (o?.optString("action") == "set") step(StepKind.Tool, "设置推理等级", app.hoshino.harness.core.ReasoningEffort.parse(o.optString("level"))?.label ?: o.optString("level"))
+                else step(StepKind.Tool, "查看推理等级", null)
+            }
             name == "bash" || name == "terminal" || name == "system_shell" -> {
                 val p = parseCommand(arg(input, "command", "cmd") ?: item.summary)
                 Step(item.id, p.kind, p.verb, p.target, state, item.startedAt, item.durationMs, denied, false, item)

@@ -75,7 +75,11 @@ export async function apply(ctx: Context): Promise<void> {
           if(!access.authorized)throw new Error('Full-access needs a system executor: Shizuku running and authorized, or the built-in wireless-debugging helper paired and running (设置 → 设置手机操作). Opening or operating apps does not need full-access; use the phone_* tools.');
         }
         const prior=ctx.mobilePolicy.options.get(id);
-        const options={tier:String(request.tier),planMode:typeof request.planMode==='boolean' ? request.planMode : prior?.planMode ?? false,prompt:typeof request.prompt==='string' ? request.prompt.slice(0,32000) : prior?.prompt ?? '',mode:String(request.mode??prior?.mode??'standard'),model:String(request.model??prior?.model??'')};
+        const options={tier:String(request.tier),planMode:typeof request.planMode==='boolean' ? request.planMode : prior?.planMode ?? false,prompt:typeof request.prompt==='string' ? request.prompt.slice(0,32000) : prior?.prompt ?? '',mode:String(request.mode??prior?.mode??'standard'),model:String(request.model??prior?.model??''),
+          // m2.32 reasoning level for this session (prompt strategy / Ultra fan-out live in plugins/hoshino-reasoning).
+          reasoning:typeof request.reasoning==='string' ? request.reasoning : prior?.reasoning,nativeReasoning:typeof request.nativeReasoning==='boolean' ? request.nativeReasoning : prior?.nativeReasoning,
+          wireEffort:typeof request.wireEffort==='string' ? request.wireEffort : request.wireEffort===null ? undefined : prior?.wireEffort,
+          ultraConcurrency:typeof request.ultraConcurrency==='number' ? request.ultraConcurrency : prior?.ultraConcurrency,ultraFloor:typeof request.ultraFloor==='string' ? request.ultraFloor : prior?.ultraFloor};
         ctx.mobilePolicy.options.set(id,options);ctx.mobileM2.syncTools(id);return {};
       }
       case 'resolve-diff': await ctx.mobilePolicy.resolveDiff(String(request.sessionId),String(request.id),request.accept===true);return {};

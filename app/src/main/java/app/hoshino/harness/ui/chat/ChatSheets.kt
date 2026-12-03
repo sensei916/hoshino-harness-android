@@ -88,18 +88,21 @@ private fun ModelPickerBody(
     Column(Modifier.fillMaxWidth()) {
         val info: ModelInfo? = selected?.let { s -> enabled.firstOrNull { it.id == s.providerId }?.models?.firstOrNull { it.id == s.modelId } }
         if (showEffort) {
+            // m2.32：Claude Code 式离散滑块（拖动 / 点按 / ←→，吸附 + 轻触觉），每个模型都能选到 Ultra。
             Text("推理等级", style = t.caption, color = c.text3, modifier = Modifier.padding(horizontal = 20.dp))
             Spacer(Modifier.height(6.dp))
-            Segmented(
-                options = ReasoningEffort.entries,
-                selected = effort,
-                label = { it.label },
-                onSelect = onEffort,
+            val provider = selected?.let { s -> enabled.firstOrNull { it.id == s.providerId } }
+            ReasoningSlider(
+                value = effort,
+                onChange = onEffort,
                 enabled = selected != null,
+                native = info?.reasoning ?: true,
+                protocol = provider?.protocol,
+                levels = info?.reasoningLevels.orEmpty(),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             )
-            Text("所选档位会随本轮请求发送；max 为最高推理档位",style=t.caption,color=c.text3,modifier=Modifier.padding(horizontal=20.dp,vertical=4.dp))
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
+            Hairline()
         }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
             enabled.forEach { p ->

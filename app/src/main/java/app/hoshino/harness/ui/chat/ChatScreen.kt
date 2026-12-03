@@ -182,6 +182,7 @@ fun ChatScreen(
     val tier = (current?.tier ?: composer.tier).takeIf { it in vm.supportedPermissionTiers } ?: PermissionTier.WorkspaceWrite
     val presetName = presets.firstOrNull { it.id == composer.presetId }?.name ?: "Standard"
     val modelInfo = vm.modelInfo(composer.model)
+    // m2.32：每个模型都有推理等级（非原生模型走深度思考提示词），胶囊上一律显示当前档。
     val modelLabel = if (modelInfo == null) "选择模型" else if (modelInfo.reasoning || composer.effort!=app.hoshino.harness.core.ReasoningEffort.Off) "${modelInfo.displayName} · ${composer.effort.label}" else modelInfo.displayName
 
     fun navigate(route: String) {
