@@ -134,6 +134,15 @@ interface HarnessClient {
     suspend fun upsertMcpServer(server: McpServer)
     suspend fun removeMcpServer(serverId: String)
     suspend fun setMcpToolEnabled(serverId: String, toolName: String, enabled: Boolean)
+    /** m2.31：从内核拉一次 MCP 连接状态（页面打开时轮询）。 */
+    suspend fun refreshMcp() {}
+    /** m2.31：保存（新增或按名字替换）MCP 服务器配置并让内核重载。 */
+    suspend fun saveMcpServers(configs: List<app.hoshino.harness.mcp.McpServerConfig>): Unit = throw UnsupportedOperationException("MCP 需要真实内核")
+    fun mcpConfig(name: String): app.hoshino.harness.mcp.McpServerConfig? = null
+    /** m2.31：restart / authorize / stop。 */
+    suspend fun mcpAction(name: String, op: String): Unit = throw UnsupportedOperationException("MCP 需要真实内核")
+    suspend fun setMcpTrusted(name: String, trusted: Boolean): Unit = throw UnsupportedOperationException("MCP 需要真实内核")
+    suspend fun setMcpEnabled(name: String, enabled: Boolean): Unit = throw UnsupportedOperationException("MCP 需要真实内核")
 
     val hooks: StateFlow<List<Hook>>
     val webhooks: StateFlow<List<WebhookRule>>

@@ -185,6 +185,82 @@
       }
     },
     {
+      "name": "phone_data",
+      "description": "Read and write the phone owner's personal data directly (no UI): contacts (query: name or number), contact_add (name, number), calls (call log; type missed|incoming|outgoing|rejected, number, since_ms, limit), sms (read-only; box inbox|sent|all, address, query, since_ms, limit; code=true returns the newest verification code), calendar (events between from_ms and to_ms, default next 7 days), calendar_add (title, start_ms, end_ms, location, description, remind_minutes: writes silently to the primary calendar), status (which permissions are granted), grant (try to grant all via wireless debugging). Missing permissions are granted automatically when pairing is set up. Times are epoch milliseconds. Never send or delete anything with this tool.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "contacts",
+              "contact_add",
+              "calls",
+              "sms",
+              "calendar",
+              "calendar_add",
+              "status",
+              "grant"
+            ]
+          },
+          "query": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "box": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "code": {
+            "type": "boolean"
+          },
+          "since_ms": {
+            "type": "number"
+          },
+          "from_ms": {
+            "type": "number"
+          },
+          "to_ms": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "title": {
+            "type": "string"
+          },
+          "start_ms": {
+            "type": "number"
+          },
+          "end_ms": {
+            "type": "number"
+          },
+          "location": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "remind_minutes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      }
+    },
+    {
       "name": "phone_device_status",
       "description": "Read phone status: battery level/temperature/charging, storage free, memory, screen brightness, volume, Wi-Fi/Bluetooth/mobile data/airplane/location/DND/dark mode states, DPI, Android version, system channel (Shizuku / built-in helper / root). Read-only.",
       "parameters": {
@@ -1193,9 +1269,9 @@
   ],
   "size": {
     "systemChars": 1743,
-    "toolsChars": 21221,
+    "toolsChars": 22654,
     "contextChars": 463,
-    "tools": 35,
-    "estimatedTokens": 5857
+    "tools": 36,
+    "estimatedTokens": 6215
   }
 }

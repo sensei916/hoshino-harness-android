@@ -20,11 +20,15 @@ object DataSpec {
     /** 只留数字与前导 +，用于号码比较/查询。 */
     fun digits(s: String): String = s.trim().let { t -> (if (t.startsWith("+")) "+" else "") + t.filter { it.isDigit() } }
 
-    /** 号码是否同一个：比较末 7 位（兼容 +86 / 空格 / 横线）。 */
+    /**
+     * 号码是否同一个：比较末 11 位（中国手机号长度，兼容 +86 / 空格 / 横线）；任一方不足 7 位（短号、客服号）要求完全相同。
+     * m2.31 补跑单测时修正：原来只比末 7 位，13800001111 与 13900001111 会被当成同一个号码。
+     */
     fun sameNumber(a: String, b: String): Boolean {
         val x = digits(a).trimStart('+'); val y = digits(b).trimStart('+')
         if (x.isEmpty() || y.isEmpty()) return false
-        val n = minOf(7, x.length, y.length)
+        if (minOf(x.length, y.length) < 7) return x == y
+        val n = minOf(11, x.length, y.length)
         return x.takeLast(n) == y.takeLast(n)
     }
 

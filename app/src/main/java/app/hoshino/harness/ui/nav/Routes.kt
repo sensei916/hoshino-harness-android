@@ -30,6 +30,9 @@ object Routes {
     const val PLUGINS = "plugins"
     const val SKILLS = "skills"
     const val MCP = "mcp"
+    /** m2.31：MCP 服务器详情。 */
+    const val MCP_SERVER = "mcp/server/{name}"
+    fun mcpServer(name: String) = "mcp/server/$name"
     const val HOOKS = "hooks"
     const val SCHEDULES = "schedules"
     const val GOALS = "goals"

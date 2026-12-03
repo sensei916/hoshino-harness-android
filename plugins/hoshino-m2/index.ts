@@ -148,6 +148,8 @@ export async function apply(ctx:Context){
    case 'market':return marketInvoke(ctx,config,String(args.op),args,marketHooks);
    // m2.29：AI 可调用的插件市场（搜索/详情/已装 · 安装 · 更新 · 卸载）。下载走 App（多源测速 + 校验），安装后热加载。
    case 'plugin-market':return agentQuery(ctx,config,args,marketHooks);
+   // m2.31：App 的 MCP 页面（状态/重载/重连/授权/日志）转给 hoshino-mcp 插件。
+   case 'mcp':{const mcp=ctx.get('hoshinoMcp') as {invoke(op:string,args:Data):Promise<any>}|undefined;if(!mcp)throw Error('MCP plugin not loaded');return mcp.invoke(String(args.op??'status'),args);}
    case 'plugin-market-install':return marketInvoke(ctx,config,'agent-install',args,marketHooks);
    case 'plugin-market-update':return marketInvoke(ctx,config,'agent-update',args,marketHooks);
    case 'plugin-market-uninstall':return marketInvoke(ctx,config,'agent-uninstall',args,marketHooks);

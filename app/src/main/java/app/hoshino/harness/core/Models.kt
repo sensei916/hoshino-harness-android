@@ -222,7 +222,7 @@ data class Skill(
 
 enum class McpTransport(val label: String) { Stdio("stdio"), Http("HTTP") }
 
-enum class McpStatus(val label: String) { Connected("已连接"), Connecting("连接中"), Error("错误"), Disabled("已停用") }
+enum class McpStatus(val label: String) { Connected("已连接"), Connecting("连接中"), Error("错误"), Disabled("已停用"), NeedsAuth("需要授权"), Idle("待命"), Offline("内核未连接") }
 
 data class McpTool(val name: String, val description: String, val enabled: Boolean)
 
@@ -235,6 +235,15 @@ data class McpServer(
     val oauth: Boolean,
     val status: McpStatus,
     val tools: List<McpTool>,
+    // m2.31：真实内核的连接详情（Fake/旧调用方用默认值）。
+    val kind: String = "",
+    val error: String = "",
+    val enabled: Boolean = true,
+    val trusted: Boolean = false,
+    val logs: List<String> = emptyList(),
+    val serverInfo: String = "",
+    val resources: Int = 0,
+    val prompts: Int = 0,
 )
 
 data class Hook(

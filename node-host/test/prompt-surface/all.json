@@ -279,6 +279,95 @@
       }
     },
     {
+      "name": "mcp_add",
+      "description": "Add (or replace) MCP servers and connect them. Either json: a standard config such as {\"mcpServers\":{\"name\":{\"command\":\"npx\",\"args\":[\"-y\",\"@modelcontextprotocol/server-filesystem\",\"/root/workspace\"],\"env\":{}}}} or {\"mcpServers\":{\"name\":{\"url\":\"https://host/mcp\",\"headers\":{\"Authorization\":\"Bearer …\"}}}} (Claude Desktop / Cursor format, string or object); or name + command/args/env for a local stdio server (runs inside the Alpine Linux environment; npx/uvx work) or name + url/headers (+ transport auto|http|sse) for a remote server. Remote URLs must be public https (http only for 127.0.0.1/localhost); LAN addresses are refused. Remote servers needing OAuth open a browser sign-in.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "json": {},
+          "name": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "http",
+              "sse"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mcp_remove",
+      "description": "Remove an MCP server: disconnect it, stop its process and delete its saved configuration and tokens.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "mcp_restart",
+      "description": "Reconnect an MCP server (restarts a stdio process, re-detects the HTTP transport). authorize=true starts the browser OAuth sign-in for a remote server that needs it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "authorize": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "mcp_servers",
+      "description": "List configured MCP servers: transport (stdio/http, streamable or legacy sse), connection status, error, tools (callable as mcp__<server>__<tool>), resource/prompt counts and the log tail; secrets are masked. name: one server. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "phone_app_note_forget",
       "description": "Delete notes of an app: those containing `match`, or all of the app's notes if match is empty. Use when a note is outdated or the user asks to forget.",
       "parameters": {
@@ -452,6 +541,82 @@
             "type": "string"
           }
         }
+      }
+    },
+    {
+      "name": "phone_data",
+      "description": "Read and write the phone owner's personal data directly (no UI): contacts (query: name or number), contact_add (name, number), calls (call log; type missed|incoming|outgoing|rejected, number, since_ms, limit), sms (read-only; box inbox|sent|all, address, query, since_ms, limit; code=true returns the newest verification code), calendar (events between from_ms and to_ms, default next 7 days), calendar_add (title, start_ms, end_ms, location, description, remind_minutes: writes silently to the primary calendar), status (which permissions are granted), grant (try to grant all via wireless debugging). Missing permissions are granted automatically when pairing is set up. Times are epoch milliseconds. Never send or delete anything with this tool.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "contacts",
+              "contact_add",
+              "calls",
+              "sms",
+              "calendar",
+              "calendar_add",
+              "status",
+              "grant"
+            ]
+          },
+          "query": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "box": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "code": {
+            "type": "boolean"
+          },
+          "since_ms": {
+            "type": "number"
+          },
+          "from_ms": {
+            "type": "number"
+          },
+          "to_ms": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "title": {
+            "type": "string"
+          },
+          "start_ms": {
+            "type": "number"
+          },
+          "end_ms": {
+            "type": "number"
+          },
+          "location": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "remind_minutes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "op"
+        ]
       }
     },
     {
@@ -2319,9 +2484,9 @@
   ],
   "size": {
     "systemChars": 2411,
-    "toolsChars": 46090,
+    "toolsChars": 49555,
     "contextChars": 1298,
-    "tools": 85,
-    "estimatedTokens": 12450
+    "tools": 90,
+    "estimatedTokens": 13316
   }
 }

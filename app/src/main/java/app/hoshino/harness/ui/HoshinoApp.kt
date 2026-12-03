@@ -31,6 +31,7 @@ import app.hoshino.harness.ui.chat.ChatScreen
 import app.hoshino.harness.ui.chat.ChatViewModel
 import app.hoshino.harness.ui.extensions.HooksScreen
 import app.hoshino.harness.ui.extensions.McpScreen
+import app.hoshino.harness.ui.extensions.McpDetailScreen
 import app.hoshino.harness.ui.extensions.PluginsScreen
 import app.hoshino.harness.ui.extensions.SkillsScreen
 import app.hoshino.harness.ui.nav.Routes
@@ -150,7 +151,10 @@ fun HoshinoApp() {
             // ---------- 扩展
             composable(Routes.PLUGINS) { PluginsScreen(viewModel(), back) }
             composable(Routes.SKILLS) { SkillsScreen(viewModel(), back) }
-            composable(Routes.MCP) { McpScreen(viewModel(), back) }
+            composable(Routes.MCP) { McpScreen(viewModel(), back) { go(Routes.mcpServer(it)) } }
+            composable(Routes.MCP_SERVER, arguments = listOf(navArgument("name") { type = NavType.StringType })) { entry ->
+                McpDetailScreen(viewModel(), entry.arguments?.getString("name") ?: "", back)
+            }
             composable(Routes.HOOKS) { HooksScreen(viewModel(), back) }
 
             // ---------- 自动化

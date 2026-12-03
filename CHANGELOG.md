@@ -2,6 +2,29 @@
 
 每个版本的 APK 都在 [Releases](https://github.com/sensei916/hoshino-harness-android/releases)。所有 0.2.1-m2.11 及之后的版本使用同一签名证书（SHA-256 `6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502`），可以直接覆盖升级。
 
+## 0.2.1-m2.31（versionCode 241，2026-12-03）
+
+**MCP 客户端：两种协议都支持**
+
+- 新内核插件 hoshino-mcp（官方 @modelcontextprotocol/sdk 1.32.2 客户端，纯 JS 打包进内核；dsh 本身没有 MCP 客户端）。
+- 本地 stdio：在内置 Alpine 里起 `npx` / `uvx` / 任意命令（参数、环境变量、工作目录），stderr 进日志；npm / PyPI 自动测速选国内镜像；崩溃自动重连（10 分钟内最多 5 次）、空闲 10 分钟停进程、内核被杀遗留的进程下次启动清理。
+- 远程：Streamable HTTP（MCP-Session-Id、SSE 流式响应、会话 404 自动重新初始化、DELETE 结束会话）与旧版 HTTP+SSE（2024-11-05）自动探测回退，也可强制其一；自定义请求头；OAuth 2.1（受保护资源元数据、动态客户端注册、PKCE、浏览器授权回到本机回环端口，令牌加密存 App）。
+- 工具动态注册成 `mcp__<server>__<tool>`（带服务器的 JSON Schema，list_changed 即时刷新）；`mcp_resources` / `mcp_prompts`；AI 管理工具 `mcp_servers` / `mcp_add` / `mcp_remove` / `mcp_restart`。默认走审批，可在 App 里把服务器设为信任（AI 不能设）。
+- 配置兼容 Claude Desktop / Cursor / VS Code 的 `mcpServers` JSON；密钥用 Android Keystore 加密。远程只允许 https 公网地址（http 仅限本机），拒绝局域网私有地址与 .local，DNS 解析与重定向同样校验。
+- 新界面「MCP 服务器」：列表（传输、状态、工具数）、添加（表单 / 粘贴 JSON）、详情（重连 / 授权、启用、信任、单个工具开关、日志）；步骤流显示「调用 服务器 · 工具」。
+- 修复 m2.30 phone_data 的号码比对：只比末 7 位会把不同号码当成同一个（联系人去重误合并），改为比末 11 位。
+- 详细说明：[m2.31-mcp.md](docs/m2.31-mcp.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.31-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.31/Hoshino-Harness-0.2.1-m2.31-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.31)
+
+## 0.2.1-m2.30（versionCode 240，2026-12-03）
+
+**phone_data：AI 直接读写个人数据**
+
+- 新工具 `phone_data`：联系人搜索 / 新建、通话记录（未接 / 已接 / 拨出 / 拒接筛选）、短信（只读，`code=true` 直接取最新验证码）、日历查看与静默新建（带提醒）、权限状态。
+- 缺权限时经无线调试 `pm grant` 自动补；短信只读不发不删；银行卡号打码；写操作记审计。
+- 详细说明：[m2.30-phone-data.md](docs/m2.30-phone-data.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.30-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.30/Hoshino-Harness-0.2.1-m2.30-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.30)
+
 ## 0.2.1-m2.29.1（versionCode 239，2026-12-02）
 
 **应用内更新与全部链接迁移到新仓库 sensei916/hoshino-harness-android**

@@ -1,15 +1,15 @@
 {
-  "_note": "EV3 大小门槛：每种配置发给模型的提示词全貌（系统提示 + 工具定义 + 附加上下文）粗估 token 上限（字符/4）。金样更新不会自动放宽这里；超了要在 PR 里说明为什么值得，再由人改这个数。2026-10-31 integ/m2.9 调整为当日金样的约 1.15 倍：#11 修好 schema 后 17 个 phone_* 工具第一次真正装进提示词（约 11k 字符、2.6k token，且按 #11 规则在所有非聊天模式可见），WP9-B 加了不可信内容规则与 time-context 每轮时刻行（约 150 token）。 2026-12-02 m2.29：金样自 m2.10 起未更新，期间加入 m2.20 App 知识库、m2.24 通知、m2.28 phone_intent、m2.29 plugin_market* 等工具，phone/web/all 实测 5976/5857/12450；按负责人决定调到实测 ×1.05（向上取整到 10），collapsed 不变。",
+  "_note": "EV3 大小门槛：每种配置发给模型的提示词全貌（系统提示 + 工具定义 + 附加上下文）粗估 token 上限（字符/4）。金样更新不会自动放宽这里；超了要在 PR 里说明为什么值得，再由人改这个数。2026-10-31 integ/m2.9 调整为当日金样的约 1.15 倍：#11 修好 schema 后 17 个 phone_* 工具第一次真正装进提示词（约 11k 字符、2.6k token，且按 #11 规则在所有非聊天模式可见），WP9-B 加了不可信内容规则与 time-context 每轮时刻行（约 150 token）。 2026-12-02 m2.29：金样自 m2.10 起未更新，期间加入 m2.20 App 知识库、m2.24 通知、m2.28 phone_intent、m2.29 plugin_market* 等工具，phone/web/all 实测 5976/5857/12450；按负责人决定调到实测 ×1.05（向上取整到 10），collapsed 不变。 2026-12-03 m2.31：m2.30 加入 phone_data（phone/web/all 都可见，约 1.4k 字符），m2.31 加入常驻 MCP 管理工具 mcp_servers/mcp_add/mcp_remove/mcp_restart（只在 all，约 2.4k 字符；mcp_resources/mcp_prompts 与 mcp__* 只在用户配置了服务器后出现，不计入金样）；实测 phone/web/all 6334/6215/13316，同样按 ×1.05 调整，collapsed 不变。",
   "collapsed": {
     "estimatedTokens": 620
   },
   "phone": {
-    "estimatedTokens": 6280
+    "estimatedTokens": 6660
   },
   "web": {
-    "estimatedTokens": 6150
+    "estimatedTokens": 6530
   },
   "all": {
-    "estimatedTokens": 13080
+    "estimatedTokens": 13990
   }
 }

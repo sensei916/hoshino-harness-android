@@ -6,7 +6,7 @@
 
 [![最新版本](https://img.shields.io/github/v/release/sensei916/hoshino-harness-android?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/sensei916/hoshino-harness-android/releases/latest) ![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white) ![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-555) [![MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 
-**⬇️ 下载最新版 [0.2.1-m2.29.1（arm64-v8a APK）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29.1/Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk)** · [全部版本](#下载) · [更新日志](CHANGELOG.md)
+**⬇️ 下载最新版 [0.2.1-m2.31（arm64-v8a APK）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.31/Hoshino-Harness-0.2.1-m2.31-arm64-v8a.apk)** · [全部版本](#下载) · [更新日志](CHANGELOG.md)
 
 ---
 
@@ -50,6 +50,11 @@ Hoshino Harness 是一个原生 Android 应用：
 - **澎湃 OS 免 root 冻结系统应用**：查清小米对 shell 禁用系统应用的限制后，改走 PackageInstaller API 隐藏（保留数据，可恢复），每步回读确认。
 - 无线调试配对只走本机 127.0.0.1，不用 mDNS，不弹「选择要连接的设备」；通知栏直接填配对码。
 
+### MCP 服务器（两种协议都支持）
+- **本地 stdio**：在内置 Alpine Linux 里直接跑 `npx -y @modelcontextprotocol/server-xxx`、`uvx xxx` 或任意命令 + 参数 + 环境变量；npm / PyPI 自动选国内镜像；崩溃自动重启（有上限），空闲自动停进程。
+- **远程 HTTP**：Streamable HTTP（会话 ID、SSE 流式响应）与旧版 HTTP+SSE 自动探测回退；自定义请求头（Bearer token）；OAuth 2.1（动态注册 + PKCE，浏览器授权）。
+- 工具动态注册给 AI（`mcp__服务器__工具`，服务器工具变化即时刷新），资源与提示词也能读；默认逐次审批，可把服务器设为信任。AI 能用 `mcp_add` 等工具帮你全自动添加；可直接粘贴 Claude Desktop / Cursor 的 `mcpServers` 配置。密钥用 Android Keystore 加密；远程只连 https 公网地址，不碰局域网。
+
 ### 插件市场（国内可用）
 - 浏览、安装、更新 DSH 插件；下载全部由 App 完成：索引按 jsDelivr 多线路 → unpkg → npmmirror 依次回退，插件包对 npmmirror / npm 官方 / 腾讯云 / 华为云 registry 测速排序并校验完整性（SHA-512 SRI），缺 npm 时 Alpine 镜像自动选阿里云 / 清华 / 中科大。
 - 修正 DSH 预发布版本号导致的大量误判「不兼容」；AI 也能调用市场工具帮你装插件。
@@ -66,7 +71,7 @@ Hoshino Harness 是一个原生 Android 应用：
 
 ## 安装
 
-1. 下载 [最新版 APK](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29.1/Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk)（只提供 **arm64-v8a**，适用于绝大多数 64 位安卓手机）。
+1. 下载 [最新版 APK](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.31/Hoshino-Harness-0.2.1-m2.31-arm64-v8a.apk)（只提供 **arm64-v8a**，适用于绝大多数 64 位安卓手机）。
 2. 系统要求：**Android 10 及以上**（minSdk 29，targetSdk 37）。开发与真机测试主要在小米澎湃 OS（Android 16）上进行。
 3. 允许「安装未知来源应用」后安装。从 0.2.1-m2.11 及之后的版本升级：**直接覆盖安装，不要卸载**（签名证书 SHA-256 `6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502`）。0.2.1-m2.10 及更早使用旧证书，需卸载后重装（会清空本机数据）。
 4. 首次启动会解压内置 Linux 环境并启动内核，之后在设置里添加你的模型服务（协议、base URL、模型、API Key），等顶栏显示已连接即可对话。
@@ -78,10 +83,12 @@ Hoshino Harness 是一个原生 Android 应用：
 
 ## 下载
 
-**最新版：[0.2.1-m2.29.1](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.29.1)** — [直接下载 APK](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29.1/Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk)
+**最新版：[0.2.1-m2.31](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.31)** — [直接下载 APK](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.31/Hoshino-Harness-0.2.1-m2.31-arm64-v8a.apk)
 
 | 版本 | versionCode | 日期 | 亮点 | APK |
 |---|---|---|---|---|
+| [0.2.1-m2.31](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.31) | 241 | 2026-12-03 | MCP 客户端：stdio + Streamable HTTP + 旧版 SSE 自动回退、OAuth 2.1、导入 Claude Desktop / Cursor 配置 | [APK（SIZE31 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.31/Hoshino-Harness-0.2.1-m2.31-arm64-v8a.apk) |
+| [0.2.1-m2.30](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.30) | 240 | 2026-12-03 | phone_data：AI 直接查联系人、通话记录、短信验证码、日历 | [APK（74.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.30/Hoshino-Harness-0.2.1-m2.30-arm64-v8a.apk) |
 | [0.2.1-m2.29.1](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.29.1) | 239 | 2026-12-02 | 应用内更新与全部链接迁移到新仓库 sensei916/hoshino-harness-android | [APK（74.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29.1/Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk) |
 | [0.2.1-m2.29](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.29) | 238 | 2026-12-02 | Codex 式步骤流 + 白底主题 + 插件市场（国内多源下载） | [APK（74.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29/Hoshino-Harness-0.2.1-m2.29-arm64-v8a.apk) |
 | [0.2.1-m2.28](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.28) | 237 | 2026-12-02 | phone_intent：AI 直接设闹钟、导航、开设置页、分享、写剪贴板等系统动作 | [APK（74.4 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.28/Hoshino-Harness-0.2.1-m2.28-arm64-v8a.apk) |
@@ -119,16 +126,17 @@ Hoshino Harness 是一个原生 Android 应用：
 | 悬浮入口 | 悬浮球 + 迷你对话卡（看虚拟屏画面、接管、附件、自由缩放） | 桌宠（Deepy / 鲸娘）可显示到 App 外；悬浮对话未公开 | 悬浮胶囊：「问这个屏幕」、小窗实时画面；长按电源键唤起 |
 | 过程可视化 | Codex 式步骤流（动词摘要、实时计时、自动折叠、内联审批）；离线 HTML 回放 | 过程折叠成一行；分享卡；对话回放链接（端到端加密） | 回放每一步点了 / 输入了什么；按天、按服务商的 token 用量 |
 | 插件生态 | DSH 插件市场；国内多源下载与完整性校验；AI 可调用市场工具 | 原生插件界面（工具卡、表单、面板），提供 SDK、教程、示例 | MCP 服务器（引导配置）与插件；飞书机器人 |
+| MCP | ✅ stdio + Streamable HTTP + 旧版 SSE 自动回退；OAuth 2.1；导入 Claude Desktop / Cursor 配置；AI 可自行添加 | 未公开 | MCP 服务器（引导配置） |
 | 国内网络 | 插件索引 / 包 / Alpine 镜像均有国内源与自动回退；国内不开代理可连 | 未公开 | 更新检查支持更新镜像（可编辑）；其余未公开 |
 | 免 root 系统能力 | 澎湃 OS 免 root 冻结系统应用、挂起、禁后台、权限管理、20+ 系统开关；可选 root 通道 | 免 Root、免 Termux 运行环境；厂商后台放行引导（vivo / 小米 / 华为 / 荣耀 / OPPO） | 免 root，无线调试配对一次 |
-| 通知 / 系统动作 | 通知读 / 清 / 点 / 按钮 / 回复；`phone_intent`（闹钟、导航、设置页、分享、剪贴板、任意 intent） | 未公开 | 读写短信、日历、联系人，勿扰，App 使用统计；AI 代接 / 拨打电话 |
+| 通知 / 系统动作 | 通知读 / 清 / 点 / 按钮 / 回复；`phone_data`（联系人、通话记录、短信验证码、日历读写）；`phone_intent`（闹钟、导航、设置页、分享、剪贴板、任意 intent） | 未公开 | 读写短信、日历、联系人，勿扰，App 使用统计；AI 代接 / 拨打电话 |
 | 自学习 | App 知识库（AI 自动沉淀每个 App 的经验） | 未公开 | 偏好记忆；演示一次变技能；内置几十个 App / 网站知识 |
 | 模型支持 | Anthropic 与 OpenAI 兼容协议自填；ChatGPT 订阅登录；局域网 Ollama | 可切换模型（预设列表未公开） | 20+ 服务商预设 + 自定义；ChatGPT、xAI、OpenRouter 账号登录 |
 | 界面语言 | 简体中文 | 中文、英文 | 13 种语言 |
 | 最低系统 | Android 10（arm64-v8a） | Android 8（arm64 / x86_64） | 聊天 Android 10；操作 App Android 12 |
 | 遥测 | 无 | 匿名使用统计默认开启，可关闭 | 无服务器，更新检查只连 GitHub 与更新镜像 |
 
-Hoshino 目前还**没有**的：英文界面、远程主机、通话代接、MCP 目录、iOS 版——都在路线图里。
+Hoshino 目前还**没有**的：英文界面、远程主机、通话代接、MCP 服务器目录（一键安装常用服务器）、iOS 版——都在路线图里。
 
 ## 从源码构建
 

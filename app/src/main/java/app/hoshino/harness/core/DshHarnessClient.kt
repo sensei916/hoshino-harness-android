@@ -93,6 +93,53 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     override val plugins=pluginRows.asStateFlow()
     private val skillRows=MutableStateFlow<List<Skill>>(emptyList())
     override val skills=skillRows.asStateFlow()
+    // m2.31 MCP：配置在 App（McpStore，密钥 Keystore 加密），内核经桥 mcp-config 拉取；状态由页面轮询 m2Control("mcp")。
+    private val mcpStore by lazy { app.hoshino.harness.mcp.McpStore.of(context) }
+    private val mcpRows=MutableStateFlow<List<McpServer>>(emptyList())
+    override val mcpServers:StateFlow<List<McpServer>> = mcpRows.asStateFlow()
+    override fun mcpConfig(name:String)=mcpStore.get(name)
+    private fun mcpRowsFrom(status:JSONObject?):List<McpServer>{
+        val live=status?.optJSONArray("servers")?.let{a->(0 until a.length()).associate{a.getJSONObject(it).let{o->o.optString("name") to o}}}.orEmpty()
+        return mcpStore.list().map{c->
+            val o=live[c.name]
+            val st=when{!c.enabled->McpStatus.Disabled;o==null->if(status==null)McpStatus.Offline else McpStatus.Connecting;else->when(o.optString("status")){"connected"->McpStatus.Connected;"connecting"->McpStatus.Connecting;"needs-auth"->McpStatus.NeedsAuth;"error"->McpStatus.Error;"disabled"->McpStatus.Disabled;else->McpStatus.Idle}}
+            val tools=o?.optJSONArray("tools")?.let{a->(0 until a.length()).map{a.getJSONObject(it).let{t->McpTool(t.optString("name"),t.optString("description"),t.optBoolean("enabled",true))}}}.orEmpty()
+            val logs=o?.optJSONArray("logs")?.let{a->(0 until a.length()).map{a.optString(it)}}.orEmpty()
+            McpServer(c.name,c.name,if(c.stdio)McpTransport.Stdio else McpTransport.Http,c.target,"",!c.stdio&&mcpStore.hasOauthTokens(c.name),st,tools,
+                kind=o?.optString("kind").orEmpty(),error=o?.optString("error").orEmpty(),enabled=c.enabled,trusted=c.trusted,logs=logs,serverInfo=o?.optString("server").orEmpty(),resources=o?.optInt("resources")?:0,prompts=o?.optInt("prompts")?:0)
+        }
+    }
+    override suspend fun refreshMcp(){
+        val status=if(connection.value==ConnectionState.Connected)runCatching{m2Control("mcp",JSONObject().put("op","status"))}.getOrNull() else null
+        mcpRows.value=mcpRowsFrom(status)
+    }
+    private suspend fun mcpReload(){if(connection.value==ConnectionState.Connected)runCatching{m2Control("mcp",JSONObject().put("op","reload"))};refreshMcp()}
+    override suspend fun saveMcpServers(configs:List<app.hoshino.harness.mcp.McpServerConfig>){withContext(Dispatchers.IO){mcpStore.put(configs,keepUserFlags=false)};mcpReload()}
+    override suspend fun upsertMcpServer(server:McpServer){val c=mcpStore.get(server.id)?:error("MCP 服务器不存在");saveMcpServers(listOf(c))}
+    override suspend fun removeMcpServer(serverId:String){withContext(Dispatchers.IO){mcpStore.remove(serverId)};mcpReload()}
+    override suspend fun setMcpToolEnabled(serverId:String,toolName:String,enabled:Boolean){withContext(Dispatchers.IO){mcpStore.update(serverId){c->c.copy(disabledTools=if(enabled)c.disabledTools-toolName else c.disabledTools+toolName)}};mcpReload()}
+    override suspend fun setMcpTrusted(name:String,trusted:Boolean){withContext(Dispatchers.IO){mcpStore.update(name){it.copy(trusted=trusted)}};mcpReload()}
+    override suspend fun setMcpEnabled(name:String,enabled:Boolean){withContext(Dispatchers.IO){mcpStore.update(name){it.copy(enabled=enabled)}};mcpReload()}
+    override suspend fun mcpAction(name:String,op:String){check(connection.value==ConnectionState.Connected){"内核未连接"};m2Control("mcp",JSONObject().put("op",op).put("name",name));refreshMcp()}
+    /** 内核 → App：mcp-config（list/put/remove）、mcp-secret（OAuth 令牌等，加密存）、mcp-open-url（浏览器授权）。 */
+    private suspend fun mcpCallback(method:String,body:JSONObject):JSONObject=withContext(Dispatchers.IO){
+        when(method){
+            "mcp-config" -> when(body.optString("op")){
+                "list" -> app.hoshino.harness.mcp.McpConfig.toKernel(mcpStore.list().map{it})
+                "put" -> {val rows=body.optJSONArray("servers")?:JSONArray();val items=(0 until rows.length()).map{i->val o=rows.getJSONObject(i);app.hoshino.harness.mcp.McpConfig.fromEntry(o.optString("name"),kernelEntry(o))}
+                    // AI（内核 mcp_add）加的配置不能改信任：新服务器一律不信任，已有的保留用户的信任与停用工具。
+                    mcpStore.put(items.map{it.copy(trusted=false)},keepUserFlags=true);scope.launch{refreshMcp()};JSONObject().put("ok",true)}
+                "remove" -> {mcpStore.remove(body.getString("name"));scope.launch{refreshMcp()};JSONObject().put("ok",true)}
+                else -> error("unknown mcp-config op")
+            }
+            "mcp-secret" -> {val server=body.getString("server");val key=body.getString("key")
+                when(body.optString("op")){"get"->JSONObject().put("value",mcpStore.secret(server,key)?:JSONObject.NULL);"put"->{mcpStore.putSecret(server,key,body.getString("value"));JSONObject()};else->{mcpStore.putSecret(server,key,null);JSONObject()}}}
+            else -> {val url=body.getString("url");require(url.startsWith("https://")||url.startsWith("http://127.0.0.1")||url.startsWith("http://localhost")){"只打开 https 授权链接"}
+                withContext(Dispatchers.Main){context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))};JSONObject().put("opened",true)}
+        }
+    }
+    /** 内核 ServerConfig（transport/mode 字段）→ 通用 mcpServers 条目。 */
+    private fun kernelEntry(o:JSONObject):JSONObject{val e=JSONObject(o.toString());if(o.optString("transport")=="http"){e.remove("transport");o.optString("mode").takeIf{it=="sse"||it=="streamable"}?.let{e.put("type",if(it=="sse")"sse" else "http")}};if(o.optString("transport")=="stdio")e.remove("transport");if(o.has("enabled")&&!o.optBoolean("enabled"))e.put("disabled",true);return e}
     private val inspectorRows=MutableStateFlow<List<InspectorNode>>(emptyList())
     override val inspector=inspectorRows.asStateFlow()
     override val uiCustomization=MutableStateFlow(UiCustomization())
@@ -200,6 +247,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             "app-knowledge" -> return app.hoshino.harness.phone.AppKnowledge.handle(context,body)
             "notifications" -> return app.hoshino.harness.phone.AgentNotifications.handle(context,body)
             "data" -> return app.hoshino.harness.phone.AgentData.handle(context,body)
+            "mcp-config","mcp-secret","mcp-open-url" -> return mcpCallback(method,body)
             "intents" -> return app.hoshino.harness.phone.AgentIntents.handle(context,body)
             "tweaks" -> return app.hoshino.harness.phone.AgentTweaks.handle(context,body)
             // m2.29：内核（AI 工具 / 未缓存的索引）请 App 下载；报错原样带回（含步骤与逐源记录）。

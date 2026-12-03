@@ -311,6 +311,17 @@ object StepRules {
             name == "phone_notification_act" -> step(StepKind.Tap, "处理通知", arg(input, "action", "op"))
             name == "phone_handoff" -> step(StepKind.Tap, "交给你操作", arg(input, "reason", "message"))
             name == "phone_finish" -> step(StepKind.Tap, "结束手机操作", null)
+            // m2.31：MCP 服务器工具 mcp__<server>__<tool> 显示「调用 <server> · <tool>」，附注带参数摘要。
+            name.startsWith("mcp__") -> {
+                val (server, tool) = mcpParts(item.name)
+                step(StepKind.Tool, "调用", "$server · $tool", ToolLabel.fromArgs(input)?.let { clip(it, 40) } ?: denied)
+            }
+            name == "mcp_servers" -> step(StepKind.Tool, "查看 MCP 服务器", arg(input, "name"))
+            name == "mcp_add" -> step(StepKind.Tool, "添加 MCP 服务器", arg(input, "name", "url", "command") ?: "导入配置")
+            name == "mcp_remove" -> step(StepKind.Tool, "移除 MCP 服务器", arg(input, "name"))
+            name == "mcp_restart" -> step(StepKind.Tool, if (runCatching { JSONObject(input).optBoolean("authorize") }.getOrDefault(false)) "授权 MCP 服务器" else "重连 MCP 服务器", arg(input, "name"))
+            name == "mcp_resources" -> step(StepKind.Read, if (arg(input, "uri") != null) "读取 MCP 资源" else "列出 MCP 资源", arg(input, "uri", "server"))
+            name == "mcp_prompts" -> step(StepKind.Read, if (arg(input, "name") != null) "获取 MCP 提示词" else "列出 MCP 提示词", arg(input, "name", "server"))
             name == "deliver_file" -> step(StepKind.Tool, "交付文件", path?.let(::basename) ?: arg(input, "name"))
             name in setOf("todo", "todowrite", "todo_write", "update_plan", "plan") -> step(StepKind.Plan, "更新计划", null)
             name in setOf("task", "agent", "subagent", "spawn_agent") -> step(StepKind.Agents, "子代理", arg(input, "description", "prompt", "title"))
@@ -327,6 +338,13 @@ object StepRules {
     }
 
     // ------------------------------------------------------------ 小工具
+
+    /** mcp__<server>__<tool> → (server, tool)；服务器名里没有双下划线（内核 serverName 只留字母数字 _ -，连续下划线照样可能），按第一个 __ 切。 */
+    fun mcpParts(name: String): Pair<String, String> {
+        val rest = name.removePrefix("mcp__")
+        val i = rest.indexOf("__")
+        return if (i <= 0) rest to "" else rest.substring(0, i) to rest.substring(i + 2)
+    }
 
     fun diffMeta(d: ChatItem.Diff): String = "+${d.added} −${d.removed}"
 

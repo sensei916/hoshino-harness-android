@@ -131,8 +131,8 @@ test('mode allow-lists: legacy lists never hide phone_*, [] means all except cha
   assert.equal(modeAllows({id: 'custom', tools: ['read']}, 'write'), false);
   assert.equal(modeAllows({id: 'chat', tools: []}, 'phone_launch_app'), false);
   assert.equal(modeAllows({id: 'standard', tools: []}, 'write'), true);
-  assert.deepEqual(inactiveBuiltinPlugins(['phone_launch_app', 'system_shell', 'app_screenshot', 'get_device_info', 'self_doctor']), []);
-  assert.deepEqual(inactiveBuiltinPlugins(['system_shell', 'app_screenshot', 'get_device_info', 'self_doctor']), [{plugin: 'android-phone', missingTool: 'phone_launch_app'}]);
+  assert.deepEqual(inactiveBuiltinPlugins(['phone_launch_app', 'system_shell', 'app_screenshot', 'get_device_info', 'self_doctor', 'phone_tweak', 'mcp_servers']), []);
+  assert.deepEqual(inactiveBuiltinPlugins(['system_shell', 'app_screenshot', 'get_device_info', 'self_doctor', 'phone_tweak', 'mcp_servers']), [{plugin: 'android-phone', missingTool: 'phone_launch_app'}]);
 });
 
 test('self-document boot registry (npm run build output) lists the phone_* tools of the android-phone plugin', async () => {

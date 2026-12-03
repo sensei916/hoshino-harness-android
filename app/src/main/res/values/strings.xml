@@ -55,7 +55,7 @@
     <!-- 侧栏 -->
     <string name="nav_plugins">插件</string>
     <string name="nav_skills">Skills</string>
-    <string name="nav_mcp">MCP</string>
+    <string name="nav_mcp">MCP 服务器</string>
     <string name="nav_schedules">定时任务</string>
     <string name="nav_goals">长期目标</string>
     <string name="nav_tools">工具台</string>

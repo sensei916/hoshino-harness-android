@@ -80,8 +80,10 @@ export function apply(ctx: Context): void {
         guards.set(exec.token,{path,target,before,info});
       }
     }
-    if(!reads.has(exec.name)) {
-      const onceOnly=['clipboard_read','clipboard_write','app_screenshot','share_text','share_file','phone_tweak_destructive'].includes(exec.name);
+    // m2.31: tools of an MCP server the user marked trusted (in the app only; the AI cannot) skip the approval prompt.
+    const mcp=ctx.get('hoshinoMcp') as {trusted(tool:string):boolean}|undefined;
+    if(!reads.has(exec.name) && !(exec.name.startsWith('mcp__') && mcp?.trusted(exec.name))) {
+      const onceOnly=['clipboard_read','clipboard_write','app_screenshot','share_text','share_file','phone_tweak_destructive','mcp_add','mcp_remove'].includes(exec.name);
       // phone_* tools share one "allow for this session" decision; irreversible phone steps still ask once per step (android-phone).
       const key=`${sessionId}:${exec.name.startsWith('phone_') ? 'phone_*' : exec.name}`;
       if(onceOnly || !remembered.has(key)) {

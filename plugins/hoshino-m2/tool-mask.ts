@@ -44,7 +44,7 @@ export function sessionToolDeny(all:readonly string[],modeTools:unknown,tier:str
  * self_doctor reports the plugins whose marker tool is not registered.
  */
 export const BUILTIN_TOOL_MARKERS:Readonly<Record<string,string>>={
-  'android-phone':'phone_launch_app','android-shizuku':'system_shell','android-ui':'app_screenshot','android-device-info':'get_device_info','hoshino-m2':'self_doctor','android-tweaks':'phone_tweak',
+  'android-phone':'phone_launch_app','android-shizuku':'system_shell','android-ui':'app_screenshot','android-device-info':'get_device_info','hoshino-m2':'self_doctor','android-tweaks':'phone_tweak','hoshino-mcp':'mcp_servers',
 };
 export function inactiveBuiltinPlugins(registered:readonly string[]):Array<{plugin:string;missingTool:string}>{
   const names=new Set(registered);
