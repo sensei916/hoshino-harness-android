@@ -19,7 +19,7 @@ sealed interface ChatItem {
 
     /** 思考文本是追加式 [StreamText]：每个 delta O(delta)，相等判断 O(1)。 */
     @Immutable
-    data class Thinking(override val id: String, val content: StreamText, val running: Boolean, val startedAt: Long, val durationMs: Long) : ChatItem {
+    data class Thinking(override val id: String, val content: StreamText, val running: Boolean, val startedAt: Long, val durationMs: Long, val lastProgressAt: Long = startedAt) : ChatItem {
         constructor(id: String, text: String, running: Boolean, startedAt: Long, durationMs: Long) : this(id, StreamText.of(text), running, startedAt, durationMs)
         val text: String get() = content.toString()
     }
@@ -51,6 +51,8 @@ sealed interface ChatItem {
         /** m2.29：开始时刻（归约时打点，0 = 未知）与耗时（结束时写入）。步骤流显示「进行中 3s / 完成 1.2s」。 */
         val startedAt: Long = 0L,
         val durationMs: Long = 0L,
+        val recordedAt: Long? = null,
+        val lastProgressAt: Long = startedAt,
     ) : ChatItem {
         val outputTruncated: Boolean get() = outputLength > output.length
     }
@@ -68,6 +70,8 @@ sealed interface ChatItem {
         /** m2.29：同 [Tool.startedAt] / [Tool.durationMs]。 */
         val startedAt: Long = 0L,
         val durationMs: Long = 0L,
+        val recordedAt: Long? = null,
+        val lastProgressAt: Long = startedAt,
     ) : ChatItem {
         val outputTruncated: Boolean get() = outputLength > output.length
     }
@@ -124,7 +128,15 @@ class TurnItems(val key: String, val items: List<ChatItem>) {
 
 /** 一次 dsh 轮次（turn/start）落在哪个展示分组上，以及它的开始时间。 */
 @Immutable
-data class TurnMark(val turnId: String, val groupKey: String, val startedAt: Long, val finishedAt: Long = 0L)
+data class TurnMark(
+    val turnId: String,
+    val groupKey: String,
+    val startedAt: Long,
+    val finishedAt: Long = 0L,
+    val elapsedStart: Long? = null,
+    val elapsedMs: Long? = null,
+    val replayed: Boolean = false,
+)
 
 @Immutable
 data class SessionState(
@@ -139,7 +151,7 @@ data class SessionState(
     val deliveries: List<DeliveredFile> = emptyList(),
     /** 按开始顺序排列的轮次标记。 */
     val turnMarks: List<TurnMark> = emptyList(),
-    internal val pendingTurn: Pair<String, Long>? = null,
+    internal val pendingTurn: TurnMark? = null,
     internal val trajectorySeq: Int = 0,
 ) {
     /** 扁平条目列表（兼容旧调用方：复制会话、长截图、轨迹页）。按需计算并缓存在这个快照上。 */
@@ -175,9 +187,22 @@ class SessionStore(
     private val coalesceMs: Long = 32,
     private val maxTrajectoryEntries: Int = 1000,
     /** 步骤计时的时钟（测试可注入）。 */
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val awaitFrame: suspend () -> Unit = { delay(coalesceMs) },
+    private val wallClock: () -> Long = System::currentTimeMillis,
 ) {
     private fun elapsed(startedAt: Long): Long = if (startedAt <= 0L) 0L else (clock() - startedAt).coerceAtLeast(0L)
+
+    private fun recoverElapsedStart(recordedAt: Long): Long? {
+        val now = clock()
+        val age = wallClock() - recordedAt
+        // A replayed start can be anchored only if the timestamp is compatible with this boot.
+        return (now - age).takeIf { age in 0..now }
+    }
+
+    private fun toolDuration(startedAt: Long, recordedAt: Long?, finishedAt: Long?): Long =
+        if (recordedAt != null) finishedAt?.let { (it - recordedAt).coerceAtLeast(0L) } ?: 0L
+        else elapsed(startedAt)
 
     private val statesLock = Any()
     /** 访问顺序的 LinkedHashMap = LRU。 */
@@ -215,16 +240,23 @@ class SessionStore(
             // 新条目的第一个 delta 立即提交，首字不等待。
             if (pending.isEmpty() && !flushScheduled) {
                 reduce(e)
-                flushScheduled = true
-                scope.launch { delay(coalesceMs); synchronized(pendingLock) { flushScheduled = false; flushLocked() } }
+                scheduleFlush()
                 return@synchronized
             }
             pending[key] = e to StringBuilder(delta)
-            if (!flushScheduled) {
-                flushScheduled = true
-                scope.launch { delay(coalesceMs); synchronized(pendingLock) { flushScheduled = false; flushLocked() } }
-            }
+            if (!flushScheduled) scheduleFlush()
         } else hit.second.append(delta)
+    }
+
+    private fun scheduleFlush() {
+        flushScheduled = true
+        scope.launch {
+            awaitFrame()
+            synchronized(pendingLock) {
+                flushScheduled = false
+                flushLocked()
+            }
+        }
     }
 
     private fun flushLocked() {
@@ -312,7 +344,7 @@ class SessionStore(
             val last = turns.last()
             turns.dropLast(1) + TurnItems(last.key, last.items + item)
         }
-        val mark = pendingTurn?.let { (turnId, at) -> TurnMark(turnId, nextTurns.last().key, at) }
+        val mark = pendingTurn?.copy(groupKey = nextTurns.last().key)
         return copy(turns = nextTurns, turnMarks = if (mark == null) turnMarks else turnMarks + mark, pendingTurn = null)
     }
 
@@ -366,6 +398,24 @@ class SessionStore(
         return copy(trajectory = next, trajectorySeq = seq)
     }
 
+    private fun timedSubagents(tasks: List<SubTask>, previous: List<SubTask>): List<SubTask> {
+        val oldTasks = previous.associateBy { it.id }
+        return tasks.map { task ->
+            val oldTask = oldTasks[task.id]
+            val oldSteps = oldTask?.steps.orEmpty().associateBy { it.id }
+            task.copy(
+                elapsedStart = oldTask?.elapsedStart ?: task.startedAt.takeIf { it > 0 }?.let {
+                    recoverElapsedStart(it) ?: clock()
+                },
+                steps = task.steps.map { step ->
+                    step.copy(elapsedStart = oldSteps[step.id]?.elapsedStart ?: step.startedAt.takeIf { it > 0 }?.let {
+                        recoverElapsedStart(it) ?: clock()
+                    })
+                },
+            )
+        }
+    }
+
     // ------------------------------------------------------------------ 归约
 
     private fun reduce(e: HarnessEvent) {
@@ -376,18 +426,28 @@ class SessionStore(
     }
 
     private fun reduceState(s: SessionState, e: HarnessEvent): SessionState = when (e) {
-        is HarnessEvent.TurnStarted -> s.copy(running = true, currentTurnId = e.turnId, pendingTurn = e.turnId to e.at)
+        is HarnessEvent.TurnStarted -> s.copy(
+            running = true,
+            currentTurnId = e.turnId,
+            pendingTurn = TurnMark(
+                e.turnId,
+                groupKey = "",
+                startedAt = e.at,
+                elapsedStart = if (e.replayed) recoverElapsedStart(e.at) else clock(),
+                replayed = e.replayed,
+            ),
+        )
         is HarnessEvent.UserMessage ->
             s.append(ChatItem.User(e.id, e.text, e.attachments, e.steer))
                 .traj(TrajSource.User, if (e.steer) "插话 steer" else "用户消息", e.text)
         is HarnessEvent.SystemPrompt -> s.traj(TrajSource.System, "系统提示 · ${e.content.length} 字符", e.content)
         is HarnessEvent.ContextInjected -> s.traj(TrajSource.Context, e.label, e.content)
         is HarnessEvent.ThinkingDelta ->
-            if (s.find(e.id) != null) s.replace(e.id) { if (it is ChatItem.Thinking) it.copy(content = it.content.append(e.delta)) else it }
+            if (s.find(e.id) != null) s.replace(e.id) { if (it is ChatItem.Thinking) it.copy(content = it.content.append(e.delta), lastProgressAt = clock()) else it }
             else s.append(ChatItem.Thinking(e.id, StreamText.of(e.delta), true, clock(), 0L))
         is HarnessEvent.ThinkingDone -> {
             val t = s.find(e.id)?.let { (g, i) -> s.turns[g].items[i] } as? ChatItem.Thinking
-            s.replace(e.id) { if (it is ChatItem.Thinking) it.copy(running = false, durationMs = e.durationMs) else it }
+            s.replace(e.id) { if (it is ChatItem.Thinking && it.running) it.copy(running = false, durationMs = e.durationMs.takeIf { ms -> ms > 0 } ?: elapsed(it.startedAt)) else it }
                 .traj(TrajSource.Reasoning, "思考 ${e.durationMs / 1000}s", t?.content ?: "")
         }
         is HarnessEvent.AssistantDelta ->
@@ -399,18 +459,19 @@ class SessionStore(
                 .let { if (a != null && a.streaming) it.traj(TrajSource.System, "助手回复", a.content) else it }
         }
         is HarnessEvent.ToolCallStarted -> {
+            val startedAt = if (e.recordedAt != null) recoverElapsedStart(e.recordedAt) ?: 0L else clock()
             val item: ChatItem = if (e.kind == ToolKind.Bash) {
-                ChatItem.Terminal(e.id, e.summary, "", ToolStatus.Running, null, e.autoApproved, callId = e.callId, startedAt = clock())
+                ChatItem.Terminal(e.id, e.summary, "", ToolStatus.Running, null, e.autoApproved, callId = e.callId, startedAt = startedAt, recordedAt = e.recordedAt)
             } else {
-                ChatItem.Tool(e.id, e.name, e.summary, OutputTail.head(e.input), "", ToolStatus.Running, inputLength = e.input.length.toLong(), callId = e.callId, autoApproved = e.autoApproved, startedAt = clock())
+                ChatItem.Tool(e.id, e.name, e.summary, OutputTail.head(e.input), "", ToolStatus.Running, inputLength = e.input.length.toLong(), callId = e.callId, autoApproved = e.autoApproved, startedAt = startedAt, recordedAt = e.recordedAt)
             }
             s.append(item).copy(stats = s.stats.copy(toolCalls = s.stats.toolCalls + 1))
                 .traj(TrajSource.ToolCall, e.name, e.input)
         }
         is HarnessEvent.ToolCallOutput -> s.replace(e.id) {
             when (it) {
-                is ChatItem.Tool -> it.copy(output = OutputTail.append(it.output, e.delta), outputLength = it.outputLength + e.delta.length)
-                is ChatItem.Terminal -> it.copy(output = OutputTail.append(it.output, e.delta), outputLength = it.outputLength + e.delta.length)
+                is ChatItem.Tool -> it.copy(output = OutputTail.append(it.output, e.delta), outputLength = it.outputLength + e.delta.length, lastProgressAt = clock())
+                is ChatItem.Terminal -> it.copy(output = OutputTail.append(it.output, e.delta), outputLength = it.outputLength + e.delta.length, lastProgressAt = clock())
                 else -> it
             }
         }
@@ -419,8 +480,8 @@ class SessionStore(
             var total = 0L
             s.replace(e.id) {
                 when (it) {
-                    is ChatItem.Tool -> it.copy(status = e.status, durationMs = elapsed(it.startedAt)).also { t -> out = t.output; total = t.outputLength }
-                    is ChatItem.Terminal -> it.copy(status = e.status, exitCode = e.exitCode, durationMs = elapsed(it.startedAt)).also { t -> out = t.output; total = t.outputLength }
+                    is ChatItem.Tool -> it.copy(status = e.status, durationMs = toolDuration(it.startedAt, it.recordedAt, e.at)).also { t -> out = t.output; total = t.outputLength }
+                    is ChatItem.Terminal -> it.copy(status = e.status, exitCode = e.exitCode, durationMs = toolDuration(it.startedAt, it.recordedAt, e.at)).also { t -> out = t.output; total = t.outputLength }
                     else -> it
                 }
             }.traj(TrajSource.ToolResult, "结果 · ${e.status.label}" + if (total > out.length) " · 共 $total 字符（内存保留末尾）" else "", out)
@@ -445,10 +506,13 @@ class SessionStore(
         is HarnessEvent.TodosUpdated ->
             if (s.find(e.id) != null) s.replace(e.id) { if (it is ChatItem.Todos) it.copy(title = e.title, items = e.items) else it }
             else s.append(ChatItem.Todos(e.id, e.title, e.items))
-        is HarnessEvent.SubagentsUpdated ->
-            if (s.find(e.id) != null) s.replace(e.id) { if (it is ChatItem.Subagents) it.copy(tasks = e.tasks) else it }
-            else s.append(ChatItem.Subagents(e.id, e.title, e.workflow, e.tasks))
-                .traj(TrajSource.Subagent, e.title, e.tasks.joinToString("\n") { "· ${it.agent}: ${it.title}" })
+        is HarnessEvent.SubagentsUpdated -> {
+            val previous = s.find(e.id)?.let { (group, index) -> s.turns[group].items[index] } as? ChatItem.Subagents
+            val tasks = if (e.id.startsWith(UltraProgress.PREFIX)) timedSubagents(e.tasks, previous?.tasks.orEmpty()) else e.tasks
+            if (previous != null) s.replace(e.id) { previous.copy(tasks = tasks) }
+            else s.append(ChatItem.Subagents(e.id, e.title, e.workflow, tasks))
+                .traj(TrajSource.Subagent, e.title, tasks.joinToString("\n") { "· ${it.agent}: ${it.title}" })
+        }
         is HarnessEvent.GoalUpdated ->
             if (s.find(e.id) != null) s.replace(e.id) { if (it is ChatItem.GoalCard) it.copy(goal = e.goal) else it }
             else s.append(ChatItem.GoalCard(e.id, e.goal))
@@ -474,20 +538,29 @@ class SessionStore(
         is HarnessEvent.ItemDiscarded -> s.discard(e.id)
         is HarnessEvent.TurnFinished -> {
             // 运行中被中断：把仍在运行的条目收尾（只改动含运行条目的分组，其余分组保持同一实例）。
-            val turns = if (!e.cancelled) s.turns else s.turns.map { group ->
+            val turns = if (!e.cancelled && s.turns.lastOrNull()?.items?.none { it.isRunning() } != false) s.turns else s.turns.map { group ->
                 if (group.items.none { it.isRunning() }) group else TurnItems(group.key, group.items.map {
                     when (it) {
-                        is ChatItem.Thinking -> if (it.running) it.copy(running = false) else it
+                        is ChatItem.Thinking -> if (it.running) it.copy(running = false, durationMs = elapsed(it.startedAt)) else it
                         is ChatItem.Assistant -> if (it.streaming) it.copy(streaming = false) else it
-                        is ChatItem.Tool -> if (it.status == ToolStatus.Running) it.copy(status = ToolStatus.Failed, durationMs = elapsed(it.startedAt)) else it
-                        is ChatItem.Terminal -> if (it.status == ToolStatus.Running) it.copy(status = ToolStatus.Failed, durationMs = elapsed(it.startedAt)) else it
+                        is ChatItem.Tool -> if (it.status == ToolStatus.Running) it.copy(status = ToolStatus.Failed, durationMs = toolDuration(it.startedAt, it.recordedAt, e.at)) else it
+                        is ChatItem.Terminal -> if (it.status == ToolStatus.Running) it.copy(status = ToolStatus.Failed, durationMs = toolDuration(it.startedAt, it.recordedAt, e.at)) else it
                         else -> it
                     }
                 })
             }
             val now = clock()
-            val marks = if (s.turnMarks.none { it.turnId == e.turnId && it.finishedAt == 0L }) s.turnMarks
-                else s.turnMarks.map { if (it.turnId == e.turnId && it.finishedAt == 0L) it.copy(finishedAt = now) else it }
+            val unassigned = s.pendingTurn?.let { pending ->
+                s.turns.lastOrNull()?.let { group -> pending.copy(groupKey = group.key) }
+            }
+            val marks = (if (unassigned == null) s.turnMarks else s.turnMarks + unassigned).map { mark ->
+                if (mark.turnId != e.turnId || mark.finishedAt != 0L) mark
+                else {
+                    val duration = if (mark.replayed) e.at?.let { (it - mark.startedAt).coerceAtLeast(0L) }
+                        else mark.elapsedStart?.let { (now - it).coerceAtLeast(0L) }
+                    mark.copy(finishedAt = e.at ?: now, elapsedMs = duration)
+                }
+            }
             val base = s.copy(turns = turns, running = false, currentTurnId = null, pendingTurn = null, turnMarks = marks)
             if (e.cancelled) base.append(ChatItem.Notice("stop-${e.turnId}", "已停止本轮运行")) else base
         }

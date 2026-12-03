@@ -49,7 +49,7 @@ internal fun UltraAgentGroups(item: ChatItem.Subagents, actions: MessageActions,
 /** 子代理的一步 → 步骤流的 Step（复用 StepRules.tool 的动词摘要）。 */
 internal fun ultraChildSteps(task: SubTask): List<Step> = task.steps.map { s ->
     val status = when (s.status) { TaskStatus.Running, TaskStatus.Pending -> ToolStatus.Running; TaskStatus.Done -> ToolStatus.Success; TaskStatus.Failed -> ToolStatus.Failed }
-    StepRules.tool(ChatItem.Tool("ultra-step:${task.id}:${s.id}", s.name, s.name, s.args, "", status, startedAt = s.startedAt, durationMs = s.ms), null)
+    StepRules.tool(ChatItem.Tool("ultra-step:${task.id}:${s.id}", s.name, s.name, s.args, "", status, startedAt = s.elapsedStart ?: 0L, durationMs = s.ms), null)
 }
 
 internal fun ultraGroupMeta(task: SubTask): String {
@@ -87,6 +87,12 @@ private fun UltraAgentGroup(groupId: String, task: SubTask, actions: MessageActi
             Text(" · " + task.title, style = t.caption, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             Text(if (task.status == TaskStatus.Pending) "排队中" else ultraGroupMeta(task), style = t.footnote, color = if (task.status == TaskStatus.Failed) c.danger else c.text3, maxLines = 1)
+            if (live && task.status == TaskStatus.Running) {
+                task.elapsedStart?.let { start ->
+                    Spacer(Modifier.width(4.dp))
+                    LiveElapsedTimer(start, t.footnote, c.text3)
+                }
+            }
             Spacer(Modifier.width(4.dp))
             HIcon(HIcons.ChevronRight, size = 14.dp, tint = c.text3, modifier = Modifier.disclosure(open))
         }

@@ -193,7 +193,7 @@ sealed interface HarnessEvent {
     val sessionId: String
 
     /** [at]：轮次开始的墙钟时间（dsh 事件的 time，重放时同样准确），用于把旧的文件交付记录按时间归到轮次。 */
-    data class TurnStarted(override val sessionId: String, val turnId: String, val at: Long = System.currentTimeMillis()) : HarnessEvent
+    data class TurnStarted(override val sessionId: String, val turnId: String, val at: Long = System.currentTimeMillis(), val replayed: Boolean = false) : HarnessEvent
     data class UserMessage(
         override val sessionId: String,
         val id: String,
@@ -217,9 +217,10 @@ sealed interface HarnessEvent {
         val autoApproved: Boolean = false,
         /** dsh 会话日志里的 toolCallId；用于按需从 JSONL 读取完整输出。 */
         val callId: String? = null,
+        val recordedAt: Long? = null,
     ) : HarnessEvent
     data class ToolCallOutput(override val sessionId: String, val id: String, val delta: String) : HarnessEvent
-    data class ToolCallFinished(override val sessionId: String, val id: String, val status: ToolStatus, val exitCode: Int? = null) : HarnessEvent
+    data class ToolCallFinished(override val sessionId: String, val id: String, val status: ToolStatus, val exitCode: Int? = null, val at: Long? = null) : HarnessEvent
     data class FileDiff(
         override val sessionId: String,
         val id: String,
@@ -259,7 +260,7 @@ sealed interface HarnessEvent {
     data class Notice(override val sessionId: String, val id: String, val text: String) : HarnessEvent
     data class UsageReported(override val sessionId: String, val turnId: String, val usage: Usage) : HarnessEvent
     data class ContextUsageChanged(override val sessionId: String, val usage: ContextUsage) : HarnessEvent
-    data class TurnFinished(override val sessionId: String, val turnId: String, val cancelled: Boolean) : HarnessEvent
+    data class TurnFinished(override val sessionId: String, val turnId: String, val cancelled: Boolean, val at: Long? = null) : HarnessEvent
     /** deliver_file 交付的文件；归入 [DeliveredFile.turnId] 对应的轮次（旧记录按 deliveredAt 归到最近轮次）。 */
     data class FileDelivered(override val sessionId: String, val file: DeliveredFile) : HarnessEvent
     /**

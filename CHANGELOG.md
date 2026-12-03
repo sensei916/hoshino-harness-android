@@ -2,6 +2,15 @@
 
 每个版本的 APK 都在 [Releases](https://github.com/sensei916/hoshino-harness-android/releases)。所有 0.2.1-m2.11 及之后的版本使用同一签名证书（SHA-256 `6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502`），可以直接覆盖升级。
 
+## 0.2.1-m2.33（versionCode 243，2026-12-03）
+
+- 对话正文中的网页和 Markdown 链接用短标签显示。轻触打开，长按查看完整地址、复制或分享。步骤流默认只显示域名与路径摘要。
+- 正在运行的步骤与本轮计时每 0.1 秒更新，完成后锁定耗时。旧会话优先按原始日志时间恢复。
+- 流式内容按屏幕帧合并。上滑看历史后，使用「回到底部」恢复跟随。下拉消息可收起键盘。
+- 悬浮球和迷你对话卡双向使用弹簧。中途反向时延续当前位置和速度。
+- MCP 服务器页新增「精选服务器」。包括工作区文件、AWS 文档和 GitHub 只读预设。
+- 详细说明见 [m2.33-conversation-and-mcp-directory.md](docs/m2.33-conversation-and-mcp-directory.md)。
+
 ## 0.2.1-m2.32（versionCode 242，2026-12-03）
 
 **推理等级改成 Claude Code 式滑块，新增 Ultra**

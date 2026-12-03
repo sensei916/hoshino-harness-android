@@ -64,6 +64,8 @@ import app.hoshino.harness.ui.components.HIcon
 import app.hoshino.harness.ui.components.HSheet
 import app.hoshino.harness.ui.components.MarkdownText
 import app.hoshino.harness.ui.components.copyToClipboard
+import app.hoshino.harness.ui.components.conversationLinks
+import app.hoshino.harness.ui.components.wrappableAddress
 import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoShapes
 import app.hoshino.harness.ui.theme.HoshinoTheme
@@ -135,30 +137,36 @@ private fun StreamHeader(row: ChatRow.ProcessRow, summary: StreamSummary, open: 
             }
         }
         Spacer(Modifier.width(8.dp))
-        val start = row.startedAt.takeIf { it > 0 } ?: firstStart(row)
-        if (summary.running && start > 0) {
-            ElapsedLabel(start, 1000) { _ ->
-                Text(summary.title(System.currentTimeMillis() - start), style = t.caption, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        } else {
-            val ms = when {
-                row.durationMs > 0 -> row.durationMs
-                row.finishedAt > 0 && row.startedAt > 0 -> row.finishedAt - row.startedAt
-                else -> fallbackDuration(row)
-            }
-            Text(
-                summary.title(ms),
-                style = t.caption,
-                color = if (summary.failed > 0 && !summary.running) c.text2 else c.text2,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+        val start = row.elapsedStart ?: firstStart(row)
+        val finished = row.measuredDuration ?: when {
+            row.durationMs > 0 -> row.durationMs
+            row.finishedAt > 0 && row.startedAt > 0 -> row.finishedAt - row.startedAt
+            else -> fallbackDuration(row)
+        }
+        val ticking = row.live && start != null
+        Text(
+            summary.title(if (ticking) 0 else finished),
+            modifier = Modifier.weight(1f, fill = false),
+            style = t.caption,
+            color = c.text2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (row.live && start != null) {
+            Spacer(Modifier.width(8.dp))
+            LiveElapsedTimer(start, t.footnote, c.text3)
         }
     }
 }
 
-private fun firstStart(row: ChatRow.ProcessRow): Long = row.items.minOfOrNull {
-    when (it) { is ChatItem.Thinking -> it.startedAt; is ChatItem.Tool -> it.startedAt; is ChatItem.Terminal -> it.startedAt; else -> Long.MAX_VALUE }.takeIf { v -> v > 0 } ?: Long.MAX_VALUE
-}?.takeIf { it != Long.MAX_VALUE } ?: 0L
+private fun firstStart(row: ChatRow.ProcessRow): Long? = row.items.mapNotNull {
+    when (it) {
+        is ChatItem.Thinking -> it.startedAt
+        is ChatItem.Tool -> it.startedAt
+        is ChatItem.Terminal -> it.startedAt
+        else -> null
+    }?.takeIf { value -> value > 0 }
+}.minOrNull()
 
 /** 没有轮次时间时：各步耗时之和（回放的旧会话）。 */
 private fun fallbackDuration(row: ChatRow.ProcessRow): Long = row.items.sumOf {
@@ -248,7 +256,7 @@ internal fun StepLine(step: Step, actions: MessageActions, live: Boolean) {
             }
             Spacer(Modifier.width(8.dp))
             when {
-                step.state == StepState.Running && step.startedAt > 0 -> ElapsedLabel(step.startedAt, 1000) { s -> Text("${s}s", style = t.footnote, color = c.text3) }
+                live && step.state == StepState.Running && step.startedAt > 0 -> LiveElapsedTimer(step.startedAt, t.footnote, c.text3)
                 step.state == StepState.Failed -> Text("失败" + formatStepDuration(step.durationMs).let { if (it.isEmpty()) "" else " · $it" }, style = t.footnote, color = c.danger)
                 step.durationMs > 0 -> Text(formatStepDuration(step.durationMs), style = t.footnote, color = c.text3)
             }
@@ -256,6 +264,15 @@ internal fun StepLine(step: Step, actions: MessageActions, live: Boolean) {
                 Spacer(Modifier.width(2.dp))
                 HIcon(HIcons.ChevronRight, size = 12.dp, tint = c.text3, modifier = Modifier.disclosure(open))
             }
+        }
+        if (live && step.state == StepState.Running) {
+            val lastProgress = when (val item = step.item) {
+                is ChatItem.Tool -> item.lastProgressAt
+                is ChatItem.Terminal -> item.lastProgressAt
+                is ChatItem.Thinking -> item.lastProgressAt
+                else -> 0L
+            }
+            if (lastProgress > 0) WaitingForStep(lastProgress, showOutput = detail && !open, onOpen = { userOpen = true })
         }
         if (open) {
             Box(
@@ -366,6 +383,7 @@ private fun ToolIoBlock(item: ChatItem.Tool) {
     val t = HoshinoTheme.type
     val context = LocalContext.current
     val args = remember(item.input) { prettyArgs(item.input) }
+    val links = remember(item.input) { conversationLinks(item.input).map { it.link }.distinctBy { it.url }.take(5) }
     val preview = remember(item.output) { OutputPreview.tail(item.output, 8) }
     var all by remember { mutableStateOf(false) }
     CodeSurface {
@@ -377,6 +395,15 @@ private fun ToolIoBlock(item: ChatItem.Tool) {
                 if (preview.omitted > 0) Text("… 前 ${preview.omitted} 行", style = t.codeSmall, color = c.text3)
                 SelectionContainer { Text(preview.lines.joinToString("\n"), style = t.codeSmall, color = c.text2, softWrap = false) }
             }
+        }
+    }
+    links.forEach { link ->
+        Column(
+            Modifier.fillMaxWidth().padding(top = 6.dp).clip(HoshinoShapes.small)
+                .background(c.fill).padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Text(wrappableAddress(link.url), style = t.codeSmall, color = c.text2)
+            DetailLink("复制链接") { copyToClipboard(context, link.url) }
         }
     }
     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -401,7 +428,7 @@ internal fun prettyArgs(input: String): String {
 }
 
 @Composable
-private fun DetailLink(text: String, onClick: () -> Unit) {
+internal fun DetailLink(text: String, onClick: () -> Unit) {
     Text(
         text, style = HoshinoTheme.type.footnote.copy(fontWeight = FontWeight.Medium), color = HoshinoTheme.colors.accent,
         modifier = Modifier.clip(HoshinoShapes.small).clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp),

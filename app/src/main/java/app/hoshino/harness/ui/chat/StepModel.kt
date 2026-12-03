@@ -6,6 +6,9 @@ import app.hoshino.harness.core.ChatItem
 import app.hoshino.harness.core.DiffState
 import app.hoshino.harness.core.TaskStatus
 import app.hoshino.harness.core.ToolStatus
+import app.hoshino.harness.ui.components.conversationLink
+import app.hoshino.harness.ui.components.conversationLinks
+import app.hoshino.harness.ui.components.middleEllipsis
 import org.json.JSONObject
 import java.util.Locale
 
@@ -73,12 +76,12 @@ data class StreamSummary(
     val autoApproved: Int,
 ) {
     fun title(durationMs: Long): String {
-        val time = formatElapsed(durationMs)
+        val time = formatStepDuration(durationMs)
         // 不足 1 秒（或回放的旧会话没有时间）就不写「用时」，免得出现「用时 0s」。
-        val used = if (durationMs >= 1000) " · 用时 $time" else ""
+        val used = if (durationMs >= 100) " · 用时 $time" else ""
         return when {
             waiting -> "等待你处理 · 已完成 ${(steps - 1).coerceAtLeast(0)} 步"
-            running -> if (current.isEmpty()) "正在处理 · $time" else "$current · $time"
+            running -> current.ifEmpty { "正在处理" }.let { if (time.isEmpty()) it else "$it · $time" }
             stopped -> "已停止 · $steps 步$used"
             failed > 0 -> "已完成 $steps 步 · $failed 步失败$used"
             else -> "已完成 $steps 步$used"
@@ -121,7 +124,7 @@ object StepRules {
             running = running,
             waiting = steps.any { it.needsUser },
             stopped = entries.any { it is StreamEntry.Note && it.item.id.startsWith("stop-") },
-            current = current?.let { if (it.state == StepState.Running) "正在${it.title}" else "" }?.let(::clip).orEmpty(),
+            current = current?.let { if (it.state == StepState.Running) "正在${it.title}" else "" }?.let { middleEllipsis(it, TARGET_MAX) }.orEmpty(),
             autoApproved = steps.count { it.item is ChatItem.Tool && (it.item as ChatItem.Tool).autoApproved || it.item is ChatItem.Terminal && (it.item as ChatItem.Terminal).autoApproved },
         )
     }
@@ -180,7 +183,7 @@ object StepRules {
             val ultra = item.id.startsWith(app.hoshino.harness.core.UltraProgress.PREFIX)
             val started = item.tasks.filter { it.startedAt > 0 }.minOfOrNull { it.startedAt } ?: 0L
             val took = if (running) 0L else item.tasks.maxOfOrNull { it.startedAt + it.durationMs }?.let { end -> if (started > 0) end - started else 0L } ?: 0L
-            if (ultra) Step(item.id, StepKind.Agents, "并行子代理", "Ultra · ${item.tasks.size} 个", if (running) StepState.Running else if (failed) StepState.Failed else StepState.Done, started, took.coerceAtLeast(0), meta = "$done/${item.tasks.size} 完成", metaBad = failed && !running, item = item)
+            if (ultra) Step(item.id, StepKind.Agents, "并行子代理", "Ultra · ${item.tasks.size} 个", if (running) StepState.Running else if (failed) StepState.Failed else StepState.Done, item.tasks.mapNotNull { it.elapsedStart }.minOrNull() ?: 0L, took.coerceAtLeast(0), meta = "$done/${item.tasks.size} 完成", metaBad = failed && !running, item = item)
             else Step(item.id, StepKind.Agents, if (item.workflow) "工作流" else "子代理", clip(item.title), if (running) StepState.Running else if (failed) StepState.Failed else StepState.Done, meta = "$done/${item.tasks.size}", item = item)
         }
         is ChatItem.GoalCard -> Step(item.id, StepKind.Card, "设定目标", clip(item.goal.title), StepState.Done, item = item)
@@ -283,7 +286,7 @@ object StepRules {
             ToolStatus.Failed -> StepState.Failed
         }
         fun step(kind: StepKind, verb: String, target: String?, meta: String = "", bad: Boolean = false) =
-            Step(item.id, kind, verb, clip(target.orEmpty()), state, item.startedAt, item.durationMs, meta, bad, item, diff)
+            Step(item.id, kind, verb, middleEllipsis(summarizeLinks(target.orEmpty()), TARGET_MAX), state, item.startedAt, item.durationMs, meta, bad, item, diff)
         val path = arg(input, "path", "file_path", "file", "filename", "target_file")
         val denied = if (item.status == ToolStatus.Denied) "已拒绝" else ""
         return when {
@@ -346,7 +349,7 @@ object StepRules {
             else -> {
                 // 插件工具：Codex「Called 工具名」+ 我们从参数里挑一个最能说明意图的字段。
                 val brief = item.summary.trim().takeIf { it.isNotEmpty() && it != item.name } ?: ToolLabel.fromArgs(input)
-                Step(item.id, StepKind.Tool, "调用", if (brief.isNullOrBlank()) item.name else item.name + " · " + clip(brief, 40), state, item.startedAt, item.durationMs, denied, false, item, diff)
+                Step(item.id, StepKind.Tool, "调用", if (brief.isNullOrBlank()) item.name else item.name + " · " + middleEllipsis(summarizeLinks(brief), 40), state, item.startedAt, item.durationMs, denied, false, item, diff)
             }
         }
     }
@@ -387,7 +390,16 @@ object StepRules {
         else -> d
     }
 
-    private fun shortUrl(u: String): String = u.removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/')
+    private fun shortUrl(url: String): String =
+        conversationLink(url)?.summary?.let { middleEllipsis(it, TARGET_MAX) } ?: clip(url)
+
+    private fun summarizeLinks(text: String): String {
+        val links = conversationLinks(text)
+        if (links.isEmpty()) return text
+        return StringBuilder(text).apply {
+            for (range in links.asReversed()) replace(range.start, range.end, range.link.summary)
+        }.toString()
+    }
 
     fun arg(input: String, vararg keys: String): String? {
         val o = runCatching { JSONObject(input) }.getOrNull()
@@ -428,7 +440,7 @@ data class OutputPreview(val lines: List<String>, val omitted: Int) {
 /** 步骤耗时：<0.1s 不显示，<10s 带一位小数（0.4s、3.2s），再长按 1m 23s。 */
 fun formatStepDuration(ms: Long): String = when {
     ms < 100L -> ""
-    ms < 10_000L -> String.format(Locale.US, "%.1fs", ms / 1000.0)
+    ms < 60_000L -> formatLiveElapsed(ms)
     else -> formatElapsed(ms)
 }
 
@@ -437,7 +449,7 @@ fun formatElapsed(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     return when {
         s < 60 -> "${s}s"
-        s < 3600 -> "${s / 60}m ${s % 60}s"
+        s < 3600 -> "${s / 60}m ${(s % 60).toString().padStart(2, '0')}s"
         else -> String.format(Locale.US, "%dh %02dm", s / 3600, (s % 3600) / 60)
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -67,6 +68,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.runtime.key
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
@@ -125,6 +135,7 @@ fun ChatScreen(
     val current by vm.current.collectAsStateWithLifecycle()
     // 会话状态在流式输出时每帧更新：这里只持有 State 对象，不在 ChatScreen 本体里读取它，
     // 否则顶栏、输入框等整屏每帧重组。需要的字段用 derivedStateOf 取出，值不变就不触发重组；消息列表在自己的作用域里读取。
+    val feedbackView = LocalView.current
     val sessionState = vm.session.collectAsStateWithLifecycle()
     val running by remember { derivedStateOf { sessionState.value.running } }
     val queued by remember { derivedStateOf { sessionState.value.queued } }
@@ -240,7 +251,10 @@ fun ChatScreen(
         if (exact != null) {
             runSlash(exact); return
         }
-        vm.send(text) { accepted -> if(accepted && input.text.trim()==text)input=TextFieldValue("") }
+        if (text.isNotEmpty() || composer.attachments.isNotEmpty()) {
+            feedbackView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+        vm.send(text) { accepted -> if (accepted && input.text.trim() == text) input = TextFieldValue("") }
     }
 
     // m2.13 横屏 / 平板 / 折叠屏展开：屏宽 ≥ 840dp 时侧栏常驻在左边（菜单键收起 / 展开），内容居中；窄屏照旧抽屉。
@@ -389,7 +403,10 @@ fun ChatScreen(
                     Column(Modifier.fillMaxSize()) {
                         val messageActions = remember(vm) {
                             MessageActions(
-                                onApprove = { id, d -> vm.respondApproval(id, d) },
+                                onApprove = { id, d ->
+                                    feedbackView.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                                    vm.respondApproval(id, d)
+                                },
                                 onAnswer = { id, a -> vm.answer(id, a) },
                                 onDiff = { id, a -> vm.resolveDiff(id, a) },
                                 onOpenSubTask = { openTask = it },
@@ -643,7 +660,7 @@ fun MessageList(chatItems: List<app.hoshino.harness.core.ChatItem>, actions: Mes
 @Composable
 fun MessageList(state: app.hoshino.harness.core.SessionState, actions: MessageActions, modifier: Modifier = Modifier, sessionId: String = "") {
     val c = HoshinoTheme.colors
-    val listState = rememberLazyListState()
+    val listState = key(sessionId) { rememberLazyListState() }
     val scope = rememberCoroutineScope()
     val presenter = remember(sessionId) { TurnPresenter() }
     val collapse by ChatDisplayPrefs.collapseApprovals.collectAsStateWithLifecycle()
@@ -655,13 +672,36 @@ fun MessageList(state: app.hoshino.harness.core.SessionState, actions: MessageAc
         val types = process?.optJSONObject("types")
         ProcessDisplay(process?.optString("display", "collapsed") ?: "collapsed", types?.keys()?.asSequence()?.associateWith { types.optBoolean(it, false) }.orEmpty())
     }
-    val atBottom by remember { derivedStateOf { listState.firstVisibleItemIndex <= 1 } }
+    val atBottom by remember(listState) { derivedStateOf { !listState.canScrollBackward } }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val dismissKeyboard = remember(keyboard, ime, density) {
+        object : NestedScrollConnection {
+            private var downward = 0f
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                downward = if (ime.getBottom(density) > 0 && available.y > 0f) downward + available.y else 0f
+                if (downward >= with(density) { 28.dp.toPx() }) {
+                    keyboard?.hide()
+                    downward = 0f
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                downward = 0f
+                return Velocity.Zero
+            }
+        }
+    }
     val initialKeys = remember(sessionId) { rows.mapTo(HashSet()) { it.key } }
 
     // m2.22：换会话时整块消息区做一次「容器展开」（graphicsLayer，不重组列表）。
     Box(modifier.then(Modifier.containerEnter(sessionId))) {
         androidx.compose.runtime.CompositionLocalProvider(LocalChatSessionId provides sessionId) {
-            LazyColumn(state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize().nestedScroll(dismissKeyboard)) {
                 item(key = "bottom-spacer", contentType = "spacer") { Spacer(Modifier.height(8.dp)) }
                 items(rows, key = { it.key }, contentType = { it.contentType }) { row ->
                     // m2.21：打开会话时已有的行不动；之后新出现的行（新消息、新卡片）淡入上移一次。只动 graphicsLayer，不重排。

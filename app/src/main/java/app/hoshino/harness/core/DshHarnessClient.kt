@@ -349,18 +349,27 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     private suspend fun durable(sid: String,event: JSONObject,replay:Boolean=false) {
         val seq=event.getInt("seq");if(!seen.getOrPut(sid) { mutableSetOf() }.add(seq))return
         val id="e:$seq";val data=event.optJSONObject("data") ?: return
+        val recordedAt = OriginalSessionHistory.time(event.opt("time")).takeIf { it > 0 }
         cachedRecords[sid]=(cachedRecords[sid].orEmpty().filterNot{it.optInt("seq")==seq}+event).takeLast(300)
         if(event.optString("type") in setOf("user/message","assistant/message")){val time=OriginalSessionHistory.time(event.opt("time"));sessionRows.update{rows->rows.map{if(it.id==sid)it.copy(updatedAt=time)else it}}}
         when(event.getString("type")) {
-            "turn/start" -> {if(!replay)M2SafeMode.recordRunningMemory(context);tokenTurns[sid]=TurnTokens(event.optLong("time",System.currentTimeMillis()));currentTurn[sid]=id;publish(HarnessEvent.TurnStarted(sid,id,OriginalSessionHistory.time(event.opt("time")).takeIf{it>0}?:System.currentTimeMillis()));sessionRows.update { list -> list.map { if(it.id==sid)it.copy(running=true) else it } } }
+            "turn/start" -> {
+                if (!replay) M2SafeMode.recordRunningMemory(context)
+                val at = recordedAt ?: System.currentTimeMillis()
+                tokenTurns[sid] = TurnTokens(at)
+                currentTurn[sid] = id
+                publish(HarnessEvent.TurnStarted(sid, id, at, replayed = replay))
+                sessionRows.update { list -> list.map { if (it.id == sid) it.copy(running = true) else it } }
+            }
             "turn/end" -> {
                 if(!replay)metadata.edit().remove("pending:$sid").apply()
-                currentTurn.remove(sid);callTurn.keys.removeIf{it.startsWith("$sid:")}
-                tokenTurns.remove(sid)?.takeIf{it.reported}?.let{u->publish(HarnessEvent.UsageReported(sid,id,Usage(u.input,u.output,u.cache,u.reasoning,(event.optLong("time",System.currentTimeMillis())-u.start).coerceAtLeast(0))))}
+                val turnId = currentTurn.remove(sid) ?: id
+                callTurn.keys.removeIf { it.startsWith("$sid:") }
+                tokenTurns.remove(sid)?.takeIf{it.reported}?.let{u->publish(HarnessEvent.UsageReported(sid,turnId,Usage(u.input,u.output,u.cache,u.reasoning,((recordedAt ?: System.currentTimeMillis()) - u.start).coerceAtLeast(0))))}
                 live.remove(sid)?.let { l -> if(l.text.isNotEmpty())publish(HarnessEvent.AssistantDone(sid,l.id));if(l.thinking.isNotEmpty())publish(HarnessEvent.ThinkingDone(sid,"r:${l.id}",android.os.SystemClock.elapsedRealtime()-l.started)) }
                 val reason=data.optJSONObject("reason")
                 if(!replay&&!AppSurface.foreground)M2Notifications.post(context,"Hoshino 任务"+if(reason?.optString("kind")=="error")"失败"else"完成","打开应用查看会话结果")
-                publish(HarnessEvent.TurnFinished(sid,id,reason?.optString("kind")=="aborted"))
+                publish(HarnessEvent.TurnFinished(sid, turnId, reason?.optString("kind") == "aborted", recordedAt))
                 sessionRows.update { list -> list.map { if(it.id==sid)it.copy(running=false) else it } }
                 scope.launch{persistCache()}
                 scope.launch{runCatching{api().rpc("session/list",JSONObject()).getJSONArray("items").rows().firstOrNull{it.optString("sessionId")==sid}?.optJSONObject("projections")?.optJSONObject("values")?.let{publishContext(sid,it)}}}
@@ -406,11 +415,11 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 }
             }
             "request/context" -> {data.optInt("contextWindow").takeIf{it>0}?.let{capacities[sid]=it;publish(HarnessEvent.ContextUsageChanged(sid,ContextUsage(0,it,emptyList())))}}
-            "tool/call" -> { val call=data.getString("callId");calls["$sid:$call"]=id;currentTurn[sid]?.let{callTurn["$sid:$call"]=it};val name=data.getString("name");publish(HarnessEvent.ToolCallStarted(sid,id,name,name,data.getString("arguments"),when(name){"bash","terminal" -> ToolKind.Bash;"write","edit" -> ToolKind.Edit;else -> ToolKind.Generic},autoApproved=approvalStates.value[sid]?.noApproval==true,callId=call));if(name=="bash")appendAgentTerminal(sid,"$ "+JSONObject(data.getString("arguments")).optString("command"),TerminalStream.Input) }
+            "tool/call" -> { val call=data.getString("callId");calls["$sid:$call"]=id;currentTurn[sid]?.let{callTurn["$sid:$call"]=it};val name=data.getString("name");publish(HarnessEvent.ToolCallStarted(sid,id,name,name,data.getString("arguments"),when(name){"bash","terminal" -> ToolKind.Bash;"write","edit" -> ToolKind.Edit;else -> ToolKind.Generic},autoApproved=approvalStates.value[sid]?.noApproval==true,callId=call, recordedAt = recordedAt.takeIf { replay }));if(name=="bash")appendAgentTerminal(sid,"$ "+JSONObject(data.getString("arguments")).optString("command"),TerminalStream.Input) }
             "tool/result" -> {
                 val result=data.getJSONObject("message");val callId=calls["$sid:${result.getString("toolCallId")}"] ?: return
                 publish(HarnessEvent.ToolCallOutput(sid,callId,content(result.optJSONArray("content"),"text")))
-                publish(HarnessEvent.ToolCallFinished(sid,callId,if(result.optBoolean("isError"))ToolStatus.Failed else ToolStatus.Success))
+                publish(HarnessEvent.ToolCallFinished(sid,callId,if(result.optBoolean("isError"))ToolStatus.Failed else ToolStatus.Success, at = recordedAt))
                 if(result.optString("toolName")=="bash" || terminalRows.value.any{it.id=="agent:$sid"})appendAgentTerminal(sid,content(result.optJSONArray("content"),"text"),if(result.optBoolean("isError"))TerminalStream.Error else TerminalStream.Output)
             }
         }

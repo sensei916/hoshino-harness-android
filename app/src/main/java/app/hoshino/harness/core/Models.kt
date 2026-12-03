@@ -110,10 +110,19 @@ data class SubTask(
     val tokensOut: Int = 0,
     val effort: String = "",
     val error: String = "",
+    val elapsedStart: Long? = null,
 )
 
 /** 子代理里的一步（App 侧用 StepRules.tool 生成动词式摘要）。 */
-data class SubStep(val id: String, val name: String, val args: String, val status: TaskStatus, val startedAt: Long, val ms: Long)
+data class SubStep(
+    val id: String,
+    val name: String,
+    val args: String,
+    val status: TaskStatus,
+    val startedAt: Long,
+    val ms: Long,
+    val elapsedStart: Long? = null,
+)
 
 data class QuestionOption(val id: String, val label: String, val description: String = "", val recommended: Boolean = false)
 

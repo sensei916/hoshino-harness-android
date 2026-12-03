@@ -4,7 +4,7 @@ android {
     compileSdk { version = release(37) { minorApiLevel = 0 } }
     defaultConfig {
         applicationId = "dev.hoshino.app"; minSdk = 29; targetSdk = 37
-        versionCode = 242; versionName = "0.2.1-m2.32"
+        versionCode = 243; versionName = "0.2.1-m2.33"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // 仪器测试默认针对 debug；真机手机基准（tools/phone-bench）要量不可调试的 fast 包：-Phoshino.testBuildType=fast。
@@ -108,6 +108,8 @@ val stageRuntimeAssets by tasks.registering {
     dependsOn(verifyKernelAssets)
     inputs.dir("src/main/assets/kernel");inputs.dir("src/main/assets/licenses")
     inputs.file(rootProject.file("THIRD_PARTY.md"))
+    inputs.file("src/main/assets/mcp-directory.json")
+    inputs.files("src/main/assets/harness-source.zip")
     outputs.dir(layout.buildDirectory.dir("generated/runtimeAssets"));outputs.dir(layout.buildDirectory.dir("generated/benchmarkAssets"))
     doLast {
         for(abi in listOf("arm64-v8a","x86_64")) {
@@ -115,7 +117,7 @@ val stageRuntimeAssets by tasks.registering {
             copy { from("src/main/assets/licenses/$abi");into(layout.buildDirectory.dir("generated/runtimeAssets/$abi/licenses")) }
             copy { from(rootProject.file("licenses"));into(layout.buildDirectory.dir("generated/runtimeAssets/$abi/licenses")) }
             copy { from(rootProject.file("THIRD_PARTY.md"));into(layout.buildDirectory.dir("generated/runtimeAssets/$abi/licenses")) }
-            copy { from("src/main/assets/codex-models.json");into(layout.buildDirectory.dir("generated/runtimeAssets/$abi")) }
+            copy { from("src/main/assets/codex-models.json", "src/main/assets/mcp-directory.json");into(layout.buildDirectory.dir("generated/runtimeAssets/$abi")) }
             copy { from("src/main/assets/harness-source.zip");into(layout.buildDirectory.dir("generated/runtimeAssets/$abi")) }
             copy { from(rootProject.file(".research/runtime/$abi.tgz"));rename { "baseline.tgz" };into(layout.buildDirectory.dir("generated/benchmarkAssets/$abi")) }
         }

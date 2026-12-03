@@ -37,7 +37,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -94,7 +93,6 @@ import app.hoshino.harness.ui.components.hairlineCard
 import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoShapes
 import app.hoshino.harness.ui.theme.HoshinoTheme
-import kotlinx.coroutines.delay
 
 /** 消息项回调集合 */
 data class MessageActions(
@@ -216,14 +214,6 @@ fun AttachmentThumb(name: String, kind: AttachmentKind, size: String, onRemove: 
             }
         }
     }
-}
-
-/** 局部计时：只有 [content] 这一小块随时钟重组。 */
-@Composable
-internal fun ElapsedLabel(startedAt: Long, periodMs: Long = 1000, content: @Composable (Long) -> Unit) {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(startedAt) { while (true) { now = System.currentTimeMillis(); delay(periodMs) } }
-    content(((now - startedAt) / 1000).coerceAtLeast(0))
 }
 
 // ------------------------------------------------------------ 助手
