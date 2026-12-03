@@ -1,0 +1,116 @@
+name: Publish Hoshino m2.35 from verified source
+on:
+  push:
+    branches: [codex/publish-m2.35]
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'sensei916/hoshino-harness-android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      SOURCE_COMMIT: 307888efa4d93f2531591061e42fb6b54838b8ec
+      APK: Hoshino-Harness-0.2.1-m2.35-arm64-v8a.apk
+      TAG: v0.2.1-m2.35
+    steps:
+      - name: Restore the existing release key
+        env:
+          RELEASE_KEYSTORE: ${{ secrets.HOSHINO_RELEASE_KEYSTORE }}
+          EXISTING_KEYSTORE: ${{ secrets.HOSHINO_DEBUG_KEYSTORE }}
+        run: |
+          set -euo pipefail
+          signing_key="${RELEASE_KEYSTORE:-$EXISTING_KEYSTORE}"
+          if test -z "$signing_key"; then
+            echo 'The update-compatible signing key is not configured for Actions.'
+            exit 1
+          fi
+          printf '%s' "$signing_key" | base64 --decode > "$RUNNER_TEMP/hoshino.keystore"
+          chmod 600 "$RUNNER_TEMP/hoshino.keystore"
+          printf 'HOSHINO_SIGNING_STORE=%s\n' "$RUNNER_TEMP/hoshino.keystore" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          ref: 307888efa4d93f2531591061e42fb6b54838b8ec
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Verify the release certificate before building
+        run: |
+          keytool -list -v -storepass android -keystore "$HOSHINO_SIGNING_STORE" |
+            tr -d ':' | grep -qi '6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502'
+      - name: Recover the verified runtime from the previous public release
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            'https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.31/Hoshino-Harness-0.2.1-m2.31-arm64-v8a.apk' \
+            -o "$RUNNER_TEMP/runtime-seed.apk"
+          echo "3377719e607dbb4b04f51b058c624b90bd3473092063525d1e62ee025d55f31a  $RUNNER_TEMP/runtime-seed.apk" | sha256sum --check
+          python3 - "$RUNNER_TEMP/runtime-seed.apk" <<'PY'
+          import hashlib, json, lzma, pathlib, sys, zipfile
+          root = pathlib.Path('app/src/main')
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              names = set(apk.namelist())
+              kernel = 'assets/kernel/arm64-v8a.txz'
+              manifest = json.loads(apk.read('assets/kernel/manifest.json'))
+              output = root / kernel
+              output.parent.mkdir(parents=True, exist_ok=True)
+              output.write_bytes(apk.read(kernel))
+              with lzma.open(output, 'rb') as handle:
+                  assert hashlib.file_digest(handle, 'sha256').hexdigest() == manifest['arm64-v8a']
+              (root / 'assets/kernel/manifest.json').write_text(json.dumps({'arm64-v8a': manifest['arm64-v8a']}))
+              files = ['lib/arm64-v8a/' + name for name in ('libproot.so', 'libproot-loader.so', 'libtalloc.so', 'libandroid-shmem.so')]
+              for name in files + sorted(n for n in names if n.startswith('assets/licenses/') and not n.endswith('/')):
+                  path = root / (name.replace('lib/', 'jniLibs/', 1) if name.startswith('lib/') else name)
+                  assert path.resolve().is_relative_to(root.resolve())
+                  path.parent.mkdir(parents=True, exist_ok=True)
+                  path.write_bytes(apk.read(name))
+          PY
+      - name: Build the pinned DSH adapter and verify source
+        run: |
+          npm --prefix node-host ci --ignore-scripts --no-audit --no-fund
+          npm --prefix node-host run build
+          mkdir -p node-host/dist/plugins/hoshino-mcp/vendor
+          cp plugins/hoshino-mcp/vendor/mcp-sdk.js node-host/dist/plugins/hoshino-mcp/vendor/
+          python3 tools/repack-kernel.py node-host/dist --with-self
+          python3 tools/package-source.py
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build and verify release APK
+        run: |
+          ./gradlew --no-daemon -x verifyKernelAssets :app:assembleArm64Fast
+          cp app/build/outputs/apk/arm64/fast/app-arm64-fast.apk "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK" |
+            grep -qi '6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502'
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" > "$RUNNER_TEMP/hoshino-badging"
+          grep -E "^package:.*name='dev.hoshino.app'.*versionCode='245'.*versionName='0.2.1-m2.35'" "$RUNNER_TEMP/hoshino-badging"
+          grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/hoshino-badging"
+          sha256sum "$APK" > "$APK.sha256"
+      - name: Create the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists. No files were replaced."
+            exit 1
+          fi
+          cat > "$RUNNER_TEMP/hoshino-notes.md" <<EOF
+          0.2.1-m2.35 · Android 10+ · arm64-v8a · versionCode 245
+
+          - 电脑会话使用原版 DSH 的连接协议，可用自有 HTTPS 或 SSH 隧道。
+          - 局域网或离线加密派单、结果文件、会话 PDF、虚拟屏录制与多机型后台引导。
+          - 沿用 m2.11 及之后的发行证书，支持覆盖安装。
+
+          源码提交：$SOURCE_COMMIT  
+          详细说明：[m2.35](https://github.com/$GITHUB_REPOSITORY/blob/$SOURCE_COMMIT/docs/m2.35-zero-cost.md)
+
+          真机 120Hz、厂商保活与系统权限行为需真机复测。构建不使用付费模型。
+          EOF
+          gh release create "$TAG" "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" \
+            --target "$SOURCE_COMMIT" --title "Hoshino Harness 0.2.1-m2.35" --notes-file "$RUNNER_TEMP/hoshino-notes.md" --latest
