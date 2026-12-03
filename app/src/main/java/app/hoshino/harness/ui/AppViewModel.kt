@@ -37,7 +37,12 @@ class AppViewModel : ViewModel() {
         _prefs.update { it.copy(themeMode = if (currentlyDark) ThemeMode.Light else ThemeMode.Dark) }
     fun setBodyScale(v: Float) = _prefs.update { it.copy(bodyScale = v) }
     fun setCodeScale(v: Float) = _prefs.update { it.copy(codeScale = v) }
-    fun setLanguage(v: String) = _prefs.update { it.copy(language = v) }
+    fun setLanguage(v: String): Boolean {
+        if (v == _prefs.value.language || v !in setOf("简体中文", "English")) return false
+        _prefs.update { it.copy(language = v) }
+        disk?.edit()?.putString("language", v)?.apply()
+        return true
+    }
     fun setDefaultTier(t: PermissionTier) { if(t in app.hoshino.harness.core.Hoshino.client.supportedPermissionTiers)_prefs.update { it.copy(defaultTier = t) } }
     fun setApprovalPolicy(p: ApprovalPolicy) = _prefs.update { it.copy(approvalPolicy = p) }
     fun setMotion(m: app.hoshino.harness.ui.theme.MotionLevel) = _prefs.update { it.copy(motion = m) }

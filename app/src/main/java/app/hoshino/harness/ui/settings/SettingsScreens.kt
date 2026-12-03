@@ -110,15 +110,40 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
                 HIcon(HIcons.ChevronRight, size = 16.dp, tint = HoshinoTheme.colors.text3)
             }
         }
-        SectionLabel("通用")
+        SectionLabel(stringResource(R.string.settings_general))
         GroupCard {
             ListRow("M2 · 自由配置", icon = HIcons.Sparkle, subtitle = "审批、模式、提示词、DSL、源码更新", showChevron = true, onClick = { onNavigate(Routes.M2) })
             Hairline()
-            ListRow(stringResource(R.string.settings_appearance), icon = HIcons.Palette, subtitle = "主题、字号、语言", showChevron = true, onClick = { onNavigate(Routes.APPEARANCE) })
+            ListRow(stringResource(R.string.settings_appearance), icon = HIcons.Palette, subtitle = stringResource(R.string.settings_appearance_detail), showChevron = true, onClick = { onNavigate(Routes.APPEARANCE) })
             Hairline()
             ListRow(stringResource(R.string.settings_models), icon = HIcons.Cpu, value = "${providers.size} 个供应商", showChevron = true, onClick = { onNavigate(Routes.MODELS) })
             Hairline()
             ListRow(stringResource(R.string.settings_presets), icon = HIcons.Sparkle, subtitle = "Standard / PTC / Minimal / Creator", showChevron = true, onClick = { onNavigate(Routes.PRESETS) })
+        }
+        SectionLabel(stringResource(R.string.settings_workspace))
+        GroupCard {
+            ListRow(stringResource(R.string.settings_trackers), icon = HIcons.Chart, showChevron = true, onClick = { onNavigate(Routes.WORKBENCH) })
+            Hairline()
+            ListRow(stringResource(R.string.settings_demonstration), icon = HIcons.Edit, showChevron = true, onClick = { onNavigate(Routes.DEMONSTRATION) })
+            Hairline()
+            ListRow(stringResource(R.string.settings_preferences), icon = HIcons.Edit, showChevron = true, onClick = { onNavigate(Routes.PREFERENCES) })
+            Hairline()
+            ListRow(stringResource(R.string.settings_usage), icon = HIcons.Chart, showChevron = true, onClick = { onNavigate(Routes.TOKEN_USAGE) })
+            Hairline()
+            ListRow(stringResource(R.string.settings_device_usage), icon = HIcons.Clock, showChevron = true, onClick = { onNavigate(Routes.DEVICE_USAGE) })
+            Hairline()
+            ListRow(stringResource(R.string.settings_assistant), icon = HIcons.Eye, showChevron = true, onClick = { onNavigate(Routes.ASSISTANT) })
+        }
+        // m2.32：Ultra 推理 = Max + 主代理派子代理并行；这里定并发上限与子代理保底等级（输入栏滑块选 Ultra 时生效）。
+        SectionLabel("推理等级 · Ultra")
+        val reasoningPrefs = remember { app.hoshino.harness.core.ReasoningPrefs(startupContext) }
+        var ultra by remember { mutableStateOf(reasoningPrefs.ultra()) }
+        GroupCard {
+            ListRow("子代理并发上限", subtitle = "Ultra 下同时运行的子代理数（1–5）；越多越快，也越费 token")
+            Segmented((1..5).toList(), ultra.concurrency, { "$it" }, { n -> ultra = ultra.copy(concurrency = n); reasoningPrefs.setUltra(ultra) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp))
+            Hairline()
+            ListRow("子代理保底推理等级", subtitle = "子代理不低于这一档；模型不支持推理参数时用深度思考提示词保底")
+            Segmented(app.hoshino.harness.core.SubagentFloor.entries, ultra.floor, { it.label }, { f -> ultra = ultra.copy(floor = f); reasoningPrefs.setUltra(ultra) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp))
         }
         SectionLabel("内核常驻")
         GroupCard{ListRow("开机与更新后预热",subtitle="后台保留本地内核，重新打开立即连接",trailing={HSwitch(prewarm,{value->prewarm=value;app.hoshino.harness.core.KernelPrewarm.set(startupContext,value)})})}
@@ -171,8 +196,9 @@ fun AppearanceScreen(app: AppViewModel, onBack: () -> Unit) {
     val prefs by app.prefs.collectAsStateWithLifecycle()
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
-    PageScaffold("外观", onBack) {
-        SectionLabel("动效强度")
+    val context = LocalContext.current
+    PageScaffold(stringResource(R.string.settings_appearance), onBack) {
+        SectionLabel(stringResource(R.string.appearance_motion))
         Segmented(
             options = MotionLevel.entries,
             selected = prefs.motion,
@@ -198,7 +224,7 @@ fun AppearanceScreen(app: AppViewModel, onBack: () -> Unit) {
                 }
             }
         }
-        SectionLabel("主题")
+        SectionLabel(stringResource(R.string.appearance_theme))
         Segmented(
             options = ThemeMode.entries,
             selected = prefs.themeMode,
@@ -206,22 +232,22 @@ fun AppearanceScreen(app: AppViewModel, onBack: () -> Unit) {
             onSelect = { app.setTheme(it) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
-        SectionLabel("正文字号 · ${(15 * prefs.bodyScale).toInt()}")
+        SectionLabel(stringResource(R.string.appearance_font_size, (15 * prefs.bodyScale).toInt()))
         Column(Modifier.padding(horizontal = 20.dp)) {
             HSlider(prefs.bodyScale, { app.setBodyScale(it) }, 0.87f..1.2f, steps = 3)
-            Text("今天想完成什么？这是正文预览。", style = t.body, color = c.text)
+            Text(stringResource(R.string.appearance_text_preview), style = t.body, color = c.text)
         }
-        SectionLabel("代码字号 · ${(13 * prefs.codeScale).toInt()}")
+        SectionLabel(stringResource(R.string.appearance_code_size, (13 * prefs.codeScale).toInt()))
         Column(Modifier.padding(horizontal = 20.dp)) {
             HSlider(prefs.codeScale, { app.setCodeScale(it) }, 0.85f..1.3f, steps = 3)
-            Text("$ ls -la  ·  编辑 Foo.kt +12 −3", style = t.code, color = c.text)
+            Text(stringResource(R.string.appearance_code_preview), style = t.code, color = c.text)
         }
-        SectionLabel("语言")
+        SectionLabel(stringResource(R.string.language_section))
         Segmented(
             options = listOf("简体中文", "English"),
             selected = prefs.language,
             label = { it },
-            onSelect = { app.setLanguage(it) },
+            onSelect = { if (app.setLanguage(it)) (context as? android.app.Activity)?.recreate() },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
     }

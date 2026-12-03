@@ -1,5 +1,9 @@
 package app.hoshino.harness.core
 
+import app.hoshino.harness.workbench.LocalWorkbench
+import app.hoshino.harness.workbench.LocalTrigger
+import app.hoshino.harness.workbench.triggerSessionId
+
 import android.content.Context
 import dev.hoshino.bridge.NativeKernel
 import dev.hoshino.bridge.ProviderStore
@@ -16,6 +20,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private val vault=ProviderStore(context)
     private val metadata=context.getSharedPreferences("m1-session-metadata",Context.MODE_PRIVATE)
+    private val reasoningPrefs=ReasoningPrefs(context)
     private val nativeCache=NativeSessionCache(context)
     private val cachedData=nativeCache.load()
     private val diskHistory=if(cachedData==null)OriginalSessionHistory.read(context)else emptyList()
@@ -57,7 +62,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     override val providers=providerRows.asStateFlow()
     private val routingRow=MutableStateFlow(ModelRouting())
     override val routing=routingRow.asStateFlow()
-    override val catalog=listOf(CatalogProvider("anthropic","Anthropic",ProviderProtocol.Anthropic,"https://api.anthropic.com"),CatalogProvider("openai","OpenAI",ProviderProtocol.OpenAICompatible,"https://api.openai.com/v1"),CatalogProvider("deepseek","DeepSeek",ProviderProtocol.OpenAICompatible,"https://api.deepseek.com/v1"),CatalogProvider("ollama","Ollama",ProviderProtocol.OpenAICompatible,"http://127.0.0.1:11434/v1"),CatalogProvider("custom","自定义供应商",ProviderProtocol.OpenAICompatible,""))
+    override val catalog = providerPresets
     private val probedSearch=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     init {
         // Upgrade from the retired Codex-CLI login: move the provider to the Responses route at api.openai.com/v1.
@@ -236,6 +241,10 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 // m2.27：悬浮层当前状态 + 最近 30 条事件（含形变帧耗时 morph out/in: frames/max/jank）。
                 .put("overlay",JSONObject().put("phase",app.hoshino.harness.phone.PhoneCapsule.state?.phase?.name ?: "NotAttached").put("recent",JSONArray(app.hoshino.harness.phone.OverlayLog.snapshot().takeLast(30))))
             "self-changed" -> {scope.launch {runCatching {refreshControl()}};return JSONObject()}
+            // m2.32：内核 reasoning_level 工具改推理等级 → 输入栏滑块跟着变（下一条消息起生效）。
+            "reasoning-level" -> {val level=ReasoningEffort.parse(body.optString("level"))?:error("unknown reasoning level");ReasoningBus.emit(ReasoningBus.Change(body.getString("sessionId"),level));return JSONObject().put("ok",true)}
+            // m2.32：Ultra 子代理进度 → 步骤流里的「子代理 · 名称」组（工具调用 id 换成本地步骤 id）。
+            "subagent-progress" -> {val sid=body.getString("sessionId");val tool=calls["$sid:${body.optString("callId")}"]?:body.optString("callId");publish(UltraProgress.event(sid,tool,body));return JSONObject()}
             "bridge-v1" -> return try{m2.handle(body)}catch(failure:Exception){JSONObject().put("ok",false).put("error",vault.redact(failure.message.orEmpty()).take(1200).ifBlank{"原生能力执行失败"})}
             "question" -> {
                 val sid=body.getString("sessionId");val id=UUID.randomUUID().toString();val answer=CompletableDeferred<String>();questions[id]=answer
@@ -247,6 +256,9 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             "app-knowledge" -> return app.hoshino.harness.phone.AppKnowledge.handle(context,body)
             "notifications" -> return app.hoshino.harness.phone.AgentNotifications.handle(context,body)
             "data" -> return app.hoshino.harness.phone.AgentData.handle(context,body)
+            "workbench" -> return withContext(Dispatchers.IO) {
+                LocalWorkbench.of(context).call(body.getString("action"), body)
+            }
             "mcp-config","mcp-secret","mcp-open-url" -> return mcpCallback(method,body)
             "intents" -> return app.hoshino.harness.phone.AgentIntents.handle(context,body)
             "tweaks" -> return app.hoshino.harness.phone.AgentTweaks.handle(context,body)
@@ -344,18 +356,27 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     private suspend fun durable(sid: String,event: JSONObject,replay:Boolean=false) {
         val seq=event.getInt("seq");if(!seen.getOrPut(sid) { mutableSetOf() }.add(seq))return
         val id="e:$seq";val data=event.optJSONObject("data") ?: return
+        val recordedAt = OriginalSessionHistory.time(event.opt("time")).takeIf { it > 0 }
         cachedRecords[sid]=(cachedRecords[sid].orEmpty().filterNot{it.optInt("seq")==seq}+event).takeLast(300)
         if(event.optString("type") in setOf("user/message","assistant/message")){val time=OriginalSessionHistory.time(event.opt("time"));sessionRows.update{rows->rows.map{if(it.id==sid)it.copy(updatedAt=time)else it}}}
         when(event.getString("type")) {
-            "turn/start" -> {if(!replay)M2SafeMode.recordRunningMemory(context);tokenTurns[sid]=TurnTokens(event.optLong("time",System.currentTimeMillis()));currentTurn[sid]=id;publish(HarnessEvent.TurnStarted(sid,id,OriginalSessionHistory.time(event.opt("time")).takeIf{it>0}?:System.currentTimeMillis()));sessionRows.update { list -> list.map { if(it.id==sid)it.copy(running=true) else it } } }
+            "turn/start" -> {
+                if (!replay) M2SafeMode.recordRunningMemory(context)
+                val at = recordedAt ?: System.currentTimeMillis()
+                tokenTurns[sid] = TurnTokens(at)
+                currentTurn[sid] = id
+                publish(HarnessEvent.TurnStarted(sid, id, at, replayed = replay))
+                sessionRows.update { list -> list.map { if (it.id == sid) it.copy(running = true) else it } }
+            }
             "turn/end" -> {
                 if(!replay)metadata.edit().remove("pending:$sid").apply()
-                currentTurn.remove(sid);callTurn.keys.removeIf{it.startsWith("$sid:")}
-                tokenTurns.remove(sid)?.takeIf{it.reported}?.let{u->publish(HarnessEvent.UsageReported(sid,id,Usage(u.input,u.output,u.cache,u.reasoning,(event.optLong("time",System.currentTimeMillis())-u.start).coerceAtLeast(0))))}
+                val turnId = currentTurn.remove(sid) ?: id
+                callTurn.keys.removeIf { it.startsWith("$sid:") }
+                tokenTurns.remove(sid)?.takeIf{it.reported}?.let{u->publish(HarnessEvent.UsageReported(sid,turnId,Usage(u.input,u.output,u.cache,u.reasoning,((recordedAt ?: System.currentTimeMillis()) - u.start).coerceAtLeast(0))))}
                 live.remove(sid)?.let { l -> if(l.text.isNotEmpty())publish(HarnessEvent.AssistantDone(sid,l.id));if(l.thinking.isNotEmpty())publish(HarnessEvent.ThinkingDone(sid,"r:${l.id}",android.os.SystemClock.elapsedRealtime()-l.started)) }
                 val reason=data.optJSONObject("reason")
                 if(!replay&&!AppSurface.foreground)M2Notifications.post(context,"Hoshino 任务"+if(reason?.optString("kind")=="error")"失败"else"完成","打开应用查看会话结果")
-                publish(HarnessEvent.TurnFinished(sid,id,reason?.optString("kind")=="aborted"))
+                publish(HarnessEvent.TurnFinished(sid, turnId, reason?.optString("kind") == "aborted", recordedAt))
                 sessionRows.update { list -> list.map { if(it.id==sid)it.copy(running=false) else it } }
                 scope.launch{persistCache()}
                 scope.launch{runCatching{api().rpc("session/list",JSONObject()).getJSONArray("items").rows().firstOrNull{it.optString("sessionId")==sid}?.optJSONObject("projections")?.optJSONObject("values")?.let{publishContext(sid,it)}}}
@@ -401,11 +422,11 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 }
             }
             "request/context" -> {data.optInt("contextWindow").takeIf{it>0}?.let{capacities[sid]=it;publish(HarnessEvent.ContextUsageChanged(sid,ContextUsage(0,it,emptyList())))}}
-            "tool/call" -> { val call=data.getString("callId");calls["$sid:$call"]=id;currentTurn[sid]?.let{callTurn["$sid:$call"]=it};val name=data.getString("name");publish(HarnessEvent.ToolCallStarted(sid,id,name,name,data.getString("arguments"),when(name){"bash","terminal" -> ToolKind.Bash;"write","edit" -> ToolKind.Edit;else -> ToolKind.Generic},autoApproved=approvalStates.value[sid]?.noApproval==true,callId=call));if(name=="bash")appendAgentTerminal(sid,"$ "+JSONObject(data.getString("arguments")).optString("command"),TerminalStream.Input) }
+            "tool/call" -> { val call=data.getString("callId");calls["$sid:$call"]=id;currentTurn[sid]?.let{callTurn["$sid:$call"]=it};val name=data.getString("name");publish(HarnessEvent.ToolCallStarted(sid,id,name,name,data.getString("arguments"),when(name){"bash","terminal" -> ToolKind.Bash;"write","edit" -> ToolKind.Edit;else -> ToolKind.Generic},autoApproved=approvalStates.value[sid]?.noApproval==true,callId=call, recordedAt = recordedAt.takeIf { replay }));if(name=="bash")appendAgentTerminal(sid,"$ "+JSONObject(data.getString("arguments")).optString("command"),TerminalStream.Input) }
             "tool/result" -> {
                 val result=data.getJSONObject("message");val callId=calls["$sid:${result.getString("toolCallId")}"] ?: return
                 publish(HarnessEvent.ToolCallOutput(sid,callId,content(result.optJSONArray("content"),"text")))
-                publish(HarnessEvent.ToolCallFinished(sid,callId,if(result.optBoolean("isError"))ToolStatus.Failed else ToolStatus.Success))
+                publish(HarnessEvent.ToolCallFinished(sid,callId,if(result.optBoolean("isError"))ToolStatus.Failed else ToolStatus.Success, at = recordedAt))
                 if(result.optString("toolName")=="bash" || terminalRows.value.any{it.id=="agent:$sid"})appendAgentTerminal(sid,content(result.optJSONArray("content"),"text"),if(result.optBoolean("isError"))TerminalStream.Error else TerminalStream.Output)
             }
         }
@@ -523,21 +544,56 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 dev.hoshino.bridge.KernelRecovery.Action.None -> throw cause
             }
         }
-    private suspend fun sendOnce(sessionId: String,text: String,attachments: List<Attachment>,options: TurnOptions) {
+    internal suspend fun dispatchLocalRule(rule: LocalTrigger, dispatchId: String) {
+        startKernel()
+        withTimeoutOrNull(45_000) { connection.first { it == ConnectionState.Connected } }
+            ?: error("内核尚未连接")
+        val model = providers.value.firstOrNull { it.id == rule.model.providerId && it.enabled }
+            ?.models?.firstOrNull { it.id == rule.model.modelId } ?: error("模型未配置")
+        val sessionId = triggerSessionId(dispatchId)
+        val client = api()
+        val found = client.rpc("session/list", JSONObject()).getJSONArray("items").rows().any { it.optString("sessionId") == sessionId }
+        if (!found) client.rpc("session/create", JSONObject().put("sessionId", sessionId).put("cwd", "/root/workspace"))
+        metadata.edit().putString("workspace:$sessionId", "ws-default").putString("preset:$sessionId", "standard")
+            .putString("tier:$sessionId", PermissionTier.WorkspaceWrite.key).apply()
+        client.follow(sessionId)
+        setApprovalMode(sessionId, ApprovalMode.Manual, ApprovalScope.Session)
+        if (!found) renameSession(sessionId, "触发器 · ${rule.name}")
+        val options = TurnOptions("standard", PermissionTier.WorkspaceWrite, rule.model, model.defaultEffort, false)
+        sendOnce(sessionId, rule.prompt, emptyList(), options, backgroundRequest = dispatchId)
+        runCatching { refreshSessions() }
+    }
+
+    private suspend fun sendOnce(
+        sessionId: String, text: String, attachments: List<Attachment>, options: TurnOptions,
+        backgroundRequest: String? = null,
+    ) {
         if(runtime.state.value.phase!="已连接"){
+            check(backgroundRequest == null) { "内核已离线" }
             val id="waiting:"+UUID.randomUUID();outbox.add(PendingKernelMessages.Pending(id,sessionId,text,attachments,options,workspaceRows.value.firstOrNull{it.id==sessionRows.value.firstOrNull{s->s.id==sessionId}?.workspaceId}?.path?:"/root/workspace"));Hoshino.store.enqueue(sessionId,QueuedMessage(id,text,attachments));persistCache();startKernel();return
         }
-        val client=api();activeSession=sessionId
+        val client=api();if (backgroundRequest == null) activeSession=sessionId
         val model=options.model ?: error("请先配置模型供应商")
         val provider=providers.value.first{it.id==model.providerId}
         metadata.edit().putString("session-provider:$sessionId",provider.id).apply()
         val modelInfo=provider.models.first{it.id==model.modelId}
-        val maxBudget=if(options.effort==ReasoningEffort.Max)maxOf(modelInfo.maxOutput,minOf(32768,(modelInfo.contextLength-1024).coerceAtLeast(modelInfo.maxOutput))) else modelInfo.maxOutput
-        // /models often omits capabilities. An explicit user effort is authoritative.
-        if(options.effort!=ReasoningEffort.Off && (!modelInfo.reasoning || maxBudget!=modelInfo.maxOutput || provider.protocol==ProviderProtocol.Anthropic && options.effort==ReasoningEffort.Max && modelInfo.defaultEffort!=ReasoningEffort.Max))
-            upsertProvider(provider.copy(models=provider.models.map{if(it.id==model.modelId)it.copy(reasoning=true,defaultEffort=options.effort,maxOutput=maxBudget) else it}))
+        // m2.32: Max and Ultra both run the model's top reasoning level (ReasoningMap). Models whose 推理 switch is off get no
+        // reasoning parameter at all — the kernel's deep-think prompt carries the level instead (plugins/hoshino-reasoning) —
+        // so a level no longer silently flips a non-reasoning model to reasoning=true (that 400'd on APIs without the field).
+        val top=options.effort==ReasoningEffort.Max||options.effort==ReasoningEffort.Ultra
+        val maxBudget=if(top&&modelInfo.reasoning)maxOf(modelInfo.maxOutput,minOf(32768,(modelInfo.contextLength-1024).coerceAtLeast(modelInfo.maxOutput))) else modelInfo.maxOutput
+        if(modelInfo.reasoning && (maxBudget!=modelInfo.maxOutput || provider.protocol==ProviderProtocol.Anthropic && top && modelInfo.defaultEffort!=ReasoningEffort.Max))
+            upsertProvider(provider.copy(models=provider.models.map{if(it.id==model.modelId)it.copy(defaultEffort=if(top)ReasoningEffort.Max else it.defaultEffort,maxOutput=maxBudget) else it}))
+        val wire=ReasoningMap.wireEffort(options.effort,modelInfo.reasoning,modelInfo.reasoningLevels)
+        val ultra=reasoningPrefs.ultra()
+        val localPreferences = withContext(Dispatchers.IO) {
+            LocalWorkbench.of(context).agentPreferences().map {
+                JSONObject().put("name", it.key).put("description", it.description)
+            }
+        }
         require(attachments.none{it.kind==AttachmentKind.Image || it.kind==AttachmentKind.Camera} || modelInfo.vision){"当前模型未开启视觉，请在模型设置开启或切换模型"}
-        control("session-options",JSONObject().put("sessionId",sessionId).put("tier",options.tier.key).put("planMode",options.planMode).put("mode",options.presetId).put("model",model.modelId))
+        control("session-options",JSONObject().put("sessionId",sessionId).put("tier",options.tier.key).put("planMode",options.planMode).put("mode",options.presetId).put("model",model.modelId)
+            .put("reasoning",options.effort.key).put("nativeReasoning",modelInfo.reasoning).put("wireEffort",wire ?: JSONObject.NULL).put("preferences", JSONArray(localPreferences)).put("ultraConcurrency",ultra.concurrency).put("ultraFloor",ultra.floor.key))
         // The kernel now holds this turn's tier; keep the local row in step so system-shell callbacks agree with it.
         if(sessionRows.value.firstOrNull{it.id==sessionId}?.tier!=options.tier)syncLocalTier(sessionId,options.tier)
         // A relay model whose hosted search was detected on Responses is served by its "<id>--responses" route (plugins/android-api/routes.ts).
@@ -548,11 +604,11 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         // dsh exposes no reasoning capability for a non-reasoning model; even
         // sending "off" then causes session/model-unavailable before any HTTP call.
         if(providerRows.value.firstOrNull{it.id==model.providerId}?.models?.firstOrNull{it.id==model.modelId}?.reasoning==true)
-            selection.put("reasoningEffort",options.effort.key)
+            selection.put("reasoningEffort",wire ?: "off")
         client.rpc("session/selectModel",selection)
         val content=promptContent(client,sessionId,text,attachments)
         metadata.edit().putBoolean("pending:$sessionId",true).apply()
-        try{client.rpc("session/prompt",JSONObject().put("sessionId",sessionId).put("requestId",pendingRequestIds[sessionId]?:UUID.randomUUID().toString()).put("mode","queue").put("content",content))}catch(failure:Exception){metadata.edit().remove("pending:$sessionId").apply();throw failure}
+        try{client.rpc("session/prompt",JSONObject().put("sessionId",sessionId).put("requestId",backgroundRequest ?: pendingRequestIds[sessionId] ?: UUID.randomUUID().toString()).put("mode","queue").put("content",content))}catch(failure:Exception){metadata.edit().remove("pending:$sessionId").apply();throw failure}
     }
     private fun persistCache(){runCatching{val keep=preferredSessionId?:activeSession;nativeCache.save(sessionRows.value,cachedRecords.filterKeys{it==keep},vault::redact)}}
     fun restoreVisibleCache(){runBlocking{withTimeout(2000){eventBus.subscriptionCount.first{it>0}};for((id,records)in cachedRecords.toMap()){for(event in records)runCatching{durable(id,event,true)};publishDeliveries(id)}}}
@@ -733,7 +789,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     }
     private fun readProviders(): List<Provider> = vault.list().map { p ->
         val m=p.metadata;val configured=m.optJSONArray("models")?.rows()?.associateBy { it.getString("id") }.orEmpty()
-        Provider(p.id,m.optString("name",p.id),m.optString("catalogId",p.id),if(p.type=="anthropic")ProviderProtocol.Anthropic else ProviderProtocol.OpenAICompatible,p.baseURL,if(vault.hasSecret(p.credentialRef)||p.type=="openai-codex"&&chatGptAuth.state.value.signedIn)"••••••••" else "",m.optJSONArray("headerRefs")?.rows()?.map { it.getString("name") to "••••••••" }.orEmpty(),m.optBoolean("enabled",true),p.models.map { id -> val d=configured[id];ModelInfo(id,d?.optString("displayName",id) ?: id,d?.optInt("contextLength",128000) ?: 128000,d?.optInt("maxOutput",4096) ?: 4096,d?.optBoolean("vision",false) ?: false,d?.optBoolean("reasoning",p.type=="anthropic") ?: (p.type=="anthropic"),runCatching { ReasoningEffort.valueOf(d?.optString("defaultEffort") ?: if(p.type=="anthropic")"Medium" else "Off") }.getOrDefault(ReasoningEffort.Off),d?.optString("webSearchMode","auto")?.ifBlank{"auto"} ?: "auto",d?.optString("webSearchMethod","").orEmpty()) })
+        Provider(p.id,m.optString("name",p.id),m.optString("catalogId",p.id),if(p.type=="anthropic")ProviderProtocol.Anthropic else ProviderProtocol.OpenAICompatible,p.baseURL,if(vault.hasSecret(p.credentialRef)||p.type=="openai-codex"&&chatGptAuth.state.value.signedIn)"••••••••" else "",m.optJSONArray("headerRefs")?.rows()?.map { it.getString("name") to "••••••••" }.orEmpty(),m.optBoolean("enabled",true),p.models.map { id -> val d=configured[id];ModelInfo(id,d?.optString("displayName",id) ?: id,d?.optInt("contextLength",128000) ?: 128000,d?.optInt("maxOutput",4096) ?: 4096,d?.optBoolean("vision",false) ?: false,d?.optBoolean("reasoning",p.type=="anthropic") ?: (p.type=="anthropic"),runCatching { ReasoningEffort.valueOf(d?.optString("defaultEffort") ?: if(p.type=="anthropic")"Medium" else "Off") }.getOrDefault(ReasoningEffort.Off),d?.optString("webSearchMode","auto")?.ifBlank{"auto"} ?: "auto",d?.optString("webSearchMethod","").orEmpty(),d?.optJSONArray("reasoningLevels")?.let{a->(0 until a.length()).map{a.optString(it)}.filter{it.isNotBlank()}}.orEmpty()) })
     }
     private fun priorModel(prior: StoredProvider?, id: String) = prior?.metadata?.optJSONArray("models")?.rows()?.firstOrNull { it.optString("id")==id }
     private fun chatGptOfflineModels()=JSONArray(context.assets.open("codex-models.json").bufferedReader().use{it.readText()})

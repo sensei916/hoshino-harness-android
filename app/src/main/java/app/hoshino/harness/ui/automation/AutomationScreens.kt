@@ -54,7 +54,7 @@ import app.hoshino.harness.ui.theme.HoshinoTheme
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SchedulesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
+fun SchedulesScreen(vm: ConfigViewModel, onBack: () -> Unit, onTriggers: (() -> Unit)? = null) {
     val schedules by vm.schedules.collectAsStateWithLifecycle()
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
@@ -69,6 +69,15 @@ fun SchedulesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
         })
     }) {
         Spacer(Modifier.height(12.dp))
+        if (onTriggers != null) app.hoshino.harness.ui.components.GroupCard {
+            app.hoshino.harness.ui.components.ListRow(
+                "设备事件触发器",
+                subtitle = "通知、Wi-Fi 和电量变化",
+                icon = HIcons.Clock,
+                showChevron = true,
+                onClick = onTriggers,
+            )
+        }
         if (schedules.isEmpty()) EmptyState("暂无定时任务", subtitle = "也可以在对话中输入 /schedule 创建", icon = HIcons.Clock)
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             schedules.forEach { s ->

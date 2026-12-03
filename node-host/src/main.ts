@@ -76,6 +76,8 @@ rows.push({ id: 'android-phone', name: resolve(plugins, 'android-phone', 'index.
 rows.push({ id: 'android-tweaks', name: resolve(plugins, 'android-tweaks', 'index.js') });
 // m2.31 MCP client (stdio + Streamable HTTP / legacy SSE), official SDK bundled in plugins/hoshino-mcp/vendor.
 rows.push({ id: 'hoshino-mcp', name: resolve(plugins, 'hoshino-mcp', 'index.js') });
+// m2.32 reasoning slider + Ultra: reasoning_level, subagent_batch (dsh native subagent runtime), deep-think prompt for models without a reasoning parameter.
+rows.push({ id: 'hoshino-reasoning', name: resolve(plugins, 'hoshino-reasoning', 'index.js') });
 // WP9-B context & loop quality: original dsh packages (locked version, unmodified) + Hoshino plugins.
 row('compaction-tool-result-pruner'); row('compaction-image-offload');
 rows.push({ id: 'compaction', name: resolve(plugins, 'hoshino-context', 'compaction.js'), config: { thresholdRatio: 0.7, headroomTokens: 4096, maxTokens: 8192, retainRatio: 0.16, compactionRetries: 1, maxOverflowRetries: 1 } });

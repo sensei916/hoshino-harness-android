@@ -1,0 +1,25 @@
+[
+  {
+    "name": "workspace_files",
+    "title": "工作区文件",
+    "description": "访问 Hoshino 工作区里的文件。首次连接会下载官方开源组件。",
+    "command": "npx",
+    "args": ["-y", "@modelcontextprotocol/server-filesystem@2.4.1", "/root/workspace"]
+  },
+  {
+    "name": "aws_knowledge",
+    "title": "AWS 文档",
+    "description": "搜索公开的 AWS 文档、指南和架构资料。",
+    "type": "http",
+    "url": "https://knowledge-mcp.global.api.aws"
+  },
+  {
+    "name": "github_readonly",
+    "title": "GitHub（只读）",
+    "description": "查看仓库、议题和拉取请求。需要你自己的 GitHub 访问令牌。",
+    "type": "http",
+    "url": "https://api.githubcopilot.com/mcp/",
+    "headers": {"X-MCP-Readonly": "true", "X-MCP-Toolsets": "issues,repos,pull_requests"},
+    "tokenRequired": true
+  }
+]

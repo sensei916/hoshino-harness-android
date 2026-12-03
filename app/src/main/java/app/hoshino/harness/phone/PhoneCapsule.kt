@@ -199,7 +199,7 @@ object PhoneCapsule {
             setTextColor(st.ink); typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL); textSize = 16f
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        private val elapsed = ui.caption(color = st.ink3).apply { setPadding(px(8), 0, 0, 0) }
+        private val elapsed = ui.caption(color = st.ink3).apply { fontFeatureSettings = "tnum"; setPadding(px(8), 0, 0, 0) }
         /** m2.19: Mika-style mini chat card. */
         private val chatLog = MiniChatLog()
         @Volatile private var capsuleSid: String? = null
@@ -789,7 +789,7 @@ object PhoneCapsule {
             if (needsYou && !lastNeedsYou) scheduleFade()
             lastNeedsYou = needsYou
             updateFace(needsYou)
-            model.taskActivity(s.status != PhoneTaskState.Status.Idle || turnRunning(), System.currentTimeMillis())
+            model.taskActivity(s.status != PhoneTaskState.Status.Idle || turnRunning(), android.os.SystemClock.elapsedRealtime())
             title.text = when (s.status) {
                 PhoneTaskState.Status.Working -> "正在操作 " + (s.app ?: "")
                 PhoneTaskState.Status.NeedsUser -> "需要你处理"
@@ -924,8 +924,18 @@ object PhoneCapsule {
 
         /** 用时（m2.27：预览帧率诊断行已删）。 */
         private fun tick() {
-            val now = System.currentTimeMillis()
-            elapsed.text = model.elapsedMs(now)?.let { BallPanelModel.formatElapsed(it) }.orEmpty()
+            val state = currentSid()?.let { Hoshino.store.state(it).value }
+            val turn = state?.turnMarks?.lastOrNull()
+            val start = state?.pendingTurn?.elapsedStart ?: turn?.elapsedStart
+            val text = if (state?.running == true && start != null) {
+                app.hoshino.harness.core.formatLiveElapsed(
+                    app.hoshino.harness.core.elapsedSince(start, android.os.SystemClock.elapsedRealtime()),
+                )
+            } else {
+                (model.elapsedMs(android.os.SystemClock.elapsedRealtime()) ?: turn?.elapsedMs)
+                    ?.let { app.hoshino.harness.core.formatLiveElapsed(it) }.orEmpty()
+            }
+            if (elapsed.text != text) elapsed.text = text
         }
 
         private fun showTakeover(on: Boolean) {
@@ -1310,6 +1320,7 @@ object PhoneCapsule {
         private var morphAnim: android.animation.ValueAnimator? = null
         /** 形变进度：0 = 球，1 = 卡片（弹簧过冲时略大于 1）。 */
         private var morphP = 1f
+        private var morphVelocity = 0f
         private var morphing = false
         private var morphOpening = true
         /** 每次形变加一；超时兜底只处理自己那一次。 */
@@ -1336,63 +1347,64 @@ object PhoneCapsule {
             val ball = ballBox()
             val s = CapsuleMorph.shape(ball, cardLocalBox(), p)
             shell.setShape(s, CapsuleMorph.radius(cardCorner, p, s), CapsuleMorph.fill(st.ball, st.card, p), dot.labelText, CapsuleMorph.labelAlpha(p))
-            val a = CapsuleMorph.contentAlpha(p, morphOpening)
+            val a = CapsuleMorph.contentAlpha(p)
             card.alpha = a; grips.alpha = a
         }
 
-        /** 吐出：从当前进度（球 = 0）按弹簧走到 1，带初速度 [v0]。 */
-        private fun spitOut(v0: Float) {
-            morphAnim?.cancel(); morphAnim = null
-            val resp = CapsuleMorph.response(st.motion)
-            if (resp <= 0f) { endExpand(); return }
-            val spring = CapsuleMorph.Spring(morphP, 1f, v0, resp)
-            val secs = spring.settleSeconds().coerceAtLeast(0.016f)
-            morphing = true; morphOpening = true
+        private fun springMorph(target: Float, initialVelocity: Float, end: () -> Unit) {
+            val opening = target == 1f
+            val from = if (morphing) morphP else 1f
+            val velocity = if (morphAnim?.isRunning == true) morphVelocity else initialVelocity
+            morphAnim?.cancel()
+            val response = CapsuleMorph.response(st.motion) * if (opening) 1f else 0.75f
+            if (response <= 0f || !cardFrame.isAttachedToWindow) {
+                end()
+                return
+            }
+            val damping = if (opening) CapsuleMorph.DAMPING else 0.96f
+            val spring = CapsuleMorph.Spring(from, target, velocity, response, damping)
+            val seconds = spring.settleSeconds().coerceAtLeast(0.016f)
+            val millis = (seconds * 1000).toLong()
+            morphing = true
+            morphOpening = opening
             updateTouchRegion()
-            val gen = ++morphGen
-            morphAnim = android.animation.ValueAnimator.ofFloat(0f, secs).apply {
-                duration = (secs * 1000).toLong(); interpolator = linear
-                addUpdateListener { applyMorph(spring.value(it.animatedValue as Float)) }
+            val generation = ++morphGen
+            fun finish() {
+                morphVelocity = 0f
+                applyMorph(target)
+                end()
+            }
+            morphAnim = android.animation.ValueAnimator.ofFloat(0f, seconds).apply {
+                duration = millis
+                interpolator = linear
+                addUpdateListener {
+                    val time = it.animatedValue as Float
+                    morphVelocity = spring.velocity(time)
+                    applyMorph(spring.value(time).coerceIn(0f, 1.05f))
+                }
                 addListener(object : android.animation.AnimatorListenerAdapter() {
                     private var cancelled = false
                     override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
-                    override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelled && gen == morphGen) endExpand() }
+                    override fun onAnimationEnd(a: android.animation.Animator) {
+                        if (!cancelled && generation == morphGen) finish()
+                    }
                 })
                 start()
             }
-            // 悬浮窗偶尔拿不到后续帧（Mika #323 同类问题）：超时直接落位，卡片不会停在半开。
-            scope.launch { delay((secs * 1000).toLong() + 500); if (gen == morphGen && morphing && morphOpening && morphAnim?.isRunning != true) endExpand() }
+            scope.launch {
+                delay(millis + 500)
+                if (generation == morphGen && morphing && morphAnim?.isRunning != true) finish()
+            }
         }
 
         private fun endExpand() {
             if (morphFrames.frames > 0) { OverlayLog.add(morphFrames.summary("morph out")); morphFrames.reset() }
             overlay.on(OverlayState.Event.Settled)
-            morphing = false; morphP = 1f
-            card.alpha = 1f; grips.alpha = 1f
+            morphing = false
+            morphP = 1f
+            card.alpha = 1f
+            grips.alpha = 1f
             stageSettle()
-        }
-
-        /** 吸入：从当前进度按三次方加速曲线收进球心（内容先淡出，末段加速被吞没），[end] 在形状正好等于球时调用。 */
-        private fun swallow(end: () -> Unit) {
-            morphAnim?.cancel(); morphAnim = null
-            val from = if (morphing) morphP.coerceIn(0f, 1.05f) else 1f
-            val ms = CapsuleMorph.swallowMs(from.coerceAtMost(1f), st.motion)
-            if (ms <= 0L || !cardFrame.isAttachedToWindow) { end(); return }
-            stageFullOn()
-            morphing = true; morphOpening = false
-            updateTouchRegion()
-            val gen = ++morphGen
-            morphAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = ms; interpolator = linear
-                addUpdateListener { applyMorph(CapsuleMorph.swallow(from, it.animatedValue as Float)) }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    private var cancelled = false
-                    override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
-                    override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelled && gen == morphGen) { morphP = 0f; end() } }
-                })
-                start()
-            }
-            scope.launch { delay(ms + 500); if (gen == morphGen && morphing && !morphOpening && morphAnim?.isRunning != true) { morphP = 0f; end() } }
         }
 
         private fun removeStage() {
@@ -1422,21 +1434,21 @@ object PhoneCapsule {
             stageFullOn()
             if (reuse) {
                 cardAdded = true
-                if (animate) spitOut(0f) else endExpand()
+                if (animate) springMorph(1f, 0f, ::endExpand) else endExpand()
             } else {
                 if (animate) { morphing = true; morphOpening = true; applyMorph(0f) } else { morphing = false; card.alpha = 1f; grips.alpha = 1f; layoutCard() }
                 runCatching { wm.addView(cardFrame, cardParams); cardAdded = true }
                 if (!cardAdded) { showBall(instant = true); return }
                 if (animate) {
                     // 新窗口第一帧（形状 = 球，与球重合）画完，再把球藏起、开始吐出：交接那一帧看不出两样东西。
-                    cardFrame.post { cardFrame.postOnAnimation { if (cardAdded && morphing) { dot.face = 0f; spitOut(CapsuleMorph.EXPAND_V0) } } }
+                    cardFrame.post { cardFrame.postOnAnimation { if (cardAdded && morphing && morphOpening && morphAnim?.isRunning != true) { dot.face = 0f; springMorph(1f, CapsuleMorph.EXPAND_V0, ::endExpand) } } }
                 } else { dot.face = 0f; endExpand() }
             }
             // 窗口挂上后第一时间把可触摸区收到卡片（Android 14+，否则铺满的透明舞台会挡住下面的 App）。
             cardFrame.post { updateTouchRegion() }
             bindPreview()
             tickJob?.cancel()
-            tickJob = scope.launch { while (isActive) { tick(); delay(1_000) } }
+            tickJob = scope.launch { while (isActive) { tick(); delay(100) } }
         }
 
         /**
@@ -1467,7 +1479,8 @@ object PhoneCapsule {
                 updateTouchRegion()
                 // 吸进球心；形状正好变成球的那一帧，球原地出现（不淡入），下一帧摘掉卡片窗口。
                 if (st.motion > 0f && cardFrame.isAttachedToWindow) {
-                    swallow { if (!cardAdded) { showBall(instant = true); cardFrame.postOnAnimation { if (!cardAdded) removeStage() } } }
+                    stageFullOn()
+                    springMorph(0f, -2f) { if (!cardAdded) { showBall(instant = true); cardFrame.postOnAnimation { if (!cardAdded) removeStage() } } }
                 } else { removeStage(); showBall(instant = true) }
             }
             model.takeoverChanged(controller.manual.active.value != null)

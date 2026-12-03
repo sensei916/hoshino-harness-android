@@ -2,12 +2,14 @@ package app.hoshino.harness.ui.settings
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -117,13 +119,17 @@ fun ModelsScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (String) -
 
     if (catalog) {
         HSheet(onDismiss = { catalog = false }, title = "添加供应商") {
-            vm.client.catalog.forEach { cp ->
-                ListRow(
-                    cp.name,
-                    subtitle = if (cp.baseUrl.isBlank()) "自定义 Base URL" else "${cp.protocol.label} · ${cp.baseUrl}",
-                    showChevron = true,
-                    onClick = { catalog = false; onNavigate(Routes.newProvider(cp.id)) },
-                )
+            var query by remember { mutableStateOf("") }
+            HTextField(query, { query = it }, Modifier.padding(horizontal = 20.dp), label = "搜索供应商")
+            Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
+                vm.client.catalog.filter { it.name.contains(query, ignoreCase = true) || it.id.contains(query, ignoreCase = true) }.forEach { cp ->
+                    ListRow(
+                        cp.name,
+                        subtitle = if (cp.baseUrl.isBlank()) "自定义 Base URL" else "${cp.protocol.label} · ${cp.baseUrl}",
+                        showChevron = true,
+                        onClick = { catalog = false; onNavigate(Routes.newProvider(cp.id)) },
+                    )
+                }
             }
         }
     }
@@ -364,7 +370,7 @@ private fun ModelEditSheet(
             Column {
                 Text("默认推理等级", style = t.caption, color = c.text2)
                 Spacer(Modifier.height(6.dp))
-                Segmented(ReasoningEffort.entries, effort, { it.label }, { effort = it }, Modifier.fillMaxWidth(), enabled = reasoning)
+                Segmented(ReasoningEffort.modelDefaults, effort, { it.label }, { effort = it }, Modifier.fillMaxWidth(), enabled = reasoning)
             }
             Column {
                 // Model-hosted web search: preferred over Hoshino's own search tool, which stays as the fallback.

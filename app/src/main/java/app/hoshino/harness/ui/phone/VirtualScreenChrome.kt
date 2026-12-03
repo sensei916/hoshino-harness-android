@@ -2,7 +2,6 @@ package app.hoshino.harness.ui.phone
 
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -43,26 +42,24 @@ object VirtualScreenChrome {
      */
     @Volatile var origin: TransformOrigin = TransformOrigin(0.5f, 0.12f)
 
-    /** 页面进入：从 [origin] 0.6→1 放大 + 淡入（透明度两倍速），240ms 减速——与悬浮卡展开同一组参数（[OverlayMotion]）。 */
+    /** The layer scales around the source anchor; Compose retains the current velocity on interruption. */
     fun enter(level: MotionLevel): EnterTransition =
         if (!level.enabled) EnterTransition.None
-        else scaleIn(tween(HoshinoMotion.ms(level, OverlayMotion.IN_MS.toInt()), easing = HoshinoMotion.Decelerate), initialScale = OverlayMotion.FROM_SCALE, transformOrigin = origin) +
-            fadeIn(tween(HoshinoMotion.ms(level, OverlayMotion.IN_MS.toInt() / 2), easing = HoshinoMotion.Decelerate))
+        else scaleIn(HoshinoMotion.pageSpring(level), initialScale = OverlayMotion.FROM_SCALE, transformOrigin = origin) +
+            fadeIn(HoshinoMotion.spring(level, stiffness = HoshinoMotion.CONTROL_STIFFNESS, damping = 1f))
 
-    /** 返回：缩回 [origin]，180ms 加速（淡出在后半段才走完）。 */
+    /** An interrupted return follows the same spring and anchor. */
     fun exit(level: MotionLevel): ExitTransition =
         if (!level.enabled) ExitTransition.None
-        else scaleOut(tween(HoshinoMotion.ms(level, OverlayMotion.OUT_MS.toInt()), easing = Accelerate), targetScale = OverlayMotion.FROM_SCALE, transformOrigin = origin) +
-            fadeOut(tween(HoshinoMotion.ms(level, OverlayMotion.OUT_MS.toInt()), easing = Accelerate))
+        else scaleOut(HoshinoMotion.pageSpring(level), targetScale = OverlayMotion.FROM_SCALE, transformOrigin = origin) +
+            fadeOut(HoshinoMotion.spring(level, stiffness = HoshinoMotion.CONTROL_STIFFNESS, damping = 1f))
 
     /** 底下的对话页：不滑走，只轻轻压暗，让「放大」成为唯一的运动。 */
     fun under(level: MotionLevel): ExitTransition =
-        if (!level.enabled) ExitTransition.None else fadeOut(tween(HoshinoMotion.ms(level, OverlayMotion.IN_MS.toInt())), targetAlpha = 0.9f)
+        if (!level.enabled) ExitTransition.None else fadeOut(HoshinoMotion.pageSpring(level), targetAlpha = 0.9f)
 
     fun underReturn(level: MotionLevel): EnterTransition =
-        if (!level.enabled) EnterTransition.None else fadeIn(tween(HoshinoMotion.ms(level, OverlayMotion.OUT_MS.toInt())), initialAlpha = 0.9f)
-
-    private val Accelerate = androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 1f, 1f)
+        if (!level.enabled) EnterTransition.None else fadeIn(HoshinoMotion.pageSpring(level), initialAlpha = 0.9f)
 
     /** 状态色：干活 = 强调蓝，要你 / 你在操作 / 等解锁 = 橙，空闲 = 三级灰。 */
     fun statusColor(c: HoshinoColors, s: PhoneTaskState.Status, manual: Boolean): Color = when {

@@ -51,6 +51,8 @@ sealed interface ChatRow {
         val startedAt: Long = 0L,
         val finishedAt: Long = 0L,
         val durationMs: Long = 0L,
+        val elapsedStart: Long? = null,
+        val measuredDuration: Long? = null,
     ) : ChatRow {
         override val key get() = "p:$turnKey"
         override val contentType get() = "process"
@@ -86,7 +88,10 @@ class TurnPresenter {
     private class Entry(val collapse: Boolean, val files: List<DeliveredFile>, val timing: Timing, val presentation: TurnPresentation)
 
     /** 本轮是否在跑、开始/结束时刻（参与缓存判定：轮次结束时条目实例可能不变，但要从「进行中」变成折叠）。 */
-    data class Timing(val live: Boolean = false, val startedAt: Long = 0L, val finishedAt: Long = 0L)
+    data class Timing(
+        val live: Boolean = false, val startedAt: Long = 0L, val finishedAt: Long = 0L,
+        val elapsedStart: Long? = null, val measuredDuration: Long? = null,
+    )
 
     private var cache = IdentityHashMap<TurnItems, Entry>()
     private var lastDeliveries: List<DeliveredFile>? = null
@@ -113,12 +118,25 @@ class TurnPresenter {
         val out = ArrayList<TurnPresentation>(turns.size)
         // 一组可能对应多个 dsh 轮次（插话）：开始取最早，结束取最晚。
         val marksByGroup = HashMap<String, TurnMark>(state.turnMarks.size * 2)
-        for (m in state.turnMarks) { val o = marksByGroup[m.groupKey]; marksByGroup[m.groupKey] = if (o == null) m else o.copy(startedAt = minOf(o.startedAt, m.startedAt), finishedAt = maxOf(o.finishedAt, m.finishedAt)) }
+        for (mark in state.turnMarks) {
+            val previous = marksByGroup[mark.groupKey]
+            marksByGroup[mark.groupKey] = if (previous == null) mark else previous.copy(
+                startedAt = minOf(previous.startedAt, mark.startedAt),
+                finishedAt = maxOf(previous.finishedAt, mark.finishedAt),
+                elapsedStart = mark.elapsedStart ?: previous.elapsedStart,
+                elapsedMs = if (previous.elapsedMs != null && mark.elapsedMs != null) previous.elapsedMs + mark.elapsedMs else null,
+            )
+        }
         val lastKey = turns.lastOrNull()?.key
         for (group in turns) {
             val files = placement[group.key].orEmpty()
             val mark = marksByGroup[group.key]
-            val timing = Timing(state.running && group.key == lastKey, mark?.startedAt ?: 0L, if (state.running && group.key == lastKey) 0L else mark?.finishedAt ?: 0L)
+            val live = state.running && group.key == lastKey
+            val timing = Timing(
+                live, mark?.startedAt ?: 0L, if (live) 0L else mark?.finishedAt ?: 0L,
+                if (live) state.pendingTurn?.elapsedStart ?: mark?.elapsedStart else null,
+                if (live) null else mark?.elapsedMs,
+            )
             val hit = cache[group]
             val entry = if (hit != null && hit.collapse == collapseApprovals && hit.files == files && hit.timing == timing) hit
             else Entry(collapseApprovals, files, timing, reuseRows(previousByKey[group.key], presentTurn(group, files, collapseApprovals, timing)).also { turnsComputed++ })
@@ -168,7 +186,7 @@ class TurnPresenter {
             val usage = finals.filterIsInstance<ChatItem.UsageFooter>().lastOrNull()?.usage?.durationMs ?: 0L
             val rows = ArrayList<ChatRow>(items.size + 2)
             user?.let { rows.add(ChatRow.UserRow(group.key, it)) }
-            if (process.any { it !is ChatItem.Notice } || timing.live && user != null) rows.add(ChatRow.ProcessRow(group.key, process, waiting, timing.live, timing.startedAt, timing.finishedAt, usage))
+            if (process.any { it !is ChatItem.Notice } || timing.live && user != null) rows.add(ChatRow.ProcessRow(group.key, process, waiting, timing.live, timing.startedAt, timing.finishedAt, usage, timing.elapsedStart, timing.measuredDuration))
             else process.forEach { rows.add(ChatRow.ItemRow(group.key, it)) }
             // 文件卡紧跟最终回答，在用量脚注之前。
             var filesPlaced = files.isEmpty()

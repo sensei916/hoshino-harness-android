@@ -23,6 +23,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 /**
  * m2.21 动效强度（设置 → 外观 → 动效强度；AI 也可通过界面定制工具写 tokens.motion = off/subtle/standard/rich）。
@@ -128,14 +129,15 @@ fun Modifier.appear(index: Int = 0, distance: Dp = 14.dp, key: Any? = null): Mod
     val progress = remember(key) { Animatable(if (played.value) 1f else 0f) }
     LaunchedEffect(key) {
         if (!played.value) {
-            progress.animateTo(1f, HoshinoMotion.tween(level, HoshinoMotion.ENTER_MS, HoshinoMotion.EaseOutQuint, delay = 45 * index.coerceAtMost(8)))
+            delay((45L * index.coerceIn(0, 8) * level.durationScale).toLong())
+            progress.animateTo(1f, HoshinoMotion.pageSpring(level))
             played.value = true
         }
     }
     val dy = distance * level.distanceScale
     graphicsLayer {
         val p = progress.value
-        alpha = p
+        alpha = p.coerceIn(0f, 1f)
         translationY = (1f - p) * dy.toPx()
         if (level == MotionLevel.Rich) { val sc = 0.97f + 0.03f * p; scaleX = sc; scaleY = sc }
     }
@@ -164,16 +166,16 @@ object MotionTokens {
 }
 
 /**
- * 展开内容出现：淡入 + 自上 4dp 落下（[MotionTokens.SHORT]，减速）。每次进入组合播一次，只动 graphicsLayer，不动高度。
+ * 展开内容出现：淡入 + 自上 4dp 落下（[MotionTokens.SHORT]，减速）。每次进入组合以弹簧播放，只动 graphicsLayer，不动高度。
  */
 fun Modifier.reveal(): Modifier = composed {
     val level = LocalMotion.current
     if (!level.enabled) return@composed this
     val p = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { p.animateTo(1f, HoshinoMotion.tween(level, MotionTokens.SHORT, MotionTokens.Enter)) }
+    LaunchedEffect(Unit) { p.animateTo(1f, HoshinoMotion.spring(level, stiffness = HoshinoMotion.CONTROL_STIFFNESS, damping = 0.92f)) }
     graphicsLayer {
         val v = p.value
-        alpha = v
+        alpha = v.coerceIn(0f, 1f)
         translationY = (v - 1f) * MotionTokens.RevealDistance.toPx()
     }
 }
@@ -181,6 +183,6 @@ fun Modifier.reveal(): Modifier = composed {
 /** 展开箭头：0°（收起，朝右）→ 90°（展开，朝下），在 draw 阶段读角度，不重组。 */
 fun Modifier.disclosure(open: Boolean): Modifier = composed {
     val level = LocalMotion.current
-    val angle by animateFloatAsState(if (open) 90f else 0f, HoshinoMotion.tween(level, MotionTokens.QUICK + 60, HoshinoMotion.Standard), label = "disclosure")
+    val angle by animateFloatAsState(if (open) 90f else 0f, HoshinoMotion.spring(level, stiffness = HoshinoMotion.CONTROL_STIFFNESS, damping = 0.92f), label = "disclosure")
     graphicsLayer { rotationZ = angle }
 }

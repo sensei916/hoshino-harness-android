@@ -154,6 +154,10 @@ class ChatViewModel : ViewModel() {
                 }
             }
         }
+        // m2.32：AI 用 reasoning_level 改了推理等级 → 当前会话的滑块跟着变（下一条消息起按新档发）。
+        viewModelScope.launch(errors) {
+            app.hoshino.harness.core.ReasoningBus.changes.collect { ch -> if (ch.sessionId == _currentId.value || _currentId.value == null) setEffort(ch.level) }
+        }
         // 首次出现模型时自动选中主对话模型
         viewModelScope.launch(errors) {
             combine(client.providers, client.routing) { p, r -> p to r }.collect { (p, r) ->

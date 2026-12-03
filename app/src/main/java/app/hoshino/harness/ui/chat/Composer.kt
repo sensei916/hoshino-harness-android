@@ -291,7 +291,7 @@ fun Composer(
                     UsageRing(contextFraction, size = 18.dp)
                 }
                 if (voice != null) VoiceMicButton(voice, onVoiceProblem)
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(2.dp))
                 val canSend = value.text.isNotBlank() || state.attachments.isNotEmpty()
                 val showStop = running && !canSend
                 // m2.21：发送键可发时变强调色并弹簧放大一下；按压缩放。
@@ -300,13 +300,16 @@ fun Composer(
                 val sendInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 Box(
                     Modifier
-                        .size(36.dp)
+                        // m2.32：Max / Ultra 时发送键外一圈细环（Max 蓝、Ultra 彩色），静态绘制。
+                        .size(40.dp)
+                        .reasoningRing(state.effort, c.accent)
+                        .padding(2.dp)
                         .graphicsLayer { scaleX = sendScale; scaleY = sendScale }
                         .pressScale(sendInteraction, 0.85f)
                         .clip(CircleShape)
                         .background(sendBg)
                         .clickable(sendInteraction, androidx.compose.foundation.LocalIndication.current, enabled = showStop || canSend) { if (showStop) onStop() else onSend() }
-                        .semantics { contentDescription = if (showStop) "停止" else "发送" },
+                        .semantics { contentDescription = (if (showStop) "停止" else "发送") + if (state.effort == app.hoshino.harness.core.ReasoningEffort.Ultra) "（Ultra 推理）" else if (state.effort == app.hoshino.harness.core.ReasoningEffort.Max) "（Max 推理）" else "" },
                     contentAlignment = Alignment.Center,
                 ) {
                     HIcon(

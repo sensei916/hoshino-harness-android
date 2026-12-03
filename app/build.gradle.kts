@@ -4,7 +4,7 @@ android {
     compileSdk { version = release(37) { minorApiLevel = 0 } }
     defaultConfig {
         applicationId = "dev.hoshino.app"; minSdk = 29; targetSdk = 37
-        versionCode = 241; versionName = "0.2.1-m2.31"
+        versionCode = 245; versionName = "0.2.1-m2.35"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // 仪器测试默认针对 debug；真机手机基准（tools/phone-bench）要量不可调试的 fast 包：-Phoshino.testBuildType=fast。
@@ -69,6 +69,7 @@ dependencies {
     implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     implementation("androidx.navigation:navigation-compose:2.9.5")
+    implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.ui:ui-tooling-preview")
     // m2.8 phone OCR (PL1, open source, MIT): ONNX Runtime runs PaddleOCR PP-OCRv4 (Apache-2.0) models downloaded on demand.
@@ -108,6 +109,8 @@ val stageRuntimeAssets by tasks.registering {
     dependsOn(verifyKernelAssets)
     inputs.dir("src/main/assets/kernel");inputs.dir("src/main/assets/licenses")
     inputs.file(rootProject.file("THIRD_PARTY.md"))
+    inputs.file("src/main/assets/mcp-directory.json")
+    inputs.files("src/main/assets/harness-source.zip")
     outputs.dir(layout.buildDirectory.dir("generated/runtimeAssets"));outputs.dir(layout.buildDirectory.dir("generated/benchmarkAssets"))
     doLast {
         for(abi in listOf("arm64-v8a","x86_64")) {
@@ -115,7 +118,7 @@ val stageRuntimeAssets by tasks.registering {
             copy { from("src/main/assets/licenses/$abi");into(layout.buildDirectory.dir("generated/runtimeAssets/$abi/licenses")) }
             copy { from(rootProject.file("licenses"));into(layout.buildDirectory.dir("generated/runtimeAssets/$abi/licenses")) }
             copy { from(rootProject.file("THIRD_PARTY.md"));into(layout.buildDirectory.dir("generated/runtimeAssets/$abi/licenses")) }
-            copy { from("src/main/assets/codex-models.json");into(layout.buildDirectory.dir("generated/runtimeAssets/$abi")) }
+            copy { from("src/main/assets/codex-models.json", "src/main/assets/mcp-directory.json");into(layout.buildDirectory.dir("generated/runtimeAssets/$abi")) }
             copy { from("src/main/assets/harness-source.zip");into(layout.buildDirectory.dir("generated/runtimeAssets/$abi")) }
             copy { from(rootProject.file(".research/runtime/$abi.tgz"));rename { "baseline.tgz" };into(layout.buildDirectory.dir("generated/benchmarkAssets/$abi")) }
         }

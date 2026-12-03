@@ -2,7 +2,7 @@
 <!-- m2.8 phone control (PH3, CU1). Reads and operates apps only on the agent's own display while a task runs, reads the main
      screen only when the user double-taps the capsule, and hosts the capsule overlay. isAccessibilityTool=false: this is an agent, not an assistive tool. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged|typeViewScrolled|typeViewFocused|typeViewTextChanged|typeViewClicked"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged|typeViewScrolled|typeViewFocused|typeViewTextChanged|typeViewClicked|typeViewLongClicked"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds|flagIncludeNotImportantViews"
     android:canPerformGestures="true"

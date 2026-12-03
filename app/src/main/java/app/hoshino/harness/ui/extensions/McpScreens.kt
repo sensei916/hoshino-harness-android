@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,6 +25,8 @@ import app.hoshino.harness.core.McpServer
 import app.hoshino.harness.core.McpStatus
 import app.hoshino.harness.mcp.McpConfig
 import app.hoshino.harness.mcp.McpMode
+import app.hoshino.harness.mcp.McpDirectoryEntry
+import app.hoshino.harness.mcp.parseMcpDirectory
 import app.hoshino.harness.ui.ConfigViewModel
 import app.hoshino.harness.ui.components.BtnStyle
 import app.hoshino.harness.ui.components.EmptyState
@@ -82,6 +85,7 @@ fun McpScreen(vm: ConfigViewModel, onBack: () -> Unit, onOpen: (String) -> Unit 
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
     var adding by remember { mutableStateOf(false) }
+    var directory by remember { mutableStateOf(false) }
     CollectToasts(vm)
     PollMcp(vm)
     PageScaffold("MCP 服务器", onBack, actions = { if (servers.isNotEmpty()) IconBtn(HIcons.Plus, "添加服务器", { adding = true }) }) {
@@ -105,13 +109,88 @@ fun McpScreen(vm: ConfigViewModel, onBack: () -> Unit, onOpen: (String) -> Unit 
             }
         }
         Spacer(Modifier.height(12.dp))
+        GroupCard {
+            ListRow(
+                "精选服务器",
+                subtitle = "从常用工具开始，安装时可确认访问范围",
+                icon = HIcons.Plug,
+                showChevron = true,
+                onClick = { directory = true },
+            )
+        }
         Text(
-            "MCP 工具以「mcp__服务器__工具」提供给 AI，默认每次调用需你审批；在服务器详情里设为信任后免审批。远程只允许 https 公网地址（http 仅限本机），不连接局域网地址。AI 也可以用 mcp_add 帮你添加。",
+            "工具调用默认需要你的批准。可在服务器详情里管理工具与审批。",
             style = t.footnote, color = c.text3, modifier = Modifier.padding(horizontal = 32.dp),
         )
         Spacer(Modifier.height(24.dp))
     }
     if (adding) AddMcpSheet(vm, onDone = { adding = false })
+    if (directory) McpDirectorySheet(vm, servers.map { it.id }.toSet()) { directory = false }
+}
+
+@Composable
+private fun McpDirectorySheet(vm: ConfigViewModel, installed: Set<String>, onDismiss: () -> Unit) {
+    val assets = LocalContext.current.assets
+    val t = HoshinoTheme.type
+    val c = HoshinoTheme.colors
+    var entries by remember { mutableStateOf<Result<List<McpDirectoryEntry>>?>(null) }
+    var selected by remember { mutableStateOf<McpDirectoryEntry?>(null) }
+    var token by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(assets) {
+        entries = withContext(Dispatchers.IO) {
+            runCatching { assets.open("mcp-directory.json").bufferedReader().use { parseMcpDirectory(it.readText()) } }
+        }
+    }
+    HSheet(onDismiss, title = selected?.title ?: "精选服务器") {
+        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val entry = selected
+            val result = entries
+            when {
+                result == null -> Text("正在读取目录…", style = t.caption, color = c.text2)
+                result.isFailure -> Text("暂时无法读取目录，你可以手动添加服务器。", style = t.caption, color = c.danger)
+                entry == null -> GroupCard {
+                    result.getOrThrow().forEachIndexed { i, option ->
+                        if (i > 0) Hairline()
+                        val exists = option.config.name in installed
+                        ListRow(
+                            option.title,
+                            subtitle = if (exists) "已添加" else option.description,
+                            icon = if (option.config.stdio) HIcons.Folder else HIcons.Globe,
+                            showChevron = true,
+                            onClick = { selected = option; token = ""; error = null },
+                        )
+                    }
+                }
+                else -> {
+                    val exists = entry.config.name in installed
+                    Text(entry.description, style = t.body, color = c.text2)
+                    Text(entry.config.target, style = t.codeSmall, color = c.text3)
+                    if (entry.tokenRequired && !exists) {
+                        HTextField(token, { token = it; error = null }, label = "GitHub 访问令牌", password = true)
+                    }
+                    error?.let { Text(it, style = t.caption, color = c.danger) }
+                    if (exists) Text("已添加。可回到列表查看状态或调整工具。", style = t.caption, color = c.text2)
+                    else HButton(
+                        "添加服务器",
+                        {
+                            runCatching { entry.configure(token) }.onSuccess { config ->
+                                vm.run("已添加 ${entry.title}，正在连接") {
+                                    check(vm.mcpServers.value.none { it.id == config.name }) { "已经添加过这个服务器" }
+                                    saveMcpServers(listOf(config))
+                                }
+                                onDismiss()
+                            }.onFailure { error = it.message }
+                        },
+                        Modifier.fillMaxWidth(),
+                        style = BtnStyle.Primary,
+                        enabled = !entry.tokenRequired || token.isNotBlank(),
+                    )
+                    HButton("返回目录", { selected = null; token = ""; error = null }, style = BtnStyle.Ghost)
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -31,8 +31,8 @@ data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
  * 以球为奇点，同一个形状连续形变：圆 → 圆角矩形，位置、宽高、圆角半径、底色由同一个进度 p 插值（0 = 球，1 = 卡片）。
  *  - 吐出（展开）：p 由欠阻尼弹簧驱动（响应 0.45s、阻尼比 0.78，接近 SwiftUI `.spring(response: 0.45, dampingFraction: 0.78)`），
  *    带初速度 [EXPAND_V0]，从球心爆发式长出，约 2% 微过冲后稳住；
- *  - 吸入（收起）：p 走三次方加速曲线 `p = from·(1 − f³)`，前段几乎不动（内容先淡出），末段加速，最后一下被球吞没；
- *  - 内容透明度只是 p 的函数（展开时形状够大才淡入、收起时先淡出），不另起动画；内容不缩放，只被形状裁剪。
+ *  - 收起也使用阻尼弹簧，方向改变时继承当前速度；
+ *  - 内容透明度使用同一条曲线，改变方向时不会跳变。
  * 不叠任何别的效果（无模糊、无渐变、无二次缩放）。动效强度只缩放时间（0 = 直接到位，系统「移除动画」按 0）。
  */
 object CapsuleMorph {
@@ -44,13 +44,9 @@ object CapsuleMorph {
     const val EXPAND_V0 = 4f
     /** 弹簧落定阈值（进度）。 */
     const val SETTLE_EPS = 0.002f
-    /** 吸入基准时长。 */
-    const val SWALLOW_MS = 280L
     /** 展开时内容在 p ∈ [IN_FROM, IN_TO] 淡入（形状够大以后）。 */
     const val IN_FROM = 0.5f
     const val IN_TO = 0.85f
-    /** 收起时内容在 p ∈ [OUT_TO, 1] 先淡完，之后才是形状被吸进去。 */
-    const val OUT_TO = 0.78f
     /** 底色在 p ∈ [0, COLOR_TO] 从球色过渡到卡片色。 */
     const val COLOR_TO = 0.45f
     /** 球上的字（H / 步数）在 p ∈ [0, LABEL_TO] 淡掉。 */
@@ -85,12 +81,6 @@ object CapsuleMorph {
         }
     }
 
-    /** 吸入曲线：f ∈ [0,1] 的时间进度 → p。三次方加速：末段最快（被吞没）。 */
-    fun swallow(from: Float, f: Float): Float { val x = f.coerceIn(0f, 1f); return from * (1f - x * x * x) }
-
-    /** 吸入时长（毫秒）：从半开处收起按比例短一些，但不少于 40%。 */
-    fun swallowMs(from: Float, motion: Float): Long = if (motion <= 0f) 0L else (SWALLOW_MS * motion * from.coerceIn(0.4f, 1f)).toLong()
-
     /** 弹簧整体时长随动效强度：响应按倍率缩放（0 = 直接到位）。 */
     fun response(motion: Float): Float = RESPONSE_S * motion
 
@@ -114,9 +104,8 @@ object CapsuleMorph {
 
     private fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3f - 2f * t) }
 
-    /** 内容透明度：展开时形状长到够大才淡入；收起时一开始就先淡出。 */
-    fun contentAlpha(p: Float, opening: Boolean): Float =
-        if (opening) smooth((p - IN_FROM) / (IN_TO - IN_FROM)) else smooth((p - OUT_TO) / (1f - OUT_TO))
+    /** 内容透明度完全由当前形状决定。 */
+    fun contentAlpha(p: Float): Float = smooth((p - IN_FROM) / (IN_TO - IN_FROM))
 
     /** 球上字的透明度。 */
     fun labelAlpha(p: Float): Float = 1f - smooth(p / LABEL_TO)

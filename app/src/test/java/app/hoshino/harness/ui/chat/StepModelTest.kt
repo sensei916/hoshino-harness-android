@@ -1,5 +1,7 @@
 package app.hoshino.harness.ui.chat
 
+import app.hoshino.harness.core.formatElapsed
+
 import app.hoshino.harness.core.ApprovalDecision
 import app.hoshino.harness.core.ChatItem
 import app.hoshino.harness.core.DiffLine
@@ -77,7 +79,7 @@ class StepModelTest {
         assertEquals("读屏", t("phone_observe", "{}"))
         assertEquals("滑动 向上", t("phone_swipe", """{"direction":"up"}"""))
         assertEquals("打开 微信", t("phone_launch_app", """{"app":"微信"}"""))
-        assertEquals("打开 example.com/a", t("web_fetch", """{"url":"https://www.example.com/a"}"""))
+        assertEquals("打开 example.com · a", t("web_fetch", """{"url":"https://www.example.com/a"}"""))
         assertEquals("系统动作 alarm", t("phone_intent", """{"op":"alarm","hour":7}"""))
         assertEquals("调用 my_plugin · 天气 北京", t("my_plugin", """{"query":"天气 北京"}"""))
         assertEquals(StepKind.Tap, StepRules.of(tool("phone_tap", "{}")).kind)
@@ -135,15 +137,15 @@ class StepModelTest {
         assertFalse(done.running)
         assertEquals("已完成 3 步 · 1 步失败 · 用时 1m 23s", done.title(83_000))
         val ok = StepRules.summary(StepRules.stream(listOf(term("ls"), term("cat a.kt"))), live = false)
-        assertEquals("已完成 2 步 · 用时 12s", ok.title(12_400))
+        assertEquals("已完成 2 步 · 用时 12.4s", ok.title(12_400))
         val live = StepRules.summary(StepRules.stream(listOf(term("ls"), term("sleep 9", ToolStatus.Running, null))), live = true)
         assertTrue(live.running)
-        assertEquals("正在运行 sleep 9 · 3s", live.title(3_000))
+        assertEquals("正在运行 sleep 9 · 3.0s", live.title(3_000))
     }
 
     @Test fun durations() {
         assertEquals("0.4s", formatStepDuration(400))
-        assertEquals("12s", formatStepDuration(12_000))
+        assertEquals("12.0s", formatStepDuration(12_000))
         assertEquals("1m 23s", formatElapsed(83_000))
         assertEquals("", formatStepDuration(0))
         val p = OutputPreview.tail((1..20).joinToString("\n") { "line $it" }, 5)

@@ -155,7 +155,7 @@ class UiPreviewScreenshots {
     private fun demoConversation(sid: String) = runBlocking {
         val bus = client.bus
         val t0 = System.currentTimeMillis() - 42_000
-        bus.emit(HarnessEvent.TurnStarted(sid, "turn-1", t0))
+        bus.emit(HarnessEvent.TurnStarted(sid, "turn-1", t0, replayed = true))
         bus.emit(HarnessEvent.UserMessage(sid, "u1", "帮我看看明天上海的天气，顺便把早上 7 点的闹钟打开", emptyList<Attachment>()))
         bus.emit(HarnessEvent.ThinkingDelta(sid, "th1", "先查明天上海的天气预报，再打开「时钟」找到 7:00 的闹钟并开启。"))
         bus.emit(HarnessEvent.ThinkingDone(sid, "th1", 2_400))
@@ -168,15 +168,15 @@ class UiPreviewScreenshots {
         bus.emit(HarnessEvent.AssistantDelta(sid, "a1", "明天上海**多云转小雨**，12–17°C，下午降水概率 60%，出门记得带伞。\n\n- 07:00 的闹钟已经打开\n- 工作日重复，铃声保持「晨光」\n\n要不要再加一个 6:45 的提前提醒？"))
         bus.emit(HarnessEvent.AssistantDone(sid, "a1"))
         bus.emit(HarnessEvent.UsageReported(sid, "turn-1", Usage(9_800, 820, 5_200, 640, 18_400)))
-        bus.emit(HarnessEvent.TurnFinished(sid, "turn-1", cancelled = false))
-        bus.emit(HarnessEvent.TurnStarted(sid, "turn-2"))
+        bus.emit(HarnessEvent.TurnFinished(sid, "turn-1", cancelled = false, at = t0 + 18_400))
+        bus.emit(HarnessEvent.TurnStarted(sid, "turn-2", t0 + 28_000, replayed = true))
         bus.emit(HarnessEvent.UserMessage(sid, "u2", "好的，加一个 6:45 的", emptyList<Attachment>()))
         bus.emit(HarnessEvent.ToolCallStarted(sid, "tool3", "phone", "新建闹钟 06:45 · 工作日", "{\"action\":\"alarm\",\"time\":\"06:45\"}", ToolKind.Generic))
         bus.emit(HarnessEvent.ToolCallFinished(sid, "tool3", ToolStatus.Success))
         bus.emit(HarnessEvent.AssistantDelta(sid, "a2", "已添加 **6:45** 的工作日闹钟，备注「提前提醒」。明早会先响 6:45，再响 7:00。"))
         bus.emit(HarnessEvent.AssistantDone(sid, "a2"))
         bus.emit(HarnessEvent.ContextUsageChanged(sid, ContextUsage(usedTokens = 23_500, limitTokens = 128_000, breakdown = listOf("系统提示" to 3_200, "工具定义" to 5_400, "消息" to 11_000, "文件与结果" to 3_900))))
-        bus.emit(HarnessEvent.TurnFinished(sid, "turn-2", cancelled = false))
+        bus.emit(HarnessEvent.TurnFinished(sid, "turn-2", cancelled = false, at = t0 + 34_000))
     }
 
     private fun chat(vm: ChatViewModel, dark: Boolean) = page(dark) { ChatScreen(vm = vm, isDark = dark, onToggleTheme = {}, onNavigate = {}) }
@@ -207,10 +207,9 @@ class UiPreviewScreenshots {
     }
 
     /** m2.29 Codex 式步骤流（进行中）：思考、读文件、搜索、命令 + 输出尾部、编辑 + diff、点击/输入、内联审批。 */
-    private fun demoSteps(sid: String) = runBlocking {
+    private fun demoSteps(sid: String, at: Long = System.currentTimeMillis() - 83_000, replayed: Boolean = false) = runBlocking {
         val bus = client.bus
-        val t0 = System.currentTimeMillis() - 83_000
-        bus.emit(HarnessEvent.TurnStarted(sid, "turn-s", t0))
+        bus.emit(HarnessEvent.TurnStarted(sid, "turn-s", at, replayed = replayed))
         bus.emit(HarnessEvent.UserMessage(sid, "us", "把设置页的「审批后折叠」删掉，跑一下单测，然后在手机上打开蓝牙", emptyList<Attachment>()))
         bus.emit(HarnessEvent.ThinkingDelta(sid, "ths", "**定位设置项**\n\n先搜索「审批后折叠」出现的位置，再改 SettingsScreens.kt，最后跑单测。"))
         bus.emit(HarnessEvent.ThinkingDone(sid, "ths", 3_100))
@@ -259,7 +258,10 @@ class UiPreviewScreenshots {
     @Test fun chatStepsDoneLight() = chatStepsDone(false)
     @Test fun chatStepsDoneDark() = chatStepsDone(true)
     private fun chatStepsDone(dark: Boolean) {
-        theme(dark); val sid = demoSessions(); demoSteps(sid)
+        theme(dark)
+        val sid = demoSessions()
+        val finishedAt = System.currentTimeMillis()
+        demoSteps(sid, at = finishedAt - 83_000, replayed = true)
         runBlocking {
             client.bus.emit(HarnessEvent.ApprovalResolved(sid, "aps", ApprovalDecision.AllowOnce))
             client.bus.emit(HarnessEvent.ToolCallOutput(sid, "s8", "Bluetooth enabled"))
@@ -267,7 +269,7 @@ class UiPreviewScreenshots {
             client.bus.emit(HarnessEvent.AssistantDelta(sid, "fin", "已完成：\n\n- 删除了设置页的「审批后折叠」（审批现在内联在步骤流里）\n- `:app:testDebugUnitTest` 全部通过\n- 蓝牙已打开"))
             client.bus.emit(HarnessEvent.AssistantDone(sid, "fin"))
             client.bus.emit(HarnessEvent.UsageReported(sid, "turn-s", Usage(18_200, 1_340, 9_000, 880, 83_000)))
-            client.bus.emit(HarnessEvent.TurnFinished(sid, "turn-s", cancelled = false))
+            client.bus.emit(HarnessEvent.TurnFinished(sid, "turn-s", cancelled = false, at = finishedAt))
         }
         Thread.sleep(500)
         val vm = ChatViewModel(); vm.openSession(sid)

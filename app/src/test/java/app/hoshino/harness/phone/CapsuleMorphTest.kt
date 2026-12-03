@@ -27,22 +27,16 @@ class CapsuleMorphTest {
         assertTrue(burst.value(0.05f) > rest.value(0.05f))
     }
 
-    @Test fun reversingKeepsPositionContinuous() {
-        // 收起到一半再展开：弹簧从当前位置接着走，不跳。
-        val s = CapsuleMorph.Spring(0.37f, 1f, 0f)
-        assertEquals(0.37f, s.value(0f), 1e-4f)
-    }
-
-    @Test fun swallowAcceleratesToTheEnd() {
-        assertEquals(1f, CapsuleMorph.swallow(1f, 0f), 1e-6f)
-        assertEquals(0f, CapsuleMorph.swallow(1f, 1f), 1e-6f)
-        // 前半段几乎不动（内容先淡出），后段越来越快（被吞没）。
-        val firstHalf = 1f - CapsuleMorph.swallow(1f, 0.5f)
-        val lastTenth = CapsuleMorph.swallow(1f, 0.9f) - CapsuleMorph.swallow(1f, 1f)
-        assertTrue(firstHalf < 0.15f)
-        assertTrue(lastTenth > 0.25f)
-        assertEquals(0L, CapsuleMorph.swallowMs(1f, 0f))
-        assertTrue(CapsuleMorph.swallowMs(0.2f, 1f) >= (CapsuleMorph.SWALLOW_MS * 0.4f).toLong())
+    @Test fun reversingKeepsPositionVelocityAndContentContinuous() {
+        val closing = CapsuleMorph.Spring(1f, 0f, -2f, response = 0.3375f, damping = 0.96f)
+        val before = closing.value(0.06f)
+        val velocity = closing.velocity(0.06f)
+        val reopening = CapsuleMorph.Spring(before, 1f, velocity)
+        assertTrue(velocity < 0f)
+        assertEquals(before, reopening.value(0f), 1e-4f)
+        assertEquals(velocity, reopening.velocity(0f), 1e-3f)
+        assertEquals(CapsuleMorph.contentAlpha(before), CapsuleMorph.contentAlpha(reopening.value(0f)), 1e-6f)
+        assertEquals(0f, closing.value(closing.settleSeconds()), 0.003f)
     }
 
     @Test fun shapeStartsAtBallEndsAtCard() {
@@ -67,13 +61,11 @@ class CapsuleMorphTest {
         assertEquals(72f, CapsuleMorph.radius(72f, 1.02f, CapsuleMorph.shape(ball, card, 1.02f)), 0.01f)
     }
 
-    @Test fun contentFadesInLateAndOutEarly() {
+    @Test fun contentFollowsShape() {
         // 展开：形状够大前完全不显示内容。
-        assertEquals(0f, CapsuleMorph.contentAlpha(0.4f, opening = true), 1e-6f)
-        assertEquals(1f, CapsuleMorph.contentAlpha(0.9f, opening = true), 1e-6f)
-        // 收起：形状才缩一点点内容就已经淡完。
-        assertEquals(0f, CapsuleMorph.contentAlpha(CapsuleMorph.OUT_TO, opening = false), 1e-6f)
-        assertEquals(1f, CapsuleMorph.contentAlpha(1f, opening = false), 1e-6f)
+        assertEquals(0f, CapsuleMorph.contentAlpha(0.4f), 1e-6f)
+        assertEquals(1f, CapsuleMorph.contentAlpha(0.9f), 1e-6f)
+        assertEquals(1f, CapsuleMorph.contentAlpha(1f), 1e-6f)
         assertEquals(1f, CapsuleMorph.labelAlpha(0f), 1e-6f)
         assertEquals(0f, CapsuleMorph.labelAlpha(0.3f), 1e-6f)
     }

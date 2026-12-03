@@ -35,6 +35,13 @@ object Routes {
     fun mcpServer(name: String) = "mcp/server/$name"
     const val HOOKS = "hooks"
     const val SCHEDULES = "schedules"
+    const val LOCAL_TRIGGERS = "local-triggers"
+    const val WORKBENCH = "workbench"
+    const val DEMONSTRATION = "demonstration"
+    const val PREFERENCES = "preference-memory"
+    const val ASSISTANT = "screen-assistant"
+    const val TOKEN_USAGE = "token-usage"
+    const val DEVICE_USAGE = "device-usage"
     const val GOALS = "goals"
     const val TERMINAL = "terminal"
     const val FILES = "files"
@@ -42,6 +49,8 @@ object Routes {
     const val TRAJECTORY = "trajectory"
     const val INSPECTOR = "inspector"
     const val WEB = "web"
+    const val DESKTOP = "desktop-sessions"
+    const val TASK_EXCHANGE = "paired-files"
     const val LSP = "lsp"
 
     /** 新建供应商时的占位 id：new:<catalogId> */

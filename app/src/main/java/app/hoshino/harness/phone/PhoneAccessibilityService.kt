@@ -67,6 +67,11 @@ class PhoneAccessibilityService : AccessibilityService() {
         // A disconnected instance may still get a late callback: only the connected one reports.
         if (_instance.value !== this) return
         val displayId = displayOf(event)
+        val demo = app.hoshino.harness.workbench.Demonstration.state.value
+        if (demo?.recording == true && displayId == demo.displayId) {
+            val manual = displayId == Display.DEFAULT_DISPLAY || PhoneController.of(this).manual.active.value != null
+            app.hoshino.harness.workbench.Demonstration.observe(event, displayId, manual)
+        }
         if (displayId == Display.DEFAULT_DISPLAY && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = event.packageName?.toString()
             // m2.27：选附件的透明蹦床不算「Hoshino 在前台」（否则悬浮卡会被当成进了 Hoshino 而收掉）。

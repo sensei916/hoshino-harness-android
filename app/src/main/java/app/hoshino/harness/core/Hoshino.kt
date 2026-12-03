@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.android.awaitFrame
 
 /**
  * 极简服务定位器。接入 dsh 时只需把 [client] 换成真实实现（或改用 Hilt/Koin）。
@@ -21,6 +22,6 @@ object Hoshino {
 
     private var storeScope=CoroutineScope(SupervisorJob()+Dispatchers.Default)
     private var cachedStore:SessionStore?=null
-    val store:SessionStore get()=cachedStore?:SessionStore(client,storeScope).also{cachedStore=it}
+    val store:SessionStore get()=cachedStore?:SessionStore(client, storeScope, clock = android.os.SystemClock::elapsedRealtime, awaitFrame = { awaitFrame() }).also{cachedStore=it}
     fun resetStore(){storeScope.cancel();storeScope=CoroutineScope(SupervisorJob()+Dispatchers.Default);cachedStore=null}
 }

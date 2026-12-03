@@ -1,6 +1,48 @@
 # 更新日志
 
-每个版本的 APK 都在 [Releases](https://github.com/sensei916/hoshino-harness-android/releases)。所有 0.2.1-m2.11 及之后的版本使用同一签名证书（SHA-256 `6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502`），可以直接覆盖升级。
+正式发布的 APK 可在 [Releases](https://github.com/sensei916/hoshino-harness-android/releases) 下载。0.2.1-m2.11 及之后使用同一签名证书（SHA-256 `6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502`），可以直接覆盖升级。
+
+## 0.2.1-m2.35（versionCode 245，2026-12-03）
+
+- 工具台可连接用户自有电脑的原版 DSH，查看、新建会话并流式接收回复。支持 HTTPS 和已建立的 SSH 回环隧道。
+- 加入跨设备加密派单文件。手机检查任务来源与有效期，确认后带到草稿，可将选定图片与结果文字加密返还。
+- 会话长图入口支持离线导出分页 PDF。
+- 虚拟屏可在手动接管时录制可访问点击、长按和滚动，自动标记可编辑控件为候选参数。
+- 增加常用应用的内置参考、多机型后台运行步骤、主界面英语资源与语言切换，虚拟屏入场和返回使用弹簧。
+- 详细入口、局域网部署条件与验收范围见 [m2.35-zero-cost.md](docs/m2.35-zero-cost.md)。
+
+## 0.2.1-m2.34（versionCode 244，2026-12-03）
+
+- 本地工作台新增饮水、开支、习惯等记录器。可通过 Agent 工具读写。
+- 新增用户可编辑的偏好记忆、主屏演示转 Skill，以及通知、Wi-Fi、电量和充电触发器。
+- 系统屏幕助手可将截图或圈选作为待发送附件。
+- 新增应用使用时长、定时勿扰、按天/模型/供应商的 Token 用量和模型级费用预估。
+- 浏览器保存登录和访问状态，可复制正文、选取上传文件、下载与授权同源页面读取。
+- 添加供应商时可搜索 24 个常用端点预设。
+- 入口、兼容性和未完成项见 [m2.34-local-workbench.md](docs/m2.34-local-workbench.md)。
+
+## 0.2.1-m2.33（versionCode 243，2026-12-03）
+
+- 对话正文中的网页和 Markdown 链接用短标签显示。轻触打开，长按查看完整地址、复制或分享。步骤流默认只显示域名与路径摘要。
+- 正在运行的步骤与本轮计时每 0.1 秒更新，完成后锁定耗时。旧会话优先按原始日志时间恢复。
+- 流式内容按屏幕帧合并。上滑看历史后，使用「回到底部」恢复跟随。下拉消息可收起键盘。
+- 悬浮球和迷你对话卡双向使用弹簧。中途反向时延续当前位置和速度。
+- MCP 服务器页新增「精选服务器」。包括工作区文件、AWS 文档和 GitHub 只读预设。
+- 详细说明见 [m2.33-conversation-and-mcp-directory.md](docs/m2.33-conversation-and-mcp-directory.md)。
+
+## 0.2.1-m2.32（versionCode 242，2026-12-03）
+
+**推理等级改成 Claude Code 式滑块，新增 Ultra**
+
+- 模型面板的推理等级换成离散滑块：关 / 低 / 中 / 高 / 超高 / Max / Ultra；拖动、点按、实体键盘 ←/→ 都能调，松手吸附，跨档轻触觉；上方当前档名 + 一句说明，下方写明这一档在当前模型上靠什么生效（参考 Claude Code `/effort` 滑块与各档说明）。
+- 特效：Max = 已选轨道与档名上的流光；Ultra = 进入时一次性彩色流动 + 脉冲环 + 粒子，之后静态彩色；只在绘制阶段做，跟随系统「移除动画」与 App 动效强度。输入栏发送键在 Max / Ultra 下有一圈细环。
+- **Ultra = Max 推理 + 派子代理**：新内核插件 hoshino-reasoning，`subagent_batch` 复用 dsh 原生子代理运行时，并行跑自足子任务（独立上下文、独立推理等级），并发上限（设置里 1–5，默认 3）、单个超时、点停止即全部中止，结果（含步数、耗时、token）回到主代理汇总；子代理推理等级保底「高」（可设 Max）。只在 Ultra 会话可见，子代理执行的工具照旧走审批。
+- 步骤流：「并行子代理 Ultra · N 个」一步，里面每个子代理一组可折叠步骤（子代理 · 名称 + 自己的步骤 + 耗时 + token）。
+- 每个模型都支持全部档：原生推理模型按声明档位取「不高于所选档的最高一档」（Max / Ultra 取最高）；不支持推理参数的模型不再被自动改成「推理」（以前会让不认识 `reasoning_effort` 的接口报 400），改用分档「深度思考」提示词，Ultra 照样派子代理。
+- AI 工具 `reasoning_level`：查询 / 设置当前推理等级（设置后输入栏滑块跟着变）。
+- 设置首页新增「推理等级 · Ultra」：子代理并发上限、子代理保底推理等级。
+- 详细说明（含 Claude Code 调研出处与各模型映射表）：[m2.32-reasoning-slider-ultra.md](docs/m2.32-reasoning-slider-ultra.md)
+- 下载：[Hoshino-Harness-0.2.1-m2.32-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.32/Hoshino-Harness-0.2.1-m2.32-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.32)
 
 ## 0.2.1-m2.31（versionCode 241，2026-12-03）
 
