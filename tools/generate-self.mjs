@@ -1,4 +1,4 @@
-import {readFile,writeFile,mkdir,mkdtemp,rm} from 'node:fs/promises';
+import {copyFile,readFile,writeFile,mkdir,mkdtemp,rm} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {spawn,execFileSync} from 'node:child_process';
 import {once} from 'node:events';
@@ -15,6 +15,9 @@ const gradle=await read(join(root,'app/build.gradle.kts'));const pkg=JSON.parse(
 const input={appVersion:gradle.match(/versionName = "([^"]+)"/)[1],dshVersion:pkg.dependencies['@deepseek-ai/dsh'],dshCommit:'f3803c96974ad4a94195fb97e5c637e9c2a3afe3',commit:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),repository:'https://github.com/sensei916/hoshino-harness-android',routes,tokens,events};
 const dist=join(root,'node-host/dist');await mkdir(dist,{recursive:true});await writeFile(join(dist,'self-input.json'),JSON.stringify(input,null,2)+'\n');
 await mkdir(join(dist,'plugins/hh-bridge'),{recursive:true});await writeFile(join(dist,'plugins/hh-bridge/index.d.ts'),await read(join(root,'plugins/hh-bridge/index.d.ts')));
+const mcpVendor = 'plugins/hoshino-mcp/vendor';
+await mkdir(join(dist, mcpVendor), { recursive: true });
+await copyFile(join(root, mcpVendor, 'mcp-sdk.js'), join(dist, mcpVendor, 'mcp-sdk.js'));
 const temp=await mkdtemp(join(tmpdir(),'hoshino-self-'));
 const server=createServer(async(req,res)=>{for await(const chunk of req){};res.writeHead(200,{'Content-Type':'application/json'}).end(req.url==='/providers'?'[]':'{}');});
 server.listen(0,'127.0.0.1');await once(server,'listening');
