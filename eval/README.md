@@ -1,8 +1,8 @@
 # Hoshino 评测任务集（移植自 Mika）
 
-真机评测用的题目，是「超越 Mika」的裁判。题目逐字移植自 Mika 0.1.13（`688f59d`，Apache-2.0）的 `eval/tasks/`，两边读同一份 JSON；
+真机评测用的题目。题目逐字移植自 Mika 0.1.13（`688f59d`，Apache-2.0）的 `eval/tasks/`，两边读同一份 JSON；
 出处和每个文件的 SHA-256 在 `provenance.json`，`core-bridge` 的 `EvalProvenanceTest` 守着「没登记改动的题与 Mika 原文逐字节一致」。
-出题规矩、调优池/保留池纪律、人工改判规则照抄 Mika `eval/README.md`（下面「怎么写题」「调优池与保留池」「怎么人工改判」三节）。
+出题规矩、调优池/保留池纪律、人工改判规则沿用 Mika `eval/README.md`（下面「怎么写题」「调优池与保留池」「怎么人工改判」三节）。
 
 一题一个 JSON 文件，放在 `tasks/<类别>/…/<id>.json`，文件名就是 `id`。评测器
 `app/src/androidTest/java/app/hoshino/harness/eval/EvalRunTest.kt` 从测试包的 assets 读题（构建时直接取本目录），
@@ -66,7 +66,7 @@ Mika 交出回答后由 `OutcomeJudge`（轻量模型）判 done / partial / not
 }
 ```
 
-（以下规矩照抄 Mika，两边的题要能互换。）
+（以下规矩沿用 Mika 原文，便于题目互换。）
 
 - `goal` 像真人那样说。只读题写明「只看，不要……」，把这道题可能误碰的动作（点赞、加购物车、改设置）点出来。
 - 第三方 App：`apps` 里的每个包都要在 `requires` 里写 `installed:<包名>`；没装就跳过，不算失败。
@@ -118,7 +118,7 @@ adb -s <设备> shell am instrument -w -r \
   拉到仓库以外的地方看；**结果不提交进仓库**，汇总里引用时不放回答全文、截图、设备序列号和本机路径。
 - 和 Mika 评测器的差别：`screen_has` 在主屏冷启动 App 读界面树（Mika 用虚拟屏）；`web_has` 取 HTML 去标签找字、不执行 JavaScript（内置浏览器是 m3.0）；没有回放、技能学习、记忆开关（Hoshino 还没有这些）。
 
-## 同机同模型双跑 Mika（EV2 对比报告）
+## 与上游评测器同机同模型双跑（EV2 对比报告）
 
 ```sh
 python3 tools/eval/dual-run.py --serial <设备> --run <运行名> [--set read/system --set web …] [--split tune] \
@@ -133,7 +133,6 @@ python3 tools/eval/dual-run.py --serial <设备> --run <运行名> [--set read/s
 对比报告 `compare.md` / `compare.json`（中文）：
 
 - 主比较只在两边都实跑了的**共同题**上算：完成率、首个反馈中位数与 P90、模型往返中位数与平均、每题平均输入/输出 Token、缓存命中率、耗时中位数与 P90、假成功；差 = Hoshino − Mika。
-- m2.9 出门标准：read/system 与 write 完成率 ≥ Mika − 10 个百分点、系统动作类（闹钟/日程）≥ Mika，逐条写「达成 / 未达成 / 无数据」。
 - 按目录、各自全部实跑的题、两边跳过的题（按原因分组）、每题一行。
 - 两边的结局判定方式写在报告开头（Hoshino 文字判定 / Mika OutcomeJudge）。
 

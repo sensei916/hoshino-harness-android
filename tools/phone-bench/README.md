@@ -1,6 +1,6 @@
 # 手机操作真机基准（WP-0）
 
-量 Hoshino 手机操作在真机上的每步耗时，并和 Mika 0.1.13 在同一台手机上取基线（mika-phone-gap §5 WP-0 / A-7）。
+量 Hoshino 手机操作在真机上的每步耗时，可选地在同一台手机上取参照基线（WP-0）。
 **它只测量，不设门槛**：A-1/A-2/A-5 的验收门槛要等两边基线出来后再定。
 
 输出：`docs/verification/phone-bench-<date>.json`（`schema: hoshino-phone-bench/1`）

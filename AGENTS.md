@@ -1,7 +1,7 @@
 项目：开源手机端通用 AI Agent（Android 原生 APK）
 
 一、项目目标
-• 做一个体验接近电脑端 Codex 的 Android 通用 Agent：能聊天、规划、调用工具、读写文件、跑 shell、写代码、操作手机。
+• 做一个体验完整的 Android 通用 Agent：能聊天、规划、调用工具、读写文件、跑 shell、写代码、操作手机。
 • 原生 APK，禁止用 WebView 做主界面。
 • 绝对 0 成本：不写任何后端服务、不接入任何付费 SaaS、不加遥测。所有东西在手机本地运行，模型由用户自带 API key。
 • 全部开源（主项目 MIT）。
@@ -14,7 +14,7 @@
    • 方案 B（备选）：proot + Alpine rootfs 里安装完整 Node 再跑 dsh。
 3. 桥接层：UI 与内核只通过 127.0.0.1 上的 HTTP/WebSocket 通信，端口随机、带一次性 token 鉴权。优先使用 dsh 自己的 session/API 协议，不自创协议。
 4. 手机能力：文件、通知、截图、无障碍、Intent 等必须写成 dsh（Cordis）插件，插件通过桥接回调 Kotlin 实现。
-5. 模型配置：参考 opencode 的 provider 配置风格，一份 JSON：provider id、baseURL、apiKey、models 列表。支持 OpenAI 兼容、Anthropic、Gemini、DeepSeek、本地 Ollama。apiKey 只存 Android Keystore，绝不写日志、不写明文文件。
+5. 模型配置：一份 JSON：provider id、baseURL、apiKey、models 列表。支持 OpenAI 兼容、Anthropic、Gemini、DeepSeek、本地 Ollama。apiKey 只存 Android Keystore，绝不写日志、不写明文文件。
 
 三、铁律
 • 不要 fork 或修改 dsh 源码。所有扩展用插件实现。确实绕不开时，写清原因停下来问我。
@@ -48,4 +48,4 @@ docs/               设计文档与里程碑报告
 • 提交信息用 Conventional Commits。
 
 七、里程碑
-M0 可行性验证 → M1 MVP（聊天/工具/文件/shell/自定义 API）→ M2 Codex 体验（diff/审批/多会话/子 Agent）→ M3 插件生态（Android 插件/市场/MCP）→ M4 打磨上架（F-Droid）
+M0 可行性验证 → M1 MVP（聊天/工具/文件/shell/自定义 API）→ M2 完整 Agent 体验（diff/审批/多会话/子 Agent）→ M3 插件生态（Android 插件/市场/MCP）→ M4 打磨上架（F-Droid）
