@@ -104,12 +104,13 @@ Hoshino Harness 是一个原生 Android 应用：
 
 ## 下载
 
-M3 测试版为 `0.3.0-m3-test.1`，使用说明和验收范围见 [M3 测试版说明](docs/m3.md)。
+M3 测试版为 `0.3.0-m3-test.2`（新增 phone_media，见 [m3.2 说明](docs/m3.2-phone-media.md)），使用说明和验收范围见 [M3 测试版说明](docs/m3.md)。
 
 最新已发布安装包以 [Releases](https://github.com/sensei916/hoshino-harness-android/releases/latest) 为准。
 
 | 版本 | versionCode | 日期 | 亮点 | APK |
 |---|---|---|---|---|
+| [0.3.0-m3-test.2](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.3.0-m3-test.2) | 248 | 2026-12-04 | M3 测试版 · phone_media：AI 读任意 App 正在播放、播放控制 / 单 App 音量、手电筒、振动、本机朗读 | [APK（76.7 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.3.0-m3-test.2/Hoshino-Harness-0.3.0-m3-test.2-arm64-v8a.apk) |
 | [0.2.1-m2.31](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.31) | 241 | 2026-12-03 | MCP 客户端：stdio + Streamable HTTP + 旧版 SSE 自动回退、OAuth 2.1、导入 Claude Desktop / Cursor 配置 | [APK（75.3 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.31/Hoshino-Harness-0.2.1-m2.31-arm64-v8a.apk) |
 | [0.2.1-m2.30](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.30) | 240 | 2026-12-03 | phone_data：AI 直接查联系人、通话记录、短信验证码、日历 | [APK（74.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.30/Hoshino-Harness-0.2.1-m2.30-arm64-v8a.apk) |
 | [0.2.1-m2.29.1](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.29.1) | 239 | 2026-12-02 | 应用内更新与全部链接迁移到新仓库 sensei916/hoshino-harness-android | [APK（74.9 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29.1/Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk) |

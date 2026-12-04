@@ -2,6 +2,12 @@
 
 正式发布的 APK 可在 [Releases](https://github.com/sensei916/hoshino-harness-android/releases) 下载。0.2.1-m2.11 及之后使用同一签名证书（SHA-256 `6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502`），可以直接覆盖升级。
 
+## 0.3.0-m3-test.2（M3 测试版，versionCode 248，2026-12-04）
+
+- 新增 AI 工具 phone_media：读取任意 App 正在播放的曲目、状态和进度（需通知使用权），可播放 / 暂停 / 切歌 / 跳转，并单独调整某个 App 的音量。
+- 同一工具支持手电筒、振动（总长封顶 5 秒）和本机 TTS 朗读（≤600 字）。
+- 签名沿用，可直接覆盖升级。详见 [m3.2-phone-media.md](docs/m3.2-phone-media.md)。
+
 ## 0.3.0-m3-test.1（M3 测试版，versionCode 247）
 
 - 新增 MCP 资源与近期工具画面预览，可前台自动刷新和缩放。
