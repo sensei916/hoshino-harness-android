@@ -11,6 +11,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -262,8 +265,10 @@ fun McpDetailScreen(vm: ConfigViewModel, name: String, onBack: () -> Unit) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
     var confirmRemove by remember { mutableStateOf(false) }
+    var showWakeProfile by remember { mutableStateOf(false) }
     CollectToasts(vm)
     PollMcp(vm)
+    if (showWakeProfile) McpWakeProfileSheet(name) { showWakeProfile = false }
     PageScaffold(name, onBack, actions = { if (s != null) IconBtn(HIcons.Trash, "移除", { confirmRemove = true }, tint = c.text3) }) {
         if (s == null) { EmptyState("服务器已移除", icon = HIcons.Server); return@PageScaffold }
         GroupCard {
@@ -286,6 +291,8 @@ fun McpDetailScreen(vm: ConfigViewModel, name: String, onBack: () -> Unit) {
         SectionLabel("设置")
         GroupCard {
             ListRow("启用", subtitle = "停用后断开连接，AI 看不到它的工具", trailing = { HSwitch(s.enabled, { on -> vm.run { setMcpEnabled(name, on) } }) })
+            Hairline()
+            ListRow("唤醒和休眠", subtitle = "设置唤醒方式、连接探测和空闲休眠", showChevron = true, onClick = { showWakeProfile = true })
             Hairline()
             ListRow("信任此服务器", subtitle = "调用它的工具不再逐次审批；只能在这里打开", trailing = { HSwitch(s.trusted, { on -> vm.run { setMcpTrusted(name, on) } }) })
         }

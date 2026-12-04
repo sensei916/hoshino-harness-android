@@ -37,16 +37,19 @@ data class PhoneTaskState(
     val sessionId: String? = null,
     val status: Status = Status.Idle,
     val app: String? = null,
-    /** Last three step descriptions (no typed text, see [PhoneStep.describe]). */
+    /** The last three steps, with separate summaries for users and developers. */
     val recent: List<String> = emptyList(),
     /** Why the user is needed / why it stopped. */
     val reason: String? = null,
     /** m2.12: phone steps executed in this process (monotonic); the ball shows the delta since its task began. */
     val stepCount: Int = 0,
+    val recentDebug: List<String> = emptyList(),
 ) {
-    enum class Status { Idle, Working, NeedsUser, Approval, TakenOver,
+    enum class Status { Idle, Working, NeedsUser, Approval, WaitingForUser, TakenOver,
         /** m2.10: the phone is locked or dark; the action waits and continues by itself after unlock ([LockGate]). */
         WaitingUnlock }
+
+    fun stepsForDisplay(debug: Boolean): List<String> = if (debug) recentDebug else recent
 }
 
 /**
@@ -83,6 +86,9 @@ class PhoneController private constructor(private val context: Context) {
     val manual = ManualTakeover()
     private var beforeManual: PhoneTaskState.Status? = null
     private val shapePrefs = context.getSharedPreferences("phone_capsule", Context.MODE_PRIVATE)
+    var debugSteps: Boolean
+        get() = shapePrefs.getBoolean("debug-steps", false)
+        set(enabled) { shapePrefs.edit().putBoolean("debug-steps", enabled).apply() }
     private val _orientationMode = MutableStateFlow(OrientationMode.of(shapePrefs.getString("orientation", null)))
     /** m2.9.2: 竖屏 / 横屏 / 跟随 App for the agent display (panel control, persisted). */
     val orientationMode: StateFlow<OrientationMode> = _orientationMode.asStateFlow()
@@ -327,7 +333,14 @@ class PhoneController private constructor(private val context: Context) {
             }
             PhoneGuards.refuse(inner.last?.packageName, context.packageName, consent.allowSelf, locked(), step)?.let { return ActionOutcome(false, it) }
             val out = inner.perform(step, target)
-            _state.update { it.copy(recent = (it.recent + step.describe()).takeLast(3), app = inner.last?.packageName ?: it.app, stepCount = it.stepCount + 1) }
+            _state.update {
+                it.copy(
+                    recent = (it.recent + step.userSummary()).takeLast(3),
+                    recentDebug = (it.recentDebug + step.describe()).takeLast(3),
+                    app = inner.last?.packageName ?: it.app,
+                    stepCount = it.stepCount + 1,
+                )
+            }
             consent.audit("action ${step.kind} pkg=${inner.last?.packageName ?: "?"} ok=${out.ok}")
             return out
         }
@@ -544,6 +557,7 @@ class PhoneController private constructor(private val context: Context) {
         stops[sid] = why
         stopTicks.update { it + 1 }
         _state.update { if (it.sessionId == sid) it.copy(status = PhoneTaskState.Status.Idle, reason = why) else it }
+        PhoneTakeover.of(context).stop(sid)
     }
 
     fun release(sessionId: String?) {
@@ -576,6 +590,7 @@ class PhoneController private constructor(private val context: Context) {
 
     /** 「交还」: the waiting agent action continues and gets the returned sentence. */
     fun endManualTakeover(): String? {
+        if (_state.value.status == PhoneTaskState.Status.WaitingForUser || PhoneTakeover.of(context).pending.value != null) return null
         val app = _display.value?.let { d -> runCatching { services.shell.value?.topPackage(d.displayId) }.getOrNull() }
         val note = manual.end(app) ?: return null
         val back = beforeManual?.takeIf { it != PhoneTaskState.Status.TakenOver } ?: PhoneTaskState.Status.Idle
@@ -587,16 +602,30 @@ class PhoneController private constructor(private val context: Context) {
 
     /** One user input from the preview, injected into the agent display only while the user has taken over. */
     suspend fun manualInput(kind: ManualTakeover.Input, inject: suspend (IHoshinoPhoneShell, Int) -> Boolean): Boolean = withContext(Dispatchers.IO) {
-        if (manual.aiMayAct) return@withContext false
-        val shell = services.shell.value ?: return@withContext false
-        val id = agentDisplayId() ?: return@withContext false
-        val ok = runCatching { inject(shell, id) }.getOrDefault(false)
-        if (ok) manual.record(kind)
-        ok
+        PhoneTakeover.of(context).userInput {
+            if (manual.aiMayAct) return@userInput false
+            val shell = services.shell.value ?: return@userInput false
+            val id = agentDisplayId() ?: return@userInput false
+            val ok = runCatching { inject(shell, id) }.getOrDefault(false)
+            if (ok) manual.record(kind)
+            ok
+        }
     }
 
-    fun setTakenOver(on: Boolean, reason: String? = null) {
-        _state.update { it.copy(status = if (on) PhoneTaskState.Status.TakenOver else PhoneTaskState.Status.Working, reason = reason) }
+    internal fun startWaitingForUser(sessionId: String, reason: String): Boolean {
+        if (!manual.begin(sessionId, _state.value.app)) return false
+        _state.update { it.copy(sessionId = sessionId, status = PhoneTaskState.Status.WaitingForUser, reason = reason) }
+        return true
+    }
+
+    internal fun endWaitingForUser(sessionId: String) {
+        val app = _display.value?.let { d -> runCatching { services.shell.value?.topPackage(d.displayId) }.getOrNull() }
+        manual.end(app)
+        _state.update {
+            if (it.sessionId == sessionId && it.status == PhoneTaskState.Status.WaitingForUser) {
+                it.copy(status = PhoneTaskState.Status.Working, reason = null)
+            } else it
+        }
     }
 
     /** Re-read the agent screen after the user handed it back (takeover). */

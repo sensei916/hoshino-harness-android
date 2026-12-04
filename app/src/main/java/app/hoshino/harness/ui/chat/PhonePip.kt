@@ -70,6 +70,8 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
 import app.hoshino.harness.ui.phone.VirtualScreenSurface
+import app.hoshino.harness.ui.phone.McpLiveCanvas
+import app.hoshino.harness.core.McpPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -113,14 +115,22 @@ fun PhonePip(modifier: Modifier = Modifier, onExpand: () -> Unit = {}) {
     val manual by controller.manual.active.collectAsState()
     val open by remember { PhonePipPrefs.open(context) }.collectAsState()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val d = display ?: return
+    val handoff by app.hoshino.harness.phone.PhoneTakeover.of(context).pending.collectAsState()
+    val live by McpPreview.liveSource.collectAsState()
+    val pinned by McpPreview.pinned.collectAsState()
+    val source = pinned ?: live
+    val d = display
+    if (d == null && source == null) return
+    var useMcp by remember { mutableStateOf(d == null) }
+    val mcpSelected = source != null && handoff == null && (d == null || useMcp)
     if (!open || !lifecycle.isAtLeast(Lifecycle.State.STARTED)) return
     DisposableEffect(d) {
         controller.retainViewer()
         PhoneCapsule.inAppShown()
         onDispose { controller.releaseViewer(); PhoneCapsule.inAppHidden() }
     }
-    val shape by d.shape.collectAsState()
+    val phoneShape = d?.shape?.collectAsState()?.value
+    val shape = if (mcpSelected) 1280 to 720 else phoneShape ?: (1080 to 1920)
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val prefs = remember { context.getSharedPreferences("phone_pip", Context.MODE_PRIVATE) }
     val key = if (landscape) "land" else "port"
@@ -178,14 +188,17 @@ fun PhonePip(modifier: Modifier = Modifier, onExpand: () -> Unit = {}) {
                 StatusDot(VirtualScreenChrome.statusColor(c, state.status, manual != null), size = 6.dp)
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    if (manual != null) "你在操作" else if (needsYou) "等你" else if (state.status == PhoneTaskState.Status.Working) "运行中" else "虚拟屏",
+                    if (mcpSelected) "MCP" else if (handoff != null) "等待你操作" else if (manual != null) "你在操作" else if (needsYou) "等你" else if (state.status == PhoneTaskState.Status.Working) "运行中" else "虚拟屏",
                     style = HoshinoTheme.type.footnote, color = c.text2, maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.weight(1f),
                 )
+                if (source != null && d != null && handoff == null) IconBtn(HIcons.Server, "切换画面", { useMcp = !useMcp })
+                if (handoff != null) IconBtn(HIcons.Check, "处理好了，继续", onClick = takeover::button)
                 IconBtn(HIcons.Layers, "全屏", onClick = expand, modifier = Modifier.offset(x = 6.dp), tint = c.text2, iconSize = 17.dp)
                 IconBtn(HIcons.Close, "关闭小窗", onClick = { PhonePipPrefs.set(context, false) }, tint = c.text2, iconSize = 17.dp)
             }
             Box(Modifier.fillMaxWidth().height(with(density) { size.pictureH.toDp() }).takeoverRing(manual != null)) {
-                VirtualScreenSurface(
+                if (mcpSelected && source != null) McpLiveCanvas(source, Modifier.fillMaxSize())
+                else if (d != null) VirtualScreenSurface(
                     display = d, zoom = zoom, onZoom = { zoom = it }, modifier = Modifier.fillMaxSize(), hiRes = false, onNotice = { toast(context, it) },
                     // m2.9.4: pinch enlarges / shrinks the mini window itself, not the picture inside it.
                     onResize = { f ->

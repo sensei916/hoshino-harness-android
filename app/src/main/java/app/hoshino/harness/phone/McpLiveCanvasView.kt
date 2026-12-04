@@ -21,18 +21,26 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import kotlin.math.min
 
 /** A suspended card has no connection, frame polling or input ownership. */
-internal class McpFloatingPane(context: Context, private val scope: CoroutineScope, private val focusWindow: (Boolean) -> Unit) :
+internal class McpLiveCanvasView(context: Context, private val scope: CoroutineScope, private val focusWindow: (Boolean) -> Unit) :
     LinearLayout(context) {
     private var source: McpPreviewSource? = null
     private var token: String? = null
     private var poll: Job? = null
     private var busy = false
+    private var dragMode = false
+    private var revision = -1L
+    private var rendered: McpPreview.CanvasImage? = null
     private val image = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.BLACK) }
     private val status = TextView(context).apply { setTextColor(0xFF777777.toInt()); maxLines = 2 }
     private val control = android.widget.Button(context).apply { text = "接管 MCP" }
+    private val drag = android.widget.Button(context).apply { text = "滚动"; visibility = View.GONE }
+    private val tools = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        addView(control, LayoutParams(0, -2, 1f))
+        addView(drag, LayoutParams(-2, -2))
+    }
     private val entry = EditText(context).apply {
         hint = "输入到画面"; isSingleLine = true; imeOptions = EditorInfo.IME_ACTION_DONE; visibility = View.GONE
     }
@@ -41,9 +49,10 @@ internal class McpFloatingPane(context: Context, private val scope: CoroutineSco
         orientation = VERTICAL
         addView(image, LayoutParams(-1, 0, 1f))
         addView(status, LayoutParams(-1, -2))
-        addView(control, LayoutParams(-1, -2))
+        addView(tools, LayoutParams(-1, -2))
         addView(entry, LayoutParams(-1, -2))
         control.setOnClickListener { toggle() }
+        drag.setOnClickListener { dragMode = !dragMode; drag.text = if (dragMode) "拖拽" else "滚动" }
         entry.setOnTouchListener { _, event -> if (event.action == MotionEvent.ACTION_DOWN) focusWindow(true); false }
         entry.setOnEditorActionListener { _, id, _ ->
             if (id != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
@@ -53,19 +62,26 @@ internal class McpFloatingPane(context: Context, private val scope: CoroutineSco
             focusWindow(false)
             true
         }
+        fun position(event: MotionEvent): JSONObject? {
+            val frame = rendered ?: return null
+            val bounds = PreviewTransform(frame.width, frame.height, image.width, image.height)
+            val (x, y) = bounds.toDisplay(event.x, event.y) ?: return null
+            return JSONObject().put("x", x.toDouble() / (frame.width - 1).coerceAtLeast(1))
+                .put("y", y.toDouble() / (frame.height - 1).coerceAtLeast(1))
+                .put("pixelX", x).put("pixelY", y).put("frameWidth", frame.width).put("frameHeight", frame.height)
+        }
         val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = token != null
-            override fun onSingleTapUp(e: MotionEvent): Boolean {
-                val drawable = image.drawable ?: return false
-                val ratio = min(image.width.toFloat() / drawable.intrinsicWidth, image.height.toFloat() / drawable.intrinsicHeight)
-                val width = drawable.intrinsicWidth * ratio
-                val height = drawable.intrinsicHeight * ratio
-                if (width <= 0f || height <= 0f) return false
-                val x = (e.x - (image.width - width) / 2) / width
-                val y = (e.y - (image.height - height) / 2) / height
-                if (x !in 0f..1f || y !in 0f..1f) return false
-                send("tap", JSONObject().put("x", x.toDouble()).put("y", y.toDouble()))
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                send("tap", position(e) ?: return false)
                 return true
+            }
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                send("double_tap", position(e) ?: return false)
+                return true
+            }
+            override fun onLongPress(e: MotionEvent) {
+                position(e)?.let { send("secondary", it) }
             }
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
                 e1 ?: return false
@@ -75,7 +91,30 @@ internal class McpFloatingPane(context: Context, private val scope: CoroutineSco
                 return true
             }
         })
-        image.setOnTouchListener { _, event -> token != null && gestures.onTouchEvent(event) }
+        image.setOnGenericMotionListener { _, event ->
+            if (token == null || event.action != MotionEvent.ACTION_SCROLL) return@setOnGenericMotionListener false
+            val dy = (-event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120).toInt().coerceIn(-1600, 1600)
+            if (dy == 0) false else { send("scroll", JSONObject().put("dy", dy)); true }
+        }
+        var dragStart: JSONObject? = null
+        image.setOnTouchListener { _, event ->
+            if (token == null) return@setOnTouchListener false
+            if (!dragMode) return@setOnTouchListener gestures.onTouchEvent(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> dragStart = position(event)
+                MotionEvent.ACTION_UP -> {
+                    val start = dragStart
+                    val end = position(event)
+                    if (start != null && end != null) {
+                        send("drag", start.put("endX", end.getDouble("x")).put("endY", end.getDouble("y"))
+                            .put("durationMs", event.eventTime - event.downTime))
+                    }
+                    dragStart = null
+                }
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> dragStart = null
+            }
+            true
+        }
     }
 
     fun show(selected: McpPreviewSource?) {
@@ -83,29 +122,34 @@ internal class McpFloatingPane(context: Context, private val scope: CoroutineSco
         release()
         poll?.cancel()
         source = selected
+        revision = -1L
+        rendered = null
         image.setImageDrawable(null)
         visibility = if (selected == null) View.GONE else View.VISIBLE
         if (selected == null) return
         control.visibility = if (selected.interactive) View.VISIBLE else View.GONE
         status.text = selected.title
         poll = scope.launch {
-            var previous = ""
             while (source == selected) {
                 try {
-                    val data = McpPreview.request("viewport-frame", selected.request().put("token", token))
-                    val frame = data.optJSONObject("frame")
-                    val stamp = frame?.toString().orEmpty()
-                    if (frame != null && previous != stamp) {
-                        previous = stamp
-                        val bitmap = withContext(Dispatchers.Default) { McpPreview.decodeImage(frame, 768) }
-                        image.setImageBitmap(bitmap)
-                        status.text = if (bitmap == null) frame.optString("text").take(280).ifBlank { selected.title } else selected.title
-                    }
+                    val data = McpPreview.request("viewport-frame", selected.request().put("token", token).put("since", revision).put("watch", true))
+                    data.optJSONObject("frame")?.let { render(selected, it, data.optLong("revision", -1)) }
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { status.text = "MCP 画面暂不可用"; release() }
-                delay(if (token != null) 700 else 1800)
+                delay(if (token != null) 640 else if (selected.tool.isNotEmpty()) 600 else 2_000)
             }
         }
+    }
+
+    private suspend fun render(selected: McpPreviewSource, frame: JSONObject, number: Long) {
+        val decoded = withContext(Dispatchers.Default) { McpPreview.decodeCanvasImage(frame, 1600) }
+        if (source != selected || number >= 0 && revision > number) return
+        revision = number
+        if (decoded != null) {
+            rendered = decoded
+            image.setImageBitmap(decoded.bitmap)
+        }
+        status.text = if (decoded == null) frame.optString("text").take(280).ifBlank { selected.title } else selected.title
     }
 
     private fun toggle() {
@@ -120,6 +164,7 @@ internal class McpFloatingPane(context: Context, private val scope: CoroutineSco
                     token = lease
                     control.text = "交还 MCP"
                     entry.visibility = View.VISIBLE
+                    drag.visibility = View.VISIBLE
                 } else if (lease != null) McpPreview.request("viewport-release", selected.request().put("token", lease))
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { status.text = "请等当前操作结束后再接管" }
@@ -134,7 +179,10 @@ internal class McpFloatingPane(context: Context, private val scope: CoroutineSco
         busy = true
         scope.launch {
             try {
-                McpPreview.request("viewport-input", data.put("server", selected.server).put("uri", selected.uri).put("token", lease).put("event", event))
+                val reply = McpPreview.request("viewport-input", data.put("server", selected.server).put("uri", selected.uri)
+                    .put("tool", selected.tool).put("token", lease).put("event", event))
+                if (source != selected || token != lease) return@launch
+                reply.optJSONObject("frame")?.let { render(selected, it, reply.optLong("revision", -1)) }
                 onDone()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { status.text = "操作未确认，请先查看最新画面" }
@@ -151,6 +199,9 @@ internal class McpFloatingPane(context: Context, private val scope: CoroutineSco
         entry.visibility = View.GONE
         focusWindow(false)
         control.text = "接管 MCP"
+        drag.visibility = View.GONE
+        dragMode = false
+        drag.text = "滚动"
         scope.launch { runCatching { McpPreview.request("viewport-release", selected.request().put("token", lease)) } }
     }
 }

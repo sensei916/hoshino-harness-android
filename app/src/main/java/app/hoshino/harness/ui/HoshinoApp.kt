@@ -34,6 +34,8 @@ import app.hoshino.harness.ui.extensions.HooksScreen
 import app.hoshino.harness.ui.extensions.McpScreen
 import app.hoshino.harness.ui.extensions.McpViewportScreen
 import app.hoshino.harness.ui.extensions.WorkflowScreen
+import app.hoshino.harness.ui.extensions.ConnectorHubScreen
+import app.hoshino.harness.ui.settings.DeviceHealthScreen
 import app.hoshino.harness.ui.extensions.McpDetailScreen
 import app.hoshino.harness.ui.extensions.PluginsScreen
 import app.hoshino.harness.ui.extensions.SkillsScreen
@@ -95,7 +97,7 @@ fun HoshinoApp() {
     val isDark = when (prefs.themeMode) {
         ThemeMode.System -> systemDark
         ThemeMode.Light -> false
-        ThemeMode.Dark -> true
+        ThemeMode.Dark, ThemeMode.Oled -> true
     }
 
     HoshinoTheme(mode = prefs.themeMode, bodyScale = custom.bodyScale ?: prefs.bodyScale, codeScale = custom.codeScale ?: prefs.codeScale,
@@ -171,6 +173,8 @@ fun HoshinoApp() {
             composable(Routes.PLUGINS) { PluginsScreen(viewModel(), back) }
             composable(Routes.SKILLS) { SkillsScreen(viewModel(), back) }
             composable(Routes.MCP) { McpScreen(viewModel(), back) { go(Routes.mcpServer(it)) } }
+            composable(Routes.DEVICE_HEALTH) { DeviceHealthScreen(back) { go(Routes.PHONE_SETUP) } }
+            composable(Routes.CONNECTORS) { ConnectorHubScreen(back) }
             composable(Routes.MCP_VIEW) { McpViewportScreen(back) }
             composable(Routes.WORKFLOWS) { WorkflowScreen(back) }
             composable(Routes.MCP_SERVER, arguments = listOf(navArgument("name") { type = NavType.StringType })) { entry ->

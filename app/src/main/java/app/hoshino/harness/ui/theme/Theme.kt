@@ -175,7 +175,7 @@ object HoshinoSpace {
     val group = 20.dp
 }
 
-enum class ThemeMode(val label: String) { System("跟随系统"), Light("浅色"), Dark("深色") }
+enum class ThemeMode(val label: String) { System("跟随系统"), Light("浅色"), Dark("深色"), Oled("纯黑") }
 
 val LocalHoshinoColors = staticCompositionLocalOf { LightHoshinoColors }
 val LocalHoshinoType = staticCompositionLocalOf { hoshinoType() }
@@ -202,9 +202,13 @@ fun HoshinoTheme(
     val dark = when (mode) {
         ThemeMode.System -> isSystemInDarkTheme()
         ThemeMode.Light -> false
-        ThemeMode.Dark -> true
+        ThemeMode.Dark, ThemeMode.Oled -> true
     }
-    val base = if (dark) DarkHoshinoColors else LightHoshinoColors
+    val base = when {
+        mode == ThemeMode.Oled -> DarkHoshinoColors.copy(bg = Color.Black, surface = Color.Black, surface2 = Color(0xFF101012))
+        dark -> DarkHoshinoColors
+        else -> LightHoshinoColors
+    }
     val original = if(accent==null)base else base.copy(accent=accent,accentSoft=accent.copy(alpha=if(dark)0.12f else 0.08f),onAccent=if(accent.luminance()>0.5f)Color.Black else Color.White)
     val colors=tokens?.optJSONObject("colors")
     fun color(key:String,fallback:Color)=runCatching{Color(android.graphics.Color.parseColor(colors?.optString(key)))}.getOrDefault(fallback)

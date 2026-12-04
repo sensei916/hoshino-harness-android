@@ -112,6 +112,8 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
     var batchBusy by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
     var manageAccess by remember { mutableStateOf<TweakApp?>(null) }
+    var showFirewall by remember { mutableStateOf(false) }
+    var componentPackage by remember { mutableStateOf<String?>(null) }
     var hasSnapshot by remember { mutableStateOf(PackageBatch.hasSnapshot(context)) }
     var exportPackage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { destination ->
@@ -205,6 +207,8 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
         when (tab) {
             Tab.Apps -> {
                 PackageInspectionRow()
+                ListRow("本地应用防火墙", subtitle = "按应用拦截 Wi-Fi、蜂窝数据或息屏流量", icon = HIcons.Shield,
+                    showChevron = true, onClick = { showFirewall = true })
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AppFilter.entries.forEach { f ->
                         val n = apps.count { matches(it, f, autoList) }
@@ -292,6 +296,10 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
                         manageAccess = a
                     })
                 }
+                if (a.installed) ListRow("组件和安全检查", icon = HIcons.Shield, showChevron = true, onClick = {
+                    componentPackage = a.pkg
+                    sheetApp = null
+                })
                 ListRow("系统应用信息", icon = HIcons.Info, onClick = {
                     sheetApp = null
                     runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${a.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -307,6 +315,8 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
         }
     }
 
+    if (showFirewall) LocalFirewallSheet { showFirewall = false }
+    componentPackage?.let { ComponentControlsSheet(it) { componentPackage = null } }
     manageAccess?.let { app -> PackageAccessSheet(app, { manageAccess = null }) }
     if (confirmRestore) HDialog("恢复上次批量更改？", onDismiss = { confirmRestore = false }, confirmText = "恢复", onConfirm = {
         confirmRestore = false
@@ -473,6 +483,25 @@ private fun SystemTweaks(ready: Boolean, onMessage: (String) -> Unit) {
         }
     }
     Column(Modifier.verticalScroll(rememberScrollState())) {
+        SectionLabel("场景调优")
+        GroupCard(Modifier.padding(horizontal = 16.dp)) {
+            var applying by remember { mutableStateOf(false) }
+            fun tune(action: String, name: String = "") {
+                if (applying) return
+                applying = true
+                scope.launch {
+                    try {
+                        val choice = org.json.JSONObject().put("action", action).put("profile", name)
+                        val result = app.hoshino.harness.phone.SceneTuning.call(context, choice)
+                        onMessage(result.optString(if (result.optBoolean("ok")) "state" else "error"))
+                    } finally { applying = false }
+                }
+            }
+            app.hoshino.harness.phone.SceneTuning.Profile.entries.forEach { profile ->
+                ListRow(profile.label, showChevron = !applying, onClick = if (applying) null else ({ tune("apply", profile.name) }))
+            }
+            ListRow("恢复调优前的设置", showChevron = !applying, onClick = if (applying) null else ({ tune("restore") }))
+        }
         SectionLabel("系统与通道")
         GroupCard(Modifier.padding(horizontal = 16.dp)) {
             ListRow(listOfNotNull(rom.label, romVersion).joinToString(" "),

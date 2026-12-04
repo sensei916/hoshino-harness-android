@@ -102,6 +102,21 @@ class McpStore(private val kv: KvStore, private val box: SecretBox) {
     @Synchronized fun update(name: String, change: (McpServerConfig) -> McpServerConfig) { write(list().map { if (it.name == name) change(it) else it }) }
     @Synchronized fun get(name: String) = list().firstOrNull { it.name == name }
 
+    @Synchronized internal fun capsuleData(): JSONObject = JSONObject()
+        .put("servers", JSONArray(list().map { McpConfig.entry(it, withSecrets = true).put("name", it.name) }))
+        .put("oauth", sealedJson("oauth"))
+
+    @Synchronized internal fun restoreCapsule(value: JSONObject) {
+        val array = value.getJSONArray("servers")
+        require(array.length() <= 128)
+        val configurations = (0 until array.length()).map { index ->
+            val row = array.getJSONObject(index)
+            McpConfig.fromEntry(row.getString("name"), row)
+        }
+        write(configurations)
+        putSealed("oauth", value.getJSONObject("oauth"))
+    }
+
     // OAuth 等内核托管的秘密（server → key → value）
     @Synchronized fun secret(server: String, key: String): String? = sealedJson("oauth").optJSONObject(server)?.optString(key)?.takeIf { it.isNotEmpty() }
     @Synchronized fun putSecret(server: String, key: String, value: String?) {

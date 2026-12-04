@@ -98,7 +98,7 @@ class M2Runtime(
         var total=0L
         java.util.zip.ZipFile(archive).use{zip->
             val entries=zip.entries().asSequence().toList();require(entries.size<=20000)
-            for(entry in entries){val name=entry.name;require(!name.contains('\\')&&!name.split('/').contains(".."));require(name.matches(Regex("^(self/(config|plugins|skills|ui|prompts|modes)|home/(sessions|storages))/.*")));if(entry.isDirectory)continue;require(entry.size in 0..512L*1024*1024);total+=entry.size;require(total<=1024L*1024*1024)}
+            for(entry in entries){val name=entry.name;require(!name.contains('\\')&&!name.split('/').contains(".."));require(name.matches(Regex("^(self/(config|plugins|skills|ui|prompts|modes|workflows)|home/(sessions|storages))/.*")));if(entry.isDirectory)continue;require(entry.size in 0..512L*1024*1024);total+=entry.size;require(total<=1024L*1024*1024)}
             for(entry in entries){if(entry.isDirectory)continue;val nativeRoot=File(context.filesDir,if(entry.name.startsWith("self/"))"hoshino"else"dsh-home").canonicalFile;val relative=entry.name.substringAfter('/');val dest=File(nativeRoot,relative).canonicalFile;require(dest.path.startsWith(nativeRoot.path+File.separator));dest.parentFile!!.mkdirs();val temp=File(dest.parentFile,".restore-${UUID.randomUUID()}");var bytes=0L;zip.getInputStream(entry).use{input->temp.outputStream().use{out->val b=ByteArray(65536);while(true){val n=input.read(b);if(n<0)break;bytes+=n;require(bytes<=entry.size);out.write(b,0,n)}}};java.nio.file.Files.move(temp.toPath(),dest.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING,java.nio.file.StandardCopyOption.ATOMIC_MOVE)}
         }
         val metadata=File(context.filesDir,"hoshino/config/android-metadata.json")

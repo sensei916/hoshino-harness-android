@@ -30,6 +30,8 @@ object Routes {
     const val PLUGINS = "plugins"
     const val SKILLS = "skills"
     const val MCP = "mcp"
+    const val DEVICE_HEALTH = "settings/device-health"
+    const val CONNECTORS = "mcp/connectors"
     const val MCP_VIEW = "mcp/viewport"
     const val WORKFLOWS = "workflows"
     /** m2.31：MCP 服务器详情。 */

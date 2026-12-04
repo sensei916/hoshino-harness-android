@@ -140,6 +140,19 @@ internal class LocalTriggers private constructor(private val context: Context) {
         syncPeriodic(next)
     }
 
+    @Synchronized fun capsuleData(): JSONArray = encodeRules(rules())
+
+    @Synchronized fun restoreCapsule(data: JSONArray) {
+        require(data.length() <= 40)
+        val edit = prefs.edit().putString("rules", data.toString())
+        for (id in rules().map { it.id }) {
+            cancelQueued(edit, id)
+            edit.remove("level.$id").remove("last.$id").remove("daily.$id")
+        }
+        commit(edit)
+        syncPeriodic(rules())
+    }
+
     @Synchronized fun delete(id: String) {
         val next = rules().filterNot { it.id == id }
         val edit = prefs.edit().putString("rules", encodeRules(next).toString()).remove("level.$id").remove("last.$id").remove("daily.$id")

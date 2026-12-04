@@ -185,8 +185,40 @@
       }
     },
     {
+      "name": "phone_component_control",
+      "description": "Inspect or change an installed app component. Preview the target before changing it; restore uses its saved state.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "inspect",
+              "enable",
+              "disable",
+              "default",
+              "restore"
+            ]
+          },
+          "package": {
+            "type": "string"
+          },
+          "component": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
       "name": "phone_data",
-      "description": "Read local contacts, calls (type/number/since_ms/limit), SMS (box/address/query/since_ms/limit or code=true), calendar (from_ms/to_ms) or app usage (last 1–7 days, requires Usage access). Add contacts or calendar events; calendar_add writes to the primary calendar. status checks permissions; grant requests them via wireless debugging. Timestamps are epoch milliseconds.",
+      "description": "Read contacts, calls, SMS, calendar or app usage. Add contacts or primary-calendar events. Status checks permissions; grant uses wireless debugging. Timestamps are epoch milliseconds.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -266,7 +298,7 @@
     },
     {
       "name": "phone_device_status",
-      "description": "Read phone status: battery level/temperature/charging, storage free, memory, screen brightness, volume, Wi-Fi/Bluetooth/mobile data/airplane/location/DND/dark mode states, DPI, Android version, system channel (Shizuku / built-in helper / root). Read-only.",
+      "description": "Read battery, storage, memory, display, connectivity and Android system-channel status.",
       "parameters": {
         "type": "object",
         "properties": {}
@@ -274,7 +306,7 @@
     },
     {
       "name": "phone_do_steps",
-      "description": "Run 1-20 known actions in a row without a round-trip per step; each step: {action: tap|long_press|type|clear|scroll|swipe|back|key|open_app|wait, ref?, target?, x?, y?, text?, enter?, direction?, key?, app?, cold?, expect?}. Stops early on handoff or failed steps. Supply steps or script. In dual mode, goal asks the selected execution model to plan.",
+      "description": "Run up to 20 steps or a short script. Stops on failure or handoff. In dual mode, goal delegates planning to the selected model.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -450,6 +482,37 @@
       }
     },
     {
+      "name": "phone_firewall",
+      "description": "List or save local app firewall rules. The user enables VPN on the device.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "save"
+            ]
+          },
+          "package": {
+            "type": "string"
+          },
+          "wifi": {
+            "type": "boolean"
+          },
+          "mobile": {
+            "type": "boolean"
+          },
+          "dark": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
       "name": "phone_handoff",
       "description": "Hand the current app to the user (login, captcha, payment, password, anything you must not do). Waits until the user taps 处理好了 or 跳过; skipped means NOT done.",
       "parameters": {
@@ -466,7 +529,7 @@
     },
     {
       "name": "phone_intent",
-      "description": "Native Android actions. dial opens the dialer; sms/email/calendar_event open drafts. map uses query; navigate uses destination. alarm takes time HH:MM; timer takes seconds/minutes. list_settings lists page values. copy writes text to the clipboard. intent accepts action/data/package/type/extras.",
+      "description": "Android actions. Dial opens the dialer. SMS, email and calendar open drafts. Use HH:MM for alarms and seconds or minutes for timers.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -569,7 +632,7 @@
     },
     {
       "name": "phone_launch_app",
-      "description": "Open an app (e.g. 抖音, WeChat) on the background agent display by package or label (never Hoshino itself), without disturbing the user's main screen. This is how to open apps; it needs no Shizuku and no full-access. The display is created on demand, so call it directly. Returns once the app is usable (past its splash screen) with opened_in_ms; cold=true restarts it from its first page.",
+      "description": "Open an app by package or label in the virtual screen. Starts the screen on demand without Shizuku or full access. cold=true restarts the app when safe.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -677,7 +740,7 @@
     },
     {
       "name": "phone_notification_act",
-      "description": "Act on notifications. op=grant (auto-enable notification access via the system channel), status, dismiss (key=<one> | app=<all of that app> | neither = all clearable; ongoing ones never), open (key: tap the notification), action (key + title of the button, e.g. \"标记已读\"), reply (key + text: inline reply, e.g. WeChat/SMS). Get keys from phone_notifications first. Reply sends a real message: only when the user asked.",
+      "description": "Use keys from phone_notifications. Dismiss targets a key, an app, or all dismissible notifications. Action uses the button title. Reply sends a real message; require a user request.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1079,6 +1142,33 @@
       }
     },
     {
+      "name": "phone_tuning_profile",
+      "description": "Apply or restore display settings. Compile a selected app with ART.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "apply",
+              "restore",
+              "compile"
+            ]
+          },
+          "profile": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
       "name": "phone_tweak",
       "description": "Manage apps: freeze, unfreeze, suspend, stop, set background limits, change permission, or manage auto-freeze. Restorable batches save a local snapshot. Critical packages are protected. Use phone_apps to resolve names.",
       "parameters": {
@@ -1165,7 +1255,7 @@
     },
     {
       "name": "phone_type_text",
-      "description": "Type text into a field (ref/target, else the focused field; x/y taps that point first and types into what takes focus, for fields missing from the element list). Replaces its content and reads it back. enter=true submits.",
+      "description": "Replace text in a ref, target or focused field. x/y taps first; enter=true submits. Reads back the result.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1345,9 +1435,9 @@
   ],
   "size": {
     "systemChars": 1743,
-    "toolsChars": 21985,
+    "toolsChars": 21721,
     "contextChars": 463,
-    "tools": 38,
-    "estimatedTokens": 6048
+    "tools": 41,
+    "estimatedTokens": 5982
   }
 }

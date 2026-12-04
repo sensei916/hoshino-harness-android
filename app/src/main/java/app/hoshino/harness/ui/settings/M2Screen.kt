@@ -17,6 +17,7 @@ fun M2Screen(onBack:()->Unit){
     val context=LocalContext.current;val scope=rememberCoroutineScope();val client=Hoshino.client as? DshHarnessClient
     var section by remember{mutableStateOf("审批")};var content by remember{mutableStateOf("{}")};var status by remember{mutableStateOf("")};var busy by remember{mutableStateOf(false)};var token by remember{mutableStateOf("")}
     var pluginSpec by remember{mutableStateOf("")}
+    var showCapsule by remember { mutableStateOf(false) }
     val export=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")){uri->uri?.let{context.contentResolver.openOutputStream(it)?.use{out->out.write(content.toByteArray())}}}
     val importConfig=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()){uri->uri?.let{scope.launch{runCatching{context.contentResolver.openInputStream(it)!!.use{input->val out=java.io.ByteArrayOutputStream();val b=ByteArray(65536);while(true){val n=input.read(b);if(n<0)break;check(out.size()+n<=2*1024*1024){"配置文件超过 2 MiB"};out.write(b,0,n)};out.toString("UTF-8")}}.onSuccess{value->content=value}.onFailure{failure->status=failure.message.orEmpty()}}}}
     val restoreArchive=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()){uri->uri?.let{scope.launch{busy=true;try{
@@ -32,6 +33,7 @@ fun M2Screen(onBack:()->Unit){
     val files=mapOf("审批" to "approval.json","模式" to "modes.json","提示词" to "prompts.json","搜索" to "search.json","模型路由" to "routing.json","源码构建" to "build.json","折叠" to "preferences.json")
     fun load(){scope.launch{busy=true;runCatching{if(section=="UI DSL")client?.control("config-read",JSONObject().put("path","ui/overrides.json"))?.getString("content")?:"{}" else if(section in files)client?.m2Control("config",JSONObject().put("name",files[section]))?.toString(2)?:"{}"else client?.m2Control("doctor")?.toString(2)?:"{}"}.onSuccess{content=it;status=""}.onFailure{status=client?.describeFailure(it)?:"内核未连接"};busy=false}}
     LaunchedEffect(section){load()}
+    if (showCapsule) CapsuleSheet { showCapsule = false }
     PageScaffold("M2 · 自由配置",onBack,subtitle=if(M2SafeMode.enabled(context))"安全模式 · 用户插件与覆盖已禁用"else"普通文件配置 · 保存后热重载"){
         Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
             listOf(listOf("审批","模式","提示词"),listOf("UI DSL","搜索","模型路由"),listOf("源码构建","折叠","诊断与备份"),listOf("插件","导入同步","Git")).forEach{row->Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){row.forEach{label->HButton(label,{section=label},compact=true)}}}
@@ -70,6 +72,7 @@ fun M2Screen(onBack:()->Unit){
                 HButton("跟进构建并安装",{scope.launch{busy=true;try{repeat(180){val result=client?.m2Control("update")?:error("内核未连接");status=result.toString(2);if(result.optString("status")!="waiting")return@launch;kotlinx.coroutines.delay(30000)}}catch(e:Exception){status=client?.describeFailure(e).orEmpty()}finally{busy=false}}},enabled=!busy)
             }
             if(section=="诊断与备份"){
+                HButton("加密配置胶囊", { showCapsule = true })
                 HButton("导出完整配置与会话备份",{scope.launch{runCatching{val result=client?.m2Control("backup")?:error("内核未连接");client.m2Control("deliver",JSONObject().put("path",result.getString("path")));status=result.toString(2)}.onFailure{status=client?.describeFailure(it).orEmpty()}}})
                 HButton("从 ZIP 恢复（先自动备份）",{restoreArchive.launch(arrayOf("application/zip","application/octet-stream"))},enabled=!busy)
                 HButton(if(M2SafeMode.enabled(context))"退出安全模式并重载"else"进入安全模式并重载",{M2SafeMode.set(context,!M2SafeMode.enabled(context));scope.launch{runCatching{client?.restartKernel()};load()}})

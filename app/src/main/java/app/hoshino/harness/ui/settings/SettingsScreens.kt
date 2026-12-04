@@ -97,6 +97,8 @@ private fun SettingsSearch(query: String, onNavigate: (String) -> Unit) {
         SettingsDestination(Routes.PHONE_SETUP, "设置手机操作", "无线调试 Shizuku ADB accessibility"),
         SettingsDestination(Routes.VIRTUAL_SCREEN, "虚拟屏", "后台屏 手机操作 virtual screen"),
         SettingsDestination(Routes.MCP, "MCP 服务器", "MCP 目录 插件 server"),
+        SettingsDestination(Routes.DEVICE_HEALTH, "设备体检", "内核 自检 修复 无线调试 连接器 崩溃"),
+        SettingsDestination(Routes.CONNECTORS, "自定义连接器", "接口 OpenAPI cURL GraphQL Webhook"),
         SettingsDestination(Routes.MCP_VIEW, "MCP 实时视图", "MCP 画面 预览 viewport resource"),
         SettingsDestination(Routes.WORKFLOWS, "工具联动流程", "MCP 编排 自动化 workflow pipe"),
         SettingsDestination(Routes.LOCAL_TRIGGERS, "本机事件触发器", "通知 Wi-Fi 电量 充电 event trigger"),

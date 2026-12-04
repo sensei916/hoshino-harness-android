@@ -31,7 +31,7 @@ export function apply(ctx:Context):void {
   tool('phone_apps','List or search apps installed on the phone with their state (frozen, suspended, system, uninstalled-but-restorable, in the auto-freeze list). Use before phone_tweak when unsure of the exact app. Read-only.',
     {query:{type:'string',description:'Name or package fragment; empty lists all.'},filter:{type:'string',enum:['all','user','system','frozen','suspended','removed','auto_freeze']},limit:{type:'number'}},'apps');
 
-  tool('phone_device_status','Read phone status: battery level/temperature/charging, storage free, memory, screen brightness, volume, Wi-Fi/Bluetooth/mobile data/airplane/location/DND/dark mode states, DPI, Android version, system channel (Shizuku / built-in helper / root). Read-only.',
+  tool('phone_device_status','Read battery, storage, memory, display, connectivity and Android system-channel status.',
     {},'status');
 
   tool('phone_tweak','Manage apps: freeze, unfreeze, suspend, stop, set background limits, change permission, or manage auto-freeze. Restorable batches save a local snapshot. Critical packages are protected. Use phone_apps to resolve names.',
@@ -47,6 +47,14 @@ export function apply(ctx:Context):void {
 
   tool('phone_setting','Set an Android setting. Switches use on/off; DND off/priority/alarms/silence; dark_mode on/off/auto; brightness and volume percent; timeout seconds; animation multiplier; refresh_rate Hz or reset. Density (160–640) and size (WIDTHxHEIGHT) revert after 15 seconds unless confirmed on the phone.',
     {setting:{type:'string',enum:[...SETTINGS],required:true},value:{type:'string'}},'setting');
+
+  tool('phone_firewall','List or save local app firewall rules. The user enables VPN on the device.',
+    {action:{type:'string',enum:['list','save'],required:true},package:{type:'string'},wifi:{type:'boolean'},mobile:{type:'boolean'},dark:{type:'boolean'}},'firewall');
+  tool('phone_tuning_profile','Apply or restore display settings. Compile a selected app with ART.',
+    {action:{type:'string',enum:['list','apply','restore','compile'],required:true},profile:{type:'string'},package:{type:'string'}},'tuning_profile');
+  tool('phone_component_control','Inspect or change an installed app component. Preview the target before changing it; restore uses its saved state.',
+    {action:{type:'string',enum:['list','inspect','enable','disable','default','restore'],required:true},
+      package:{type:'string'},component:{type:'string'},offset:{type:'integer'}},'component_control');
 
   const kcall=(op:string)=>async(args:Data,exec:any)=>out(await ctx.androidBridge.call('app-knowledge',{op,sessionId:exec.agent?.id??'',...args},exec.signal));
   const ktool=(name:string,description:string,parameters:Data,op:string)=>ctx.tools.register(defineTool({
@@ -71,7 +79,7 @@ export function apply(ctx:Context):void {
     {app:{type:'string'},query:{type:'string'},include_ongoing:{type:'boolean'},limit:{type:'number'}},'list');
   ctx.tools.register(defineTool({
     name:'phone_notification_act',
-    description:'Act on notifications. op=grant (auto-enable notification access via the system channel), status, dismiss (key=<one> | app=<all of that app> | neither = all clearable; ongoing ones never), open (key: tap the notification), action (key + title of the button, e.g. "标记已读"), reply (key + text: inline reply, e.g. WeChat/SMS). Get keys from phone_notifications first. Reply sends a real message: only when the user asked.',
+    description:'Use keys from phone_notifications. Dismiss targets a key, an app, or all dismissible notifications. Action uses the button title. Reply sends a real message; require a user request.',
     parameters:{op:{type:'string',enum:['grant','status','dismiss','open','action','reply'],required:true},key:{type:'string'},app:{type:'string'},title:{type:'string'},text:{type:'string'}} as any,
     output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
     execute:(async(args:Data,exec:any)=>out(await ctx.androidBridge.call('notifications',{sessionId:exec.agent?.id??'',...args},exec.signal))) as any,
@@ -79,7 +87,7 @@ export function apply(ctx:Context):void {
 
   ctx.tools.register(defineTool({
     name:'phone_intent',
-    description:'Native Android actions. dial opens the dialer; sms/email/calendar_event open drafts. map uses query; navigate uses destination. alarm takes time HH:MM; timer takes seconds/minutes. list_settings lists page values. copy writes text to the clipboard. intent accepts action/data/package/type/extras.',
+    description:'Android actions. Dial opens the dialer. SMS, email and calendar open drafts. Use HH:MM for alarms and seconds or minutes for timers.',
     parameters:{op:{type:'string',enum:['open_url','dial','sms','email','map','navigate','alarm','timer','calendar_event','share','settings','list_settings','app_info','camera','copy','intent'],required:true},
       url:{type:'string'},number:{type:'string'},to:{type:'string'},subject:{type:'string'},text:{type:'string'},query:{type:'string'},destination:{type:'string'},time:{type:'string'},label:{type:'string'},
       seconds:{type:'number'},minutes:{type:'number'},title:{type:'string'},start_ms:{type:'number'},end_ms:{type:'number'},location:{type:'string'},description:{type:'string'},page:{type:'string'},
@@ -89,7 +97,7 @@ export function apply(ctx:Context):void {
   }));
   ctx.tools.register(defineTool({
     name:'phone_data',
-    description:'Read local contacts, calls (type/number/since_ms/limit), SMS (box/address/query/since_ms/limit or code=true), calendar (from_ms/to_ms) or app usage (last 1–7 days, requires Usage access). Add contacts or calendar events; calendar_add writes to the primary calendar. status checks permissions; grant requests them via wireless debugging. Timestamps are epoch milliseconds.',
+    description:'Read contacts, calls, SMS, calendar or app usage. Add contacts or primary-calendar events. Status checks permissions; grant uses wireless debugging. Timestamps are epoch milliseconds.',
     parameters:{op:{type:'string',enum:['contacts','contact_add','calls','sms','calendar','calendar_add','status','grant','usage'],required:true},
       query:{type:'string'},name:{type:'string'},number:{type:'string'},type:{type:'string'},box:{type:'string'},address:{type:'string'},code:{type:'boolean'},
       since_ms:{type:'number'},from_ms:{type:'number'},to_ms:{type:'number'},limit:{type:'number'},days:{type:'number'},title:{type:'string'},start_ms:{type:'number'},end_ms:{type:'number'},

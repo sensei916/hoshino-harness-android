@@ -63,17 +63,17 @@ export function apply(ctx: Context): void {
   const single: Array<[string, string, string, Data]> = [
     ['phone_tap', 'tap', 'Tap an element (ref or visible text) or a 0..999 point on the agent display.', {...target, ...expect}],
     ['phone_long_press', 'long_press', 'Long-press an element or point.', {...target, ...expect}],
-    ['phone_type_text', 'type', 'Type text into a field (ref/target, else the focused field; x/y taps that point first and types into what takes focus, for fields missing from the element list). Replaces its content and reads it back. enter=true submits.', {...target, text: {type: 'string', required: true}, enter: {type: 'boolean'}, ...expect}],
+    ['phone_type_text', 'type', 'Replace text in a ref, target or focused field. x/y taps first; enter=true submits. Reads back the result.', {...target, text: {type: 'string', required: true}, enter: {type: 'boolean'}, ...expect}],
     ['phone_clear_text', 'clear', 'Clear a text field (ref/target, x/y, else the focused field).', {...target}],
     ['phone_scroll', 'scroll', 'Scroll a list (ref) or the screen: direction up/down/left/right.', {...target, direction: {type: 'string', required: true}, ...expect}],
     ['phone_swipe', 'swipe', 'Straight swipe from x,y to x2,y2 (0..999).', {x: {type: 'number', required: true}, y: {type: 'number', required: true}, x2: {type: 'number', required: true}, y2: {type: 'number', required: true}, duration_ms: {type: 'number'}, ...expect}],
     ['phone_back', 'back', 'Press Back on the agent display.', {...expect}],
     ['phone_press_key', 'key', 'Press a navigation key: enter, tab, del, search, up, down, left, right, page_up, page_down, escape, move_home, move_end, space, forward_del, center, back.', {key: {type: 'string', required: true}, ...expect}],
-    ['phone_launch_app', 'open_app', 'Open an app (e.g. 抖音, WeChat) on the background agent display by package or label (never Hoshino itself), without disturbing the user\'s main screen. This is how to open apps; it needs no Shizuku and no full-access. The display is created on demand, so call it directly. Returns once the app is usable (past its splash screen) with opened_in_ms; cold=true restarts it from its first page.', {app: {type: 'string', required: true}, cold: {type: 'boolean', description: 'Force-stop and start fresh (only when the app has no task outside the agent display)'}, ...expect}],
+    ['phone_launch_app', 'open_app', 'Open an app by package or label in the virtual screen. Starts the screen on demand without Shizuku or full access. cold=true restarts the app when safe.', {app: {type: 'string', required: true}, cold: {type: 'boolean', description: 'Force-stop and start fresh (only when the app has no task outside the agent display)'}, ...expect}],
     ['phone_wait', 'wait', 'Wait until text appears/disappears, an app is in front, or the screen is quiet.', {expect: {...EXPECT_SCHEMA, required: true}}],
   ];
   for (const [tool, action, description, parameters] of single) text(tool, description, parameters, async (a, exec) => render(await runSteps(call, approve, sid(exec), checkSteps([stepFor(action, a)]), undefined, exec.signal, noApproval(sid(exec)))));
-  text('phone_do_steps', 'Run 1-20 known actions in a row without a round-trip per step; each step: {action: tap|long_press|type|clear|scroll|swipe|back|key|open_app|wait, ref?, target?, x?, y?, text?, enter?, direction?, key?, app?, cold?, expect?}. Stops early on handoff or failed steps. Supply steps or script. In dual mode, goal asks the selected execution model to plan.',
+  text('phone_do_steps', 'Run up to 20 steps or a short script. Stops on failure or handoff. In dual mode, goal delegates planning to the selected model.',
     {steps: {type: 'array', items: STEP_SCHEMA}, script: {type:'string'}, goal: {type:'string'}, app_label: {type: 'string'}},
     async (a, exec) => {
       if ([a.steps,a.script,a.goal].filter(arg=>arg!==undefined).length!==1)throw Error('Supply one of steps, script or goal');

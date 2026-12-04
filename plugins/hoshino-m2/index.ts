@@ -135,7 +135,21 @@ export async function apply(ctx:Context){
    case 'reload':await refresh();await originalCall('self-changed',{});return {reloaded:true,errors:Object.fromEntries(config.errors)};
    case 'snapshot':return {id:await selfSnapshot(root),workspaceCheckpoint:await checkpoint(root,workspace)};
    case 'rollback-workspace':{try{await lstat(join(root,'checkpoints',String(args.id)));return restoreCheckpoint(root,workspace,String(args.id));}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;return ctx.hoshinoControl.invoke('rollback',{id:args.id});}}
-   case 'doctor':{const inactive=inactiveBuiltinPlugins(ctx.tools.definitions().map(t=>t.name));return {kernel:inactive.length?'degraded':'ready',inactivePlugins:inactive,...(inactive.length?{inactiveHint:'These built-in plugins did not activate (their tools are missing from every session). The kernel stderr has the original error ("did not activate"); report it instead of telling the user the feature does not exist.'}:{}),dsh:'0.2.2-alpha.2',node:process.version,configErrors:Object.fromEntries(config.errors),bridge:await bridge('capabilities'),safeMode:ctx.androidBridge.bootstrap.safeMode??false};}
+   case 'doctor':{
+    const inactive=inactiveBuiltinPlugins(ctx.tools.definitions().map(t=>t.name));
+    const mcp=ctx.get('hoshinoMcp') as {invoke(op:string,args:Data):Promise<any>}|undefined;
+    const connectors=ctx.get('hoshinoConnectors') as {invoke(op:string,args:Data):Promise<any>}|undefined;
+    const servers=await mcp?.invoke('status',{}).catch(()=>undefined);
+    const configured=await connectors?.invoke('list',{}).catch(()=>undefined);
+    return {kernel:inactive.length?'degraded':'ready',inactivePlugins:inactive,
+     ...(inactive.length?{inactiveHint:'A built-in plugin failed to register. Inspect the kernel logs.'}:{}),
+     dsh:'0.2.2-alpha.2',node:process.version,configErrors:Object.fromEntries(config.errors),bridge:await bridge('capabilities'),
+     safeMode:ctx.androidBridge.bootstrap.safeMode??false,
+     device:await originalCall('ga-health',{}).catch(()=>({})),
+     mcp:(servers?.servers??[]).map(({name,status,power}:Data)=>({name,status,power})),
+     connectors:(configured?.items??[]).map(({id,title,endpoints}:Data)=>({id,title,endpoints:endpoints.length})),
+    };
+   }
    case 'config':{const name=String(args.name);if(args.value!==undefined){await config.write(name,args.value);if(name==='modes.json')for(const id of toolMasks.keys())syncTools(id);await originalCall('self-changed',{});}return config.get(name);}
    case 'prompt-preview':{const sid=String(args.sessionId??'');const assembly=await ctx.systemPrompt.assemble({hoshinoSessionId:sid} as any);return {layers:await promptLayers(sid),sections:assembly.sections,contexts:assembly.contexts,tools:assembly.tools.map(t=>t.name),variables:assembly.variables,tokenEstimate:Math.ceil(JSON.stringify(assembly.sections).length/4),tokenCountKind:'estimate'};}
    case 'search':return search(String(args.query),config.get('search.json'));
@@ -149,6 +163,7 @@ export async function apply(ctx:Context){
    // m2.29：AI 可调用的插件市场（搜索/详情/已装 · 安装 · 更新 · 卸载）。下载走 App（多源测速 + 校验），安装后热加载。
    case 'plugin-market':return agentQuery(ctx,config,args,marketHooks);
    // m2.31：App 的 MCP 页面（状态/重载/重连/授权/日志）转给 hoshino-mcp 插件。
+   case 'connectors':{const service=ctx.get('hoshinoConnectors') as {invoke(op:string,args:Data):Promise<unknown>}|undefined;if(!service)throw Error('连接器插件尚未启动');return service.invoke(String(args.op??'list'),args);}
    case 'mcp':{const mcp=ctx.get('hoshinoMcp') as {invoke(op:string,args:Data):Promise<any>}|undefined;if(!mcp)throw Error('MCP plugin not loaded');return mcp.invoke(String(args.op??'status'),args);}
    case 'plugin-market-install':return marketInvoke(ctx,config,'agent-install',args,marketHooks);
    case 'plugin-market-update':return marketInvoke(ctx,config,'agent-update',args,marketHooks);
@@ -168,7 +183,12 @@ export async function apply(ctx:Context){
     const artifacts=await github(repo+'/actions/runs/'+run.id+'/artifacts');const artifact=artifacts.artifacts?.find((a:Data)=>a.name==='hoshino-m2-development'&&!a.expired);if(!artifact)throw Error('Signed APK artifact missing or expired');
     return bridge('update.artifact',{artifactId:artifact.id,runId:run.id});
    }
-   case 'backup':{await atomic(join(root,'config/android-metadata.json'),await bridge('backup.metadata'));return exportBackup(root,workspace,ctx.androidBridge.bootstrap.home);}
+   case 'backup':{
+    await atomic(join(root,'config/android-metadata.json'),await bridge('backup.metadata'));
+    const output=args.private===true?join(root,'.capsule-cache'):workspace;
+    if(args.private===true)await mkdir(output,{recursive:true,mode:0o700});
+    return exportBackup(root,output,ctx.androidBridge.bootstrap.home);
+   }
    case 'restore-backup':throw Error('Use native Settings → M2 → Diagnostics backup restoration; it stops the kernel before replacing session logs.');
    case 'schedules':return {items:await ctx.schedule.catalog()};
    case 'schedule-create':return ctx.schedule.create(String(args.sessionId) as any,args.request as any);

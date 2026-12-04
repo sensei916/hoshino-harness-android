@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
  * sentence). Shared by every in-app surface so the page and its PiP never disagree. A takeover started or ended by the
  * floating panel, a stop, or the agent's own handoff is followed here.
  */
-class InAppTakeover private constructor(private val controller: PhoneController, private val clock: () -> Long = System::currentTimeMillis) {
+class InAppTakeover private constructor(private val controller: PhoneController, private val clock: () -> Long = android.os.SystemClock::elapsedRealtime) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val model = AutoTakeoverModel()
     private var autoJob: Job? = null
@@ -45,6 +45,7 @@ class InAppTakeover private constructor(private val controller: PhoneController,
 
     /** A finger went down on the picture. True = the touch may be injected (a takeover is active). */
     fun touchDown(): Boolean {
+        PhoneTakeover.of(controller.appContext).pending.value?.let { return it.acceptsInput }
         val now = clock()
         if (model.touchDown(now) == AutoTakeoverModel.Action.Begin && !controller.beginManualTakeover()) {
             model.beginFailed(); _notice.value = refusal(); _mode.value = model.mode; return false
@@ -72,6 +73,7 @@ class InAppTakeover private constructor(private val controller: PhoneController,
 
     /** Before typing / a key / opening an app: takes over like a touch would. */
     fun ensure(): Boolean {
+        PhoneTakeover.of(controller.appContext).pending.value?.let { return it.acceptsInput }
         if (controller.manual.active.value != null) { activity(); return true }
         val ok = touchDown()
         touchUp()
@@ -80,6 +82,11 @@ class InAppTakeover private constructor(private val controller: PhoneController,
 
     /** 「接管」 locks the takeover (no automatic hand-back); 「交还」 ends it. */
     fun button() {
+        val handoff = PhoneTakeover.of(controller.appContext)
+        if (handoff.pending.value != null) {
+            handoff.choose(PhoneTakeover.Choice.Done)
+            return
+        }
         when (model.button(clock())) {
             AutoTakeoverModel.Action.Begin -> if (!controller.beginManualTakeover()) { model.beginFailed(); _notice.value = refusal() } else _notice.value = "已接管：点「交还」前 AI 不会操作"
             AutoTakeoverModel.Action.End -> { autoJob?.cancel(); autoJob = null; controller.endManualTakeover(); _notice.value = "已交还，AI 继续（已告诉它你改了什么）" }

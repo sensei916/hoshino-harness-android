@@ -52,6 +52,9 @@ object AgentTweaks {
         "app" -> app(ctx, body, destructive = false)
         "app_destructive" -> app(ctx, body, destructive = true)
         "setting" -> setting(ctx, body)
+        "firewall" -> withContext(Dispatchers.IO) { LocalFirewall.review(ctx, body) }
+        "tuning_profile" -> SceneTuning.call(ctx, body)
+        "component_control" -> ComponentControls.call(ctx, body)
         "package_control" -> packageControl(ctx, body)
         else -> JSONObject().put("error", "unknown op")
     }

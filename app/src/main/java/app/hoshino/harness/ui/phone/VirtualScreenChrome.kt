@@ -63,7 +63,7 @@ object VirtualScreenChrome {
 
     /** 状态色：干活 = 强调蓝，要你 / 你在操作 / 等解锁 = 橙，空闲 = 三级灰。 */
     fun statusColor(c: HoshinoColors, s: PhoneTaskState.Status, manual: Boolean): Color = when {
-        manual || s == PhoneTaskState.Status.NeedsUser || s == PhoneTaskState.Status.Approval || s == PhoneTaskState.Status.TakenOver || s == PhoneTaskState.Status.WaitingUnlock -> c.warning
+        manual || s == PhoneTaskState.Status.NeedsUser || s == PhoneTaskState.Status.Approval || s == PhoneTaskState.Status.WaitingForUser || s == PhoneTaskState.Status.TakenOver || s == PhoneTaskState.Status.WaitingUnlock -> c.warning
         s == PhoneTaskState.Status.Working -> c.accent
         else -> c.text3
     }

@@ -78,7 +78,24 @@ export function viewportEvent(input: Data): Data {
   const coordinate = (raw: unknown) => typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw <= 1;
   switch (input.event) {
     case 'tap':
-      if (coordinate(input.x) && coordinate(input.y)) return {event:'tap',x:input.x,y:input.y};
+    case 'double_tap':
+    case 'secondary':
+      if (coordinate(input.x) && coordinate(input.y)) {
+        const {pixelX,pixelY,frameWidth,frameHeight}=input;
+        const result={event:input.event,x:input.x,y:input.y};
+        if ([pixelX,pixelY,frameWidth,frameHeight].every(Number.isInteger) &&
+            frameWidth >= 1 && frameWidth <= 8192 && frameHeight >= 1 && frameHeight <= 8192 &&
+            pixelX >= 0 && pixelX < frameWidth && pixelY >= 0 && pixelY < frameHeight) {
+          return {...result,pixelX,pixelY,frameWidth,frameHeight};
+        }
+        return result;
+      }
+      break;
+    case 'drag':
+      if ([input.x,input.y,input.endX,input.endY].every(coordinate)) {
+        return {event:'drag',x:input.x,y:input.y,endX:input.endX,endY:input.endY,
+          durationMs: Math.min(4000, Math.max(100, Number(input.durationMs)||400))};
+      }
       break;
     case 'scroll':
       if (typeof input.dy === 'number' && Number.isInteger(input.dy) && input.dy !== 0 && Math.abs(input.dy) <= 1600)

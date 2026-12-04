@@ -96,6 +96,7 @@ object PhoneTaskForeground {
     fun title(state: PhoneTaskState): String = when (state.status) {
         PhoneTaskState.Status.NeedsUser -> "Hoshino 手机操作暂停 · 需要你"
         PhoneTaskState.Status.Approval -> "Hoshino 手机操作 · 等待你确认"
+        PhoneTaskState.Status.WaitingForUser -> "Hoshino 虚拟屏 · 等待你操作"
         PhoneTaskState.Status.TakenOver -> "Hoshino 手机操作 · 你正在处理"
         PhoneTaskState.Status.WaitingUnlock -> "Hoshino 手机操作 · 等待解锁"
         else -> "Hoshino 正在后台操作手机" + (state.app?.let { " · $it" } ?: "")

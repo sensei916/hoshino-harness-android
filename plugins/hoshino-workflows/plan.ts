@@ -7,9 +7,9 @@ const valuePattern = /^\$\{(input|[a-z][a-z0-9_-]{0,39})\.([a-zA-Z0-9_-]+(?:\.[a
 const reserved = new Set(['__proto__', 'constructor', 'prototype']);
 const allowed = new Set([
   'phone_observe','phone_query','phone_extract','phone_do_steps','phone_launch_app',
-  'phone_device_status','phone_view','phone_intent','phone_data','tracker_list','tracker_read','tracker_record','mcp_resources',
+  'phone_device_status','phone_view','phone_intent','phone_data','tracker_list','tracker_read','tracker_record','mcp_resources','mcp_wake','mcp_health','virtual_screen_push_frame',
 ]);
-export const knownTarget = (name: string) => allowed.has(name) || /^mcp__[a-z0-9_]+__[A-Za-z0-9_-]+$/.test(name);
+export const knownTarget = (name: string) => allowed.has(name) || (/^(?:mcp|connector)__[a-z0-9_]+__[A-Za-z0-9_-]+$/.test(name) && name.length<=64);
 export function record(value: unknown): value is Args {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

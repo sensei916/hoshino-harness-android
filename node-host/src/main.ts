@@ -76,6 +76,7 @@ rows.push({ id: 'android-phone', name: resolve(plugins, 'android-phone', 'index.
 rows.push({ id: 'android-tweaks', name: resolve(plugins, 'android-tweaks', 'index.js') });
 // m2.31 MCP client (stdio + Streamable HTTP / legacy SSE), official SDK bundled in plugins/hoshino-mcp/vendor.
 rows.push({ id: 'hoshino-mcp', name: resolve(plugins, 'hoshino-mcp', 'index.js') });
+rows.push({ id: 'hoshino-connectors', name: resolve(plugins, 'hoshino-connectors', 'index.js') });
 rows.push({ id: 'hoshino-workflows', name: resolve(plugins, 'hoshino-workflows', 'index.js') });
 // m2.32 reasoning slider + Ultra: reasoning_level, subagent_batch (dsh native subagent runtime), deep-think prompt for models without a reasoning parameter.
 rows.push({ id: 'hoshino-reasoning', name: resolve(plugins, 'hoshino-reasoning', 'index.js') });

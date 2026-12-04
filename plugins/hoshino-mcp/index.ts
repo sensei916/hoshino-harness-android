@@ -7,8 +7,9 @@ import {join} from 'node:path';
 import {parseServers,redactConfig,toolName,toolParameters,looseParameters,renderContent,serverName,type ServerConfig,type Data} from './core.js';
 import {Server,type McpTool} from './manager.js';
 import {ResourceTriggers} from './resource-triggers.js';
+import {McpLifecycle,wakeProfile} from './lifecycle.js';
 import type {} from '../hoshino-workflows/index.js';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {previewFrame,viewportEvent,viewportInputTool,ViewportControl,type ViewFrame} from './viewport.js';
 
 /**
@@ -36,6 +37,7 @@ const kill=(pid:number)=>{try{process.kill(pid,'SIGTERM');}catch{}};
 
 export async function apply(ctx:Context){
  const bridge=ctx.androidBridge;const home=bridge.bootstrap.selfHome??join(bridge.bootstrap.home,'hoshino');const dir=join(home,'mcp');
+ const lifecycle=new Map<string,McpLifecycle>();
  const servers=new Map<string,Server>();const toolIndex=new Map<string,{server:string;tool:string}>();
  let disposed=false;
  const viewControl=new ViewportControl();
@@ -53,12 +55,23 @@ export async function apply(ctx:Context){
  };
  const controllable=(server:Server)=>server.tools.some(tool=>tool.name===viewportInputTool)
    && !server.config.disabledTools.includes(viewportInputTool);
- const previews=new Map<string,{id:string;at:number;frame:ViewFrame}>();
- function rememberPreview(id:string,parts:unknown){
+ const previews=new Map<string,{id:string;server:string;uri:string;at:number;revision:number;frame:ViewFrame}>();
+ let previewRevision=0;
+ const previewSource=(entry:NonNullable<ReturnType<typeof previews.get>>) => ({
+  id:entry.id, title:servers.get(entry.server)?.serverInfo.name ?? entry.server,
+  server:entry.server, uri:entry.uri, tool:entry.id, interactive:!!servers.get(entry.server) && controllable(servers.get(entry.server)!),
+ });
+ const publishFrame=async(entry:NonNullable<ReturnType<typeof previews.get>>)=>{
+  await bridge.call('mcp-live-source',previewSource(entry)).catch(()=>{});
+ };
+ async function rememberPreview(server:Server,id:string,parts:unknown,uri?:string,announce=true){
   const frame=previewFrame(parts);
   if(!frame)return;
-  previews.delete(id);previews.set(id,{id,at:Date.now(),frame});
+  const entry={id,server:server.name,uri:uri ?? `mcp://${server.name}/${id}`,at:Date.now(),revision:++previewRevision,frame};
+  previews.delete(id);previews.set(id,entry);
   while(previews.size>6)previews.delete(previews.keys().next().value!);
+  if(announce && frame.kind==='image')await publishFrame(entry);
+  return entry;
  }
  // ---- 孤儿子进程：上次内核被强杀留下的 stdio 服务器，按 pid 文件 + cmdline 核对后收掉 ----
  const pidFile=join(dir,'pids.json');let pids:Data={};
@@ -90,7 +103,9 @@ export async function apply(ctx:Context){
    genericRelease=()=>{a();b();};}
   else if(!want&&genericRelease){genericRelease();genericRelease=undefined;}
  };
+ const toolCache=(server:Server)=>join(dir,`tools-${server.name}-${createHash('sha256').update(JSON.stringify([server.config.transport,server.config.url,server.config.command,server.config.args])).digest('hex').slice(0,16)}.json`);
  const registerTools=(server:Server,tools:McpTool[])=>{
+  if(server.client)void mkdir(dir,{recursive:true}).then(()=>writeFile(toolCache(server),JSON.stringify(tools),{mode:0o600})).catch(()=>{});
   const releases:(()=>void)[]=[];
   for(const t of tools){
    if(t.name===viewportInputTool) continue;
@@ -98,10 +113,11 @@ export async function apply(ctx:Context){
    const description=`[MCP ${server.name}] ${t.title&&t.title!==t.name?t.title+' — ':''}${String(t.description??t.name)}`.slice(0,1500);
    const execute=(async(args:Data,exec:any)=>{
     await viewControl.waitForUser(server.name,exec?.signal);
-    const result=await viewControl.run(server.name,false,()=>server.callTool(t.name,args??{},exec?.signal)) as Data;
+    const run=()=>viewControl.run(server.name,false,()=>server.callTool(t.name,args??{},exec?.signal));
+    const result=await life(server).run(run) as Data;
     const rendered=renderContent(result);
     if(rendered.isError)throw Error(rendered.text.slice(0,4000));
-    rememberPreview(id,result.content);
+    await rememberPreview(server,id,result.content);
     return rendered.text;
    }) as any;
    let def:any;
@@ -135,23 +151,56 @@ export async function apply(ctx:Context){
  // ---- 配置同步 ----
  const loadConfig=async():Promise<ServerConfig[]>=>{const r=await bridge.call<Data>('mcp-config',{op:'list'});const map=r?.mcpServers??{};const rows:ServerConfig[]=[];for(const [n,row]of Object.entries(map)){try{rows.push(...parseServers({mcpServers:{[n]:row}}));}catch(e){console.error('hoshino-mcp: skip invalid server '+serverName(n));}}return rows;};
  const sameConnection=(a:ServerConfig,b:ServerConfig)=>{const strip=(c:ServerConfig)=>JSON.stringify({...c,trusted:false,disabledTools:[]});return strip(a)===strip(b);};
+ const life=(server:Server)=>{
+  let state=lifecycle.get(server.name);
+  if(!state){
+   state=new McpLifecycle({
+    connect:()=>server.connect(), connected:()=>server.status==='connected',
+    needsAuth:()=>server.status==='needs-auth', disconnect:()=>server.stop('idle'),
+    changed:phase=>{void bridge.call('mcp-wake-progress',{server:server.name,phase}).catch(()=>{});},
+    ready:async uri=>{
+     if(!server.resources.some(row=>row.uri===uri))return;
+     const result=await server.request<Data>(client=>client.readResource({uri},undefined,{timeout:8000}));
+     await rememberPreview(server,toolName(server.name,'resource'),result.contents,uri);
+    },
+   });
+   lifecycle.set(server.name,state);
+  }
+  return state;
+ };
+ const configureLife=async(server:Server)=>{
+  const body=await bridge.call<Data>('mcp-wake-profile',{server:server.name}).catch(()=>undefined);
+  life(server).configure(typeof body?.value==='string'?wakeProfile(body.value):undefined);
+ };
  const reconcile=async(rows:ServerConfig[],connect=true)=>{
   const next=new Map(rows.map(r=>[r.name,r]));
-  for(const [n,s]of servers)if(!next.has(n)){servers.delete(n);await s.dispose();}
+  for(const [n,s]of servers)if(!next.has(n)){servers.delete(n);lifecycle.get(n)?.dispose();lifecycle.delete(n);await s.dispose();}
   for(const c of rows){
    const s=servers.get(c.name);
-   if(s&&sameConnection(s.config,c)){s.config=c;s.publishTools();continue;}
-   if(s){servers.delete(c.name);await s.dispose();}
+   if(s&&sameConnection(s.config,c)){s.config=c;s.publishTools();await configureLife(s);continue;}
+   if(s){servers.delete(c.name);lifecycle.get(c.name)?.dispose();lifecycle.delete(c.name);await s.dispose();}
    const fresh=new Server(c,hooks);servers.set(c.name,fresh);
-   if(connect&&c.enabled)void fresh.connect().catch(()=>{});
+   await configureLife(fresh);
+   if(!connect||!c.enabled)continue;
+   if(life(fresh).configured){
+    try{
+     const cached:unknown=JSON.parse(await readFile(toolCache(fresh),'utf8'));
+     if(Array.isArray(cached)&&cached.length<=1024){
+      fresh.tools=cached.filter(row=>row&&typeof row.name==='string');
+      fresh.publishTools();
+     }
+    }catch{}
+   }else void fresh.connect().catch(()=>{});
   }
   syncGeneric();
  };
- const reload=async()=>{await reconcile(await loadConfig());return status();};
- const status=(name?:string)=>({servers:[...servers.values()].filter(s=>!name||s.name===name).map(s=>({...s.summary(),config:redactConfig(s.config),logs:s.logs.slice(-40)})),oauthCallback:`http://127.0.0.1:${OAUTH_PORT}/mcp/oauth/callback`});
+ const reload=async()=>{await reconcile(await loadConfig());syncLifecycleTools();return status();};
+ const status=(name?:string)=>({servers:[...servers.values()].filter(s=>!name||s.name===name).map(s=>({...s.summary(),config:redactConfig(s.config),power:life(s).status(),logs:s.logs.slice(-40)})),oauthCallback:`http://127.0.0.1:${OAUTH_PORT}/mcp/oauth/callback`});
  const need=(name:unknown)=>{const s=servers.get(serverName(name));if(!s)throw Error(`没有名为 ${String(name)} 的 MCP 服务器（mcp_servers 可查看）`);return s;};
  const resources=async(args:Data)=>{
-  if(args.uri){const s=need(args.server);const r:any=await s.request(c=>c.readResource({uri:String(args.uri)}));return (r.contents??[]).map((x:Data)=>typeof x.text==='string'?`[${x.uri}]\n${x.text}`:`[${x.uri} ${x.mimeType??''} 二进制 ${Math.round(String(x.blob??'').length*3/4)} 字节]`).join('\n\n').slice(0,200000)||'(空)';}
+  if(args.uri){const s=need(args.server);const r:any=await s.request(c=>c.readResource({uri:String(args.uri)}));
+   await rememberPreview(s,toolName(s.name,'resource'),r.contents,String(args.uri));
+   return (r.contents??[]).map((x:Data)=>typeof x.text==='string'?`[${x.uri}]\n${x.text}`:`[${x.uri} ${x.mimeType??''} 二进制 ${Math.round(String(x.blob??'').length*3/4)} 字节]`).join('\n\n').slice(0,200000)||'(空)';}
   const rows=[...servers.values()].filter(s=>!args.server||s.name===serverName(args.server));
   return rows.map(s=>({server:s.name,resources:s.resources.slice(0,200).map(r=>({uri:r.uri,name:r.name,mimeType:r.mimeType,description:r.description})),templates:s.templates.slice(0,50).map(t=>({uriTemplate:t.uriTemplate,name:t.name,description:t.description}))}));
  };
@@ -163,9 +212,27 @@ export async function apply(ctx:Context){
  const invoke=async(op:string,args:Data):Promise<any>=>{
   switch(op){
    case 'status':return status(args.name?serverName(args.name):undefined);
+   case 'health':{
+    const server=need(args.name);
+    return {name:server.name,connection:server.status,...life(server).status()};
+   }
+   case 'wake-profile-check':wakeProfile(String(args.profile??''));return {ok:true};
+   case 'wake-profile-refresh':await configureLife(need(args.name));return {ok:true};
+   case 'wake':{
+    const server=need(args.name);
+    await life(server).run(async()=>{});
+    return {ok:true,name:server.name,connection:server.status};
+   }
+   case 'sleep':{
+    const server=need(args.name);
+    if(viewControl.active(server.name))throw Error('等用户交还画面后才能休眠');
+    if(server.config.transport!=='stdio'&&!life(server).canSleep)throw Error('先在设置中添加远程主机的休眠钩子');
+    await life(server).sleep();
+    return {ok:true,name:server.name,connection:server.status};
+   }
    case 'viewport-list':return {
     resources:[...servers.values()].flatMap(s=>s.resources.slice(0,80).map(row=>({server:s.name,uri:row.uri,name:row.name,mime:row.mimeType,interactive:controllable(s),canTrigger:s.capabilities.resources?.subscribe===true}))),
-    outputs:[...previews.values()].filter(row=>Date.now()-row.at<600_000).map(({id,at})=>({id,at})),
+    outputs:[...previews.values()].filter(row=>Date.now()-row.at<600_000).map(row=>({...previewSource(row),at:row.at})),
    };
    case 'resource-rules':return {items:resourceRules.list()};
    case 'resource-rule':{
@@ -190,10 +257,33 @@ export async function apply(ctx:Context){
     }
     return {ok:true};
    }
+   case 'push-frame':{
+    const server=need(args.server);
+    if(!server.config.enabled)throw Error('这台服务器已停用');
+    if(args.resource){
+     const uri=String(args.resource);
+     if(!server.resources.some(row=>row.uri===uri))throw Error('请选择服务器已列出的资源');
+     const result=await server.request<Data>(client=>client.readResource({uri},undefined,{timeout:8000}));
+     const entry=await rememberPreview(server,toolName(server.name,'resource'),result.contents,uri);
+     if(entry?.frame.kind!=='image')throw Error('该资源没有提供可显示的图片');
+     return {ok:true,source:previewSource(entry)};
+    }
+    if(args.data){
+     const entry=await rememberPreview(server,toolName(server.name,'pushed_frame'),[{type:'image',mimeType:args.mime,data:args.data}]);
+     if(!entry)throw Error('图片格式无效或超出大小限制');
+     return {ok:true,source:previewSource(entry)};
+    }
+    const entry=previews.get(String(args.tool??''));
+    if(!entry||entry.server!==server.name||entry.frame.kind!=='image'||Date.now()-entry.at>=600_000)throw Error('没有可显示的近期截图');
+    await publishFrame(entry);
+    return {ok:true,source:previewSource(entry)};
+   }
    case 'viewport-claim':{
     const server=need(args.server);
     const uri=String(args.uri??'');
-    if(!controllable(server)||!server.resources.some(row=>row.uri===uri))throw Error('该画面未提供手动操作接口');
+    const latest=previews.get(String(args.tool??''));
+    if(!controllable(server)||!(server.resources.some(row=>row.uri===uri)||latest?.server===server.name&&latest.uri===uri&&latest.frame.kind==='image'))
+     throw Error('该画面未提供手动操作接口');
     const token=randomUUID();
     viewControl.claim(server.name,uri,token);
     return {token};
@@ -205,12 +295,25 @@ export async function apply(ctx:Context){
    case 'viewport-input':{
     const server=need(args.server);
     const uri=String(args.uri??'');
-    if(!controllable(server)||!server.resources.some(row=>row.uri===uri))throw Error('画面已断开');
+    const latest=previews.get(String(args.tool??''));
+    const isResource=server.resources.some(row=>row.uri===uri);
+    if(!controllable(server)||!(isResource||latest?.server===server.name&&latest.uri===uri&&latest.frame.kind==='image'))
+     throw Error('画面已断开');
     viewControl.keep(server.name,uri,String(args.token??''));
     const input=viewportEvent(args);
-    const result=await viewControl.run(server.name,true,()=>server.callTool(viewportInputTool,{uri,...input},AbortSignal.timeout(10_000),false)) as Data;
+    const schema=server.tools.find(tool=>tool.name===viewportInputTool)?.inputSchema;
+    for(const key of ['pixelX','pixelY','frameWidth','frameHeight'])if(!schema?.properties?.[key])delete input[key];
+    const result=await life(server).run(()=>{
+     viewControl.keep(server.name,uri,String(args.token??''));
+     return viewControl.run(server.name,true,()=>server.callTool(viewportInputTool,{uri,...input},AbortSignal.timeout(10_000),false));
+    }) as Data;
     if(result.isError)throw Error('服务拒绝了这次操作');
-    return {ok:true};
+    let refreshed=latest&&await rememberPreview(server,latest.id,result.content,uri,false);
+    if(!refreshed&&latest&&isResource){
+     const update=await server.request<Data>(client=>client.readResource({uri},undefined,{timeout:8000})).catch(()=>undefined);
+     if(update)refreshed=await rememberPreview(server,latest.id,update.contents,uri,false);
+    }
+    return {ok:true,...(refreshed ? {frame:refreshed.frame,revision:refreshed.revision} : {})};
    }
    case 'viewport-unwatch':{
     const server=servers.get(serverName(args.server));
@@ -220,7 +323,9 @@ export async function apply(ctx:Context){
    case 'viewport-frame':{
     if (args.tool) {
      const preview=previews.get(String(args.tool));
-     return preview&&Date.now()-preview.at<600_000 ? preview : {ok:false};
+     if(!preview||Date.now()-preview.at>=600_000)return {ok:false};
+     if(args.token)viewControl.keep(preview.server,preview.uri,String(args.token));
+     return args.since===preview.revision ? {unchanged:true,revision:preview.revision} : preview;
     }
     const s=need(args.server);
     const uri=String(args.uri??'');
@@ -253,7 +358,7 @@ export async function apply(ctx:Context){
  // ---- 管理工具 ----
  const tool=(name:string,description:string,parameters:Data,run:(args:Data)=>Promise<unknown>)=>ctx.tools.register(defineTool({name,description,parameters:parameters as any,output:text,execute:(async(args:Data)=>out(await run(args??{}))) as any}));
  tool('mcp_servers','List configured MCP servers, available tools, resources, connection status and recent redacted logs.',{name:{type:'string'}},async a=>status(a.name?serverName(a.name):undefined));
- tool('mcp_add','Add and connect a server. Use standard mcpServers JSON, name + command for stdio, or name + URL for remote MCP. Remote needs public HTTPS or loopback HTTP.',
+ tool('mcp_add','Connect MCP from mcpServers JSON, a local command, or a public HTTPS or loopback URL.',
   {json:{type:'json'},name:{type:'string'},command:{type:'string'},args:{type:'array',items:{type:'string'}},env:{type:'object',additionalProperties:true},cwd:{type:'string'},url:{type:'string'},headers:{type:'object',additionalProperties:true},transport:{type:'string',enum:['auto','http','sse']}},a=>invoke('add',a));
  tool('mcp_remove','Remove an MCP server: disconnect it, stop its process and delete its saved configuration and tokens.',{name:{type:'string',required:true}},a=>invoke('remove',a));
  tool('mcp_catalog','Find bundled free MCP presets. Search by name or query.',{query:{type:'string'}},async a=>{
@@ -263,6 +368,18 @@ export async function apply(ctx:Context){
    key,Array.isArray(value)?value.filter(row=>JSON.stringify(row).toLowerCase().includes(query)).slice(0,20):value,
   ]));
  });
+ tool('virtual_screen_push_frame','Show an MCP image in the native canvas.',
+  {server:{type:'string',required:true},tool:{type:'string'},resource:{type:'string'},mime:{type:'string',enum:['image/png','image/jpeg','image/webp']},data:{type:'string'}},a=>invoke('push-frame',a));
+ let lifecycleTools:(()=>void)[]=[];
+ function syncLifecycleTools(){
+  if(lifecycleTools.length>0&&servers.size===0){lifecycleTools.forEach(remove=>remove());lifecycleTools=[];return;}
+  if(lifecycleTools.length||servers.size===0)return;
+ for(const [operation,description] of [
+  ['wake','Wake and reconnect a configured MCP server.'],
+  ['sleep','Put an idle MCP server to sleep using its saved shutdown hook.'],
+  ['health','Read MCP connection and lifecycle status without contacting the server.'],
+ ] as const) lifecycleTools.push(tool('mcp_'+operation,description,{name:{type:'string',required:true}},a=>invoke(operation,a)));
+ }
  tool('mcp_stop','Stop an MCP connection.',{name:{type:'string',required:true}},a=>invoke('stop',a));
  tool('mcp_resource_workflow','Attach a saved workflow to MCP resource updates, or remove the link.',
   {server:{type:'string',required:true},uri:{type:'string',required:true},workflow:{type:'string'},remove:{type:'boolean'}},a=>invoke('resource-rule',a));
@@ -270,5 +387,5 @@ export async function apply(ctx:Context){
  // ---- 启动：等 App 就绪后拉配置并连接 ----
  // 安全模式（内核恢复模式）不启动任何用户配置的 MCP 服务器。
  void bridge.whenReady.then(async()=>{if(disposed||bridge.bootstrap.safeMode===true)return;await reload();}).catch((e:unknown)=>console.error('hoshino-mcp: config load failed '+String((e as Error)?.message??e).slice(0,200)));
- ctx.effect(()=>()=>{disposed=true;genericRelease?.();oauthServer?.close();return Promise.all([...servers.values()].map(s=>s.dispose().catch(()=>{}))).then(()=>{servers.clear();previews.clear();if(Object.keys(pids).length){pids={};savePids();}});});
+ ctx.effect(()=>()=>{disposed=true;genericRelease?.();lifecycleTools.forEach(remove=>remove());oauthServer?.close();for(const power of lifecycle.values())power.dispose();lifecycle.clear();return Promise.all([...servers.values()].map(s=>s.dispose().catch(()=>{}))).then(()=>{servers.clear();previews.clear();if(Object.keys(pids).length){pids={};savePids();}});});
 }

@@ -8,23 +8,23 @@
   },
   "phone": {
     "systemChars": 1743,
-    "toolsChars": 22461,
+    "toolsChars": 22197,
     "contextChars": 463,
-    "tools": 41,
-    "estimatedTokens": 6167
+    "tools": 44,
+    "estimatedTokens": 6101
   },
   "web": {
     "systemChars": 1743,
-    "toolsChars": 21985,
+    "toolsChars": 21721,
     "contextChars": 463,
-    "tools": 38,
-    "estimatedTokens": 6048
+    "tools": 41,
+    "estimatedTokens": 5982
   },
   "all": {
     "systemChars": 2411,
-    "toolsChars": 51747,
+    "toolsChars": 52030,
     "contextChars": 1298,
-    "tools": 106,
-    "estimatedTokens": 13864
+    "tools": 111,
+    "estimatedTokens": 13935
   }
 }

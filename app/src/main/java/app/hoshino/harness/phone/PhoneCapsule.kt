@@ -205,7 +205,7 @@ object PhoneCapsule {
         @Volatile private var capsuleSid: String? = null
         private fun currentSid(): String? = capsuleSid ?: controller.state.value.sessionId ?: Hoshino.client.preferredSessionId
         private var showingMcp = false
-        private val mcpPane = McpFloatingPane(ctx, scope, ::focusable).apply { visibility = View.GONE }
+        private val mcpPane = McpLiveCanvasView(ctx, scope, ::focusable).apply { visibility = View.GONE }
         private val mcpButton = ui.pill("MCP", CapsuleWidgets.Kind.Link) {
             showingMcp = !showingMcp
             applyChatMode()
@@ -516,9 +516,11 @@ object PhoneCapsule {
         }
 
         /** m2.19: with a virtual screen running the middle shows its picture; otherwise the conversation. Input stays at the bottom. */
+        private fun mcpSource() = app.hoshino.harness.core.McpPreview.run { pinned.value ?: liveSource.value }
+
         private fun applyChatMode() {
             val vd = controller.display.value != null
-            val source = app.hoshino.harness.core.McpPreview.pinned.value
+            val source = mcpSource()
             if (source == null) showingMcp = false
             mcpButton.visibility = if (source == null) View.GONE else View.VISIBLE
             mcpButton.text = if (showingMcp) "返回" else "MCP"
@@ -685,13 +687,12 @@ object PhoneCapsule {
                     else autoTakeover.startedElsewhere(System.currentTimeMillis())
                     model.takeoverChanged(m != null)
                     if (m != null && dotAdded && !cardAdded) expand()
-                    showTakeover(m != null)
                     refreshVisibility()
                 }
             }
             scope.launch { controller.orientationMode.collect { m -> orientationButtons.forEach { (k, b) -> b.setTextColor(if (k == m) st.accent else st.ink2); b.typeface = android.graphics.Typeface.create("sans-serif-medium", if (k == m) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL) } } }
             scope.launch { runCatching { Hoshino.client.sessions.collect { refreshVisibility() } } }
-            scope.launch { app.hoshino.harness.core.McpPreview.pinned.collect {
+            scope.launch { combine(app.hoshino.harness.core.McpPreview.pinned, app.hoshino.harness.core.McpPreview.liveSource) { pin, live -> pin ?: live }.distinctUntilChanged().collect {
                 applyChatMode()
                 bindPreview()
             } }
@@ -816,17 +817,20 @@ object PhoneCapsule {
                 PhoneTaskState.Status.Working -> "正在操作 " + (s.app ?: "")
                 PhoneTaskState.Status.NeedsUser -> "需要你处理"
                 PhoneTaskState.Status.Approval -> "等你同意"
+                PhoneTaskState.Status.WaitingForUser -> "等待你操作"
                 PhoneTaskState.Status.TakenOver -> if (manual) "你在操作 · AI 已暂停" else "交给你了"
                 PhoneTaskState.Status.WaitingUnlock -> "等待解锁"
                 PhoneTaskState.Status.Idle -> if (count > 0) "共 $count 件事" else if (turnRunning()) "思考中 " + (s.app ?: "") else "Hoshino"
             } + if (count > 1) " · 共 $count 件" else ""
-            current.text = s.recent.lastOrNull() ?: if (turnRunning()) "等待模型下一步" else if (controller.display.value != null) "空闲" else ""
-            steps.text = s.recent.dropLast(1).reversed().joinToString("\n") { "· $it" }
-            steps.visibility = if (s.recent.size > 1) View.VISIBLE else View.GONE
-            reason.text = s.reason.orEmpty()
-            reason.visibility = if (s.reason.isNullOrBlank()) View.GONE else View.VISIBLE
-            takeButton.text = when { !manual -> "接管"; autoTakeover.mode == AutoTakeoverModel.Mode.Auto -> "保持接管"; else -> "交还" }
-            takeButton.isEnabled = manual || (takeover == null && controller.display.value != null)
+            val recent = s.stepsForDisplay(controller.debugSteps)
+            current.text = recent.lastOrNull() ?: if (turnRunning()) "等待模型下一步" else if (controller.display.value != null) "空闲" else ""
+            steps.text = recent.dropLast(1).reversed().joinToString("\n") { "· $it" }
+            steps.visibility = if (recent.size > 1) View.VISIBLE else View.GONE
+            reason.text = if (takeover != null) "" else s.reason.orEmpty()
+            reason.visibility = if (reason.text.isNullOrBlank()) View.GONE else View.VISIBLE
+            takeButton.text = when { takeover != null -> "处理好了，继续"; !manual -> "接管"; autoTakeover.mode == AutoTakeoverModel.Mode.Auto -> "保持接管"; else -> "交还 AI" }
+            takeButton.isEnabled = takeover != null || manual || controller.display.value != null
+            showTakeover(takeover?.acceptsInput ?: manual)
             takeButton.alpha = if (takeButton.isEnabled) 1f else 0.4f
             // m2.29 每屏一个主操作：有「请你决定」时主操作是决定区第一个按钮，接管退为次按钮。
             ui.restyle(takeButton, if (count > 0 && !manual) CapsuleWidgets.Kind.Secondary else CapsuleWidgets.Kind.Primary)
@@ -838,7 +842,6 @@ object PhoneCapsule {
             if (takeover != null) {
                 decision("这一步要你来：" + takeover.reason.ifBlank { "请在 App 里完成" }, listOfNotNull(
                     if (!takeover.movedToMain) "我来处理" to { PhoneTakeover.of(ctx).choose(PhoneTakeover.Choice.Take) } else null,
-                    "处理好了" to { PhoneTakeover.of(ctx).choose(PhoneTakeover.Choice.Done) },
                     "跳过" to { PhoneTakeover.of(ctx).choose(PhoneTakeover.Choice.Skip) },
                 ))
             } else approvals.value.firstOrNull()?.let { a ->
@@ -854,7 +857,7 @@ object PhoneCapsule {
                 orientation = LinearLayout.VERTICAL
                 setPadding(px(12), px(10), px(12), px(12))
                 background = GradientDrawable().apply { cornerRadius = px(16).toFloat(); setColor(st.fill) }
-                addView(TextView(ctx).apply { this.text = text; setTextColor(st.ink); textSize = 14f; maxLines = 5; ellipsize = android.text.TextUtils.TruncateAt.END; setLineSpacing(px(2).toFloat(), 1f) })
+                addView(TextView(ctx).apply { this.text = text; setTextColor(st.ink); textSize = 14f; setLineSpacing(px(2).toFloat(), 1f) })
                 // 两个以内一行；三个以上分两行，按钮不被挤成半个字。
                 choices.chunked(2).forEachIndexed { r, chunk ->
                     val pills = chunk.mapIndexed { i, (label, act) ->
@@ -961,6 +964,7 @@ object PhoneCapsule {
         }
 
         private fun showTakeover(on: Boolean) {
+            if ((takeoverBar.visibility == View.VISIBLE) == on) return
             takeoverBar.visibility = if (on) View.VISIBLE else View.GONE
             steerRow.visibility = if (on) View.GONE else View.VISIBLE
             frameOverlay.visibility = if (on) View.VISIBLE else View.GONE
@@ -972,6 +976,8 @@ object PhoneCapsule {
 
         /** 「接管」 makes the takeover sticky (no automatic hand-back); 「交还」 ends it. */
         private fun toggleTakeover() {
+            val handoff = PhoneTakeover.of(ctx)
+            if (handoff.pending.value != null) { handoff.choose(PhoneTakeover.Choice.Done); return }
             when (autoTakeover.button(System.currentTimeMillis())) {
                 AutoTakeoverModel.Action.Begin -> if (!controller.beginManualTakeover()) { autoTakeover.beginFailed(); toast(takeoverRefusal()) }
                 AutoTakeoverModel.Action.End -> { controller.endManualTakeover(); focusable(false); toast("已交还，AI 继续（已告诉它你改了什么）") }
@@ -987,6 +993,7 @@ object PhoneCapsule {
          * the agent's own hand-over pending); then nothing is injected.
          */
         private fun touchTakeover(now: Long): Boolean {
+            PhoneTakeover.of(ctx).pending.value?.let { return it.acceptsInput }
             if (autoTakeover.touchDown(now) == AutoTakeoverModel.Action.Begin && !controller.beginManualTakeover()) {
                 autoTakeover.beginFailed(); toast(takeoverRefusal()); return false
             }
@@ -1015,6 +1022,7 @@ object PhoneCapsule {
         }
 
         private fun ensureTakeover(): Boolean {
+            PhoneTakeover.of(ctx).pending.value?.let { return it.acceptsInput }
             val now = System.currentTimeMillis()
             if (controller.manual.active.value != null) { autoTakeover.activity(now); scheduleAutoReturn(); return true }
             val ok = touchTakeover(now)
@@ -1272,7 +1280,7 @@ object PhoneCapsule {
         private fun bindPreview() {
             val d = controller.display.value
             val showing = showingMcp && model.rendering && cardAdded
-            mcpPane.show(app.hoshino.harness.core.McpPreview.pinned.value.takeIf { showing })
+            mcpPane.show(mcpSource().takeIf { showing })
             val want = !showing && model.rendering && cardAdded && d != null
             if (!want) {
                 unbindPreview()

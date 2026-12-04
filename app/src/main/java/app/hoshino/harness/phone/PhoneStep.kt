@@ -50,6 +50,19 @@ data class PhoneStep(
     val cold: Boolean = false,
     val resourceId: String? = null,
 ) {
+    fun userSummary(): String = when (kind) {
+        StepKind.tap -> "正在点按"
+        StepKind.long_press -> "正在长按"
+        StepKind.type -> if (enter) "正在输入并确认" else "正在输入文字"
+        StepKind.clear -> "正在清除输入"
+        StepKind.scroll -> "正在滚动画面"
+        StepKind.swipe -> "正在滑动"
+        StepKind.back -> "正在返回"
+        StepKind.key -> "正在按键"
+        StepKind.open_app -> "正在打开应用"
+        StepKind.wait -> "正在等待页面就绪"
+    }
+
     fun describe(): String = buildString {
         append(kind.name)
         ref?.let { append(' ').append(it) }

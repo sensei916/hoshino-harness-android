@@ -10,13 +10,16 @@ import android.content.Context
 import android.content.Intent
 import android.view.Display
 import dev.hoshino.bridge.phone.shell.PhoneServices
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
@@ -26,62 +29,91 @@ import org.json.JSONObject
  * notification and from the capsule card.
  */
 class PhoneTakeover private constructor(private val context: Context) {
-    data class Pending(val sessionId: String, val reason: String, val taskId: Int, val movedToMain: Boolean = false)
-    enum class Choice { Take, Done, Skip }
+    data class Pending(val sessionId: String, val reason: String, val taskId: Int, val movedToMain: Boolean = false) {
+        val acceptsInput: Boolean get() = !movedToMain
+    }
+    enum class Choice { Take, Done, Skip, Stop }
 
     private val queue = Mutex()
     private val _pending = MutableStateFlow<Pending?>(null)
     val pending: StateFlow<Pending?> = _pending.asStateFlow()
-    @Volatile private var answer: CompletableDeferred<Choice>? = null
+    private val input = Mutex()
+    @Volatile private var answer: Channel<Choice>? = null
     private val _waiting = MutableStateFlow(0)
     /** Requests waiting behind the current one. */
     val waiting: StateFlow<Int> = _waiting.asStateFlow()
 
     suspend fun request(sessionId: String, reason: String, controller: PhoneController): JSONObject {
-        _waiting.value++
-        return queue.withLock {
-            _waiting.value--
+        _waiting.update { it + 1 }
+        try { queue.lock() } finally { _waiting.update { it - 1 } }
+        try {
             val shell = PhoneServices.of(context).shell.value ?: throw PhoneUnavailable("helper", "手机助手没有运行")
             val display = controller.agentDisplayId() ?: throw PhoneUnavailable("display", "还没有在后台屏打开任何 App")
             val taskId = runCatching { shell.topTaskId(display) }.getOrDefault(-1)
-            if (taskId < 0) return@withLock JSONObject().put("ok", false).put("error", "no app on the agent display")
+            if (taskId < 0) return JSONObject().put("ok", false).put("error", "no app on the agent display")
+            val choices = Channel<Choice>(Channel.UNLIMITED)
+            if (!controller.startWaitingForUser(sessionId, reason)) {
+                choices.close()
+                return JSONObject().put("ok", false).put("error", "控制权仍在用户手中，请等这一轮手动操作结束")
+            }
+            answer = choices
             _pending.value = Pending(sessionId, reason, taskId)
-            controller.setTakenOver(true, reason)
-            PhoneNotifier.takeover(context, sessionId, reason, moved = false)
             var result = "timeout"
             try {
-                while (true) {
-                    val d = CompletableDeferred<Choice>().also { answer = it }
-                    val choice = withTimeoutOrNull(TIMEOUT_MS) { d.await() } ?: break
-                    val p = _pending.value ?: break
-                    when (choice) {
-                        Choice.Take -> if (!p.movedToMain) {
-                            val moved = runCatching { shell.moveTask(taskId, Display.DEFAULT_DISPLAY) }.getOrDefault(false)
-                            _pending.value = p.copy(movedToMain = moved)
-                            PhoneNotifier.takeover(context, sessionId, reason, moved = moved)
-                        }
-                        Choice.Done, Choice.Skip -> {
-                            if (p.movedToMain) runCatching { shell.moveTask(taskId, display) }
-                            result = if (choice == Choice.Done) "done" else "skipped"
+                runCatching { PhoneNotifier.takeover(context, sessionId, reason, moved = false) }
+                withTimeoutOrNull(TIMEOUT_MS) {
+                    while (true) {
+                        val choice = choices.receive()
+                        val p = _pending.value ?: break
+                        if (choice == Choice.Take) {
+                            input.withLock {
+                                if (!p.movedToMain) {
+                                    val moved = runCatching { shell.moveTask(taskId, Display.DEFAULT_DISPLAY) }.getOrDefault(false)
+                                    _pending.value = p.copy(movedToMain = moved)
+                                    PhoneNotifier.takeover(context, sessionId, reason, moved = moved)
+                                }
+                            }
+                        } else {
+                            result = when (choice) {
+                                Choice.Done -> "done"
+                                Choice.Stop -> "stopped"
+                                else -> "skipped"
+                            }
                             break
                         }
                     }
                 }
             } finally {
-                if (result == "timeout") _pending.value?.takeIf { it.movedToMain }?.let { runCatching { shell.moveTask(taskId, display) } }
-                _pending.value = null
-                answer = null
-                PhoneNotifier.cancelTakeover(context)
-                controller.setTakenOver(false)
+                withContext(NonCancellable) {
+                    input.withLock {
+                        if (_pending.value?.movedToMain == true && !runCatching { shell.moveTask(taskId, display) }.getOrDefault(false) && result == "done") {
+                            result = "return_failed"
+                        }
+                        _pending.value = null
+                        answer = null
+                        choices.close()
+                        controller.endWaitingForUser(sessionId)
+                        runCatching { PhoneNotifier.cancelTakeover(context) }
+                    }
+                }
             }
             val out = JSONObject().put("ok", result == "done").put("result", result)
             if (result == "skipped") out.put("note", "the user skipped this step: it is NOT done")
             controller.reread(sessionId)?.let { out.put("screen", it.optString("screen")).put("app", it.opt("app")) }
-            out
-        }
+            return out
+        } finally { queue.unlock() }
     }
 
-    fun choose(choice: Choice) { answer?.complete(choice) }
+    fun choose(choice: Choice) {
+        if (choice != Choice.Stop) answer?.trySend(choice)
+    }
+
+    fun stop(sessionId: String?) {
+        if (_pending.value?.sessionId == sessionId) answer?.trySend(Choice.Stop)
+    }
+
+    internal suspend fun userInput(action: suspend () -> Boolean): Boolean =
+        input.withLock { if (_pending.value?.acceptsInput == false) false else action() }
 
     companion object {
         const val TIMEOUT_MS = 10 * 60_000L

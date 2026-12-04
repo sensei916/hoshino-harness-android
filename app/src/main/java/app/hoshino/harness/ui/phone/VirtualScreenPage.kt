@@ -96,6 +96,7 @@ import kotlinx.coroutines.withContext
 internal fun phoneStatusLabel(s: PhoneTaskState, manual: Boolean): String = when (s.status) {
     PhoneTaskState.Status.Working -> "正在操作 " + (s.app ?: "")
     PhoneTaskState.Status.NeedsUser -> "需要你处理"
+    PhoneTaskState.Status.WaitingForUser -> "等待你操作"
     PhoneTaskState.Status.Approval -> "等你同意"
     PhoneTaskState.Status.TakenOver -> if (manual) "你在操作 · AI 已暂停" else "交给你了"
     PhoneTaskState.Status.WaitingUnlock -> "等待解锁"
@@ -118,6 +119,11 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
     val takeover = remember { InAppTakeover.of(context) }
     val scope = rememberCoroutineScope()
     val display by controller.display.collectAsState()
+    val liveCanvas by app.hoshino.harness.core.McpPreview.liveSource.collectAsState()
+    val wakeProgress by app.hoshino.harness.core.McpPreview.waking.collectAsState()
+    val pinnedCanvas by app.hoshino.harness.core.McpPreview.pinned.collectAsState()
+    val mcpCanvas = pinnedCanvas ?: liveCanvas
+    var showMcpCanvas by remember { mutableStateOf(display == null) }
     val state by controller.state.collectAsState()
     val manual by controller.manual.active.collectAsState()
     val mode by takeover.mode.collectAsState()
@@ -136,6 +142,7 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
     var screenScale by remember { mutableFloatStateOf(screenPrefs.getFloat("scale", 1f).coerceIn(MIN_SCREEN_SCALE, 1f)) }
     var viewMode by remember { mutableStateOf(false) }
     val doubleTapZoom = false // m2.9.4: double tap goes to the app; pinch resizes the screen
+    var debugSteps by remember { mutableStateOf(controller.debugSteps) }
     var showInput by remember { mutableStateOf(false) }
     var showApps by remember { mutableStateOf(false) }
     var recordApp by remember { mutableStateOf(false) }
@@ -171,8 +178,9 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
     LaunchedEffect(since) { while (since != null) { now = android.os.SystemClock.elapsedRealtime(); delay(1000) } }
     LaunchedEffect(display) { zoom = PreviewZoom.IDENTITY }
 
+    val onMcpCanvas = mcpCanvas != null && showMcpCanvas && handoff == null
     val title = "虚拟屏"
-    val subtitle = phoneStatusLabel(state, manual != null) + (since?.let { " · " + BallPanelModel.formatElapsed((now - it).coerceAtLeast(0)) } ?: "")
+    val subtitle = if (onMcpCanvas) mcpCanvas?.title.orEmpty() else phoneStatusLabel(state, manual != null) + (since?.let { " · " + BallPanelModel.formatElapsed((now - it).coerceAtLeast(0)) } ?: "")
     val stopTask = {
         if (controller.manual.active.value != null) controller.endManualTakeover()
         val sid = controller.state.value.sessionId
@@ -183,9 +191,22 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
     val canStop = state.status != PhoneTaskState.Status.Idle || state.sessionId != null
     // m2.25：顶栏只留一个「⋯」（画面设置），其余设置、打开 App、停止都在弹层里；底部一个主操作 + 最少的次操作。
     PageScaffold(title = title, onBack = onBack, subtitle = subtitle, scrollable = false, actions = {
-        if (onMcpView != null) IconBtn(HIcons.Server, "查看 MCP 画面", onMcpView)
+        if (mcpCanvas != null && handoff == null) {
+            HButton(if (onMcpCanvas) "Android" else "MCP", { showMcpCanvas = !onMcpCanvas }, compact = true)
+        } else if (onMcpView != null) IconBtn(HIcons.Server, "查看 MCP 画面", onMcpView)
         IconBtn(HIcons.More, "画面设置", { showMore = true })
     }) {
+        wakeProgress.entries.firstOrNull()?.let { (server, progress) ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(if (progress.phase == "sleeping") "正在休眠 $server" else "正在连接 $server", style = t.caption, color = c.text2)
+                app.hoshino.harness.ui.chat.LiveElapsedTimer(progress.startedAt, t.caption, c.text2)
+            }
+        }
+        if (onMcpCanvas && foreground && mcpCanvas != null) {
+            McpLiveCanvas(mcpCanvas, Modifier.fillMaxWidth().weight(1f).padding(12.dp))
+            Spacer(Modifier.navigationBarsPadding())
+            return@PageScaffold
+        }
         val d = display
         if (d == null) {
             Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -203,7 +224,7 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
             return@PageScaffold
         }
         // 状态：一行当前步骤；只有需要你时才出现一块提示（不再四行小字堆叠）。
-        val step = state.recent.lastOrNull() ?: if (state.status == PhoneTaskState.Status.Idle) "没有任务在跑 · 可以直接在画面上操作" else "等待下一步"
+        val step = state.stepsForDisplay(debugSteps).lastOrNull() ?: if (state.status == PhoneTaskState.Status.Idle) "没有任务在跑 · 可以直接在画面上操作" else "等待下一步"
         Text(step, style = t.caption, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp))
         if (activeDemo != null) {
@@ -213,10 +234,13 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
                 trailing = { HButton("结束", Demonstration::stopVirtual, compact = true) },
             )
         }
-        val alert = handoff?.let { "AI 请你处理：" + it.reason.ifBlank { "这一步需要你亲手完成" } + "（在对话或通知里点「我来处理 / 处理好了」）" } ?: state.reason?.takeIf { it.isNotBlank() }
+        val alert = handoff?.let { it.reason.ifBlank { "这一步需要你亲手完成" } + "\n" + if (it.movedToMain) "请在手机主屏操作。完成后回到这里继续。" else "直接在画面上操作，完成后点「处理好了，继续」。" } ?: state.reason?.takeIf { it.isNotBlank() }
         if (alert != null) {
-            Text(alert, style = t.caption, color = c.warning, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            Text(alert, style = t.caption, color = c.warning,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(HoshinoShapes.small).background(c.warningSoft).padding(horizontal = 12.dp, vertical = 8.dp))
+            if (handoff?.acceptsInput == true) HButton("移到手机主屏", {
+                PhoneTakeover.of(context).choose(PhoneTakeover.Choice.Take)
+            }, modifier = Modifier.padding(horizontal = 16.dp), compact = true, style = BtnStyle.Ghost)
         }
         val shape by d.shape.collectAsState()
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -229,8 +253,8 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
                     display = d, zoom = zoom, onZoom = { zoom = it },
                     modifier = Modifier.size((fitW * screenScale).dp, (fitH * screenScale).dp)
                         .then(if (c.isDark) Modifier else Modifier.shadow(10.dp, HoshinoShapes.screen, clip = false, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.18f)))
-                        .takeoverRing(manual != null),
-                    viewMode = viewMode, doubleTapZoom = doubleTapZoom, hiRes = true,
+                        .takeoverRing(manual != null || handoff != null),
+                    viewMode = viewMode && handoff == null, doubleTapZoom = doubleTapZoom, hiRes = true,
                     onNotice = { toast(context, it) },
                     onResize = { f -> screenScale = (screenScale * f).coerceIn(MIN_SCREEN_SCALE, 1f) },
                     onResizeEnd = { screenPrefs.edit().putFloat("scale", screenScale).apply() },
@@ -238,26 +262,24 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
             }
         }
         // 底部：一个主操作（接管 / 交还）+ 一个次操作；接管中次操作换成返回键和输入，两套高度一致，切换只淡入淡出。
-        val motion = HoshinoTheme.motion
-        androidx.compose.animation.Crossfade(manual != null, animationSpec = HoshinoMotion.tween(motion, HoshinoMotion.SHORT_MS), label = "vs-bar") { taking ->
+        val taking = handoff?.acceptsInput ?: (manual != null)
+        run {
             Row(
                 Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!taking) {
-                    HButton("停止", stopTask, style = BtnStyle.DangerSoft, icon = HIcons.Stop, enabled = canStop)
-                } else {
+                HButton("停止", stopTask, style = BtnStyle.DangerSoft, icon = HIcons.Stop, enabled = canStop)
+                if (taking) {
                     IconBtn(HIcons.Back, "返回键", { if (takeover.ensure()) scope.launch { if (!controller.userKey(KeyEvent.KEYCODE_BACK)) toast(context, "没有送达虚拟屏") } },
                         modifier = Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(c.fill))
                     IconBtn(HIcons.Edit, "输入文字", { showInput = true }, modifier = Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(c.fill))
                 }
                 HButton(
-                    when { manual == null -> "接管"; mode == AutoTakeoverModel.Mode.Auto -> "保持接管"; else -> "交还 AI" },
+                    when { handoff != null -> "处理好了，继续"; manual == null -> "接管"; mode == AutoTakeoverModel.Mode.Auto -> "保持接管"; else -> "交还 AI" },
                     { takeover.button() },
                     modifier = Modifier.weight(1f),
                     style = BtnStyle.Primary,
-                    enabled = manual != null || handoff == null,
                 )
             }
         }
@@ -267,6 +289,10 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
     if (showMore) {
         HSheet(onDismiss = { showMore = false }, title = "画面设置") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ListRow("显示调试步骤", trailing = { HSwitch(debugSteps, {
+                    debugSteps = it
+                    controller.debugSteps = it
+                }) })
                 Segmented(OrientationMode.entries, orientation, { it.label }, { controller.setOrientationMode(it) }, Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("分辨率", style = t.body, color = c.text, modifier = Modifier.width(84.dp))

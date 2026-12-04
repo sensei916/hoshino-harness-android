@@ -32,6 +32,13 @@ internal class LocalWorkbench(
     private val changes = MutableStateFlow(0L)
     val revision = changes.asStateFlow()
 
+    @Synchronized fun capsuleData(): JSONObject = JSONObject(state.toString())
+
+    @Synchronized fun restoreCapsule(data: JSONObject) = update {
+        for (key in keys().asSequence().toList()) remove(key)
+        for (key in data.keys()) put(key, data.get(key))
+    }
+
     @Synchronized fun preferencesEnabled(): Boolean = state.optBoolean("remember")
 
     @Synchronized fun enablePreferences(enabled: Boolean) = update {

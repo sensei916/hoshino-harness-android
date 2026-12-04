@@ -234,6 +234,16 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                     else -> error("Unknown UI action")
                 }
             }
+            "ga-health" -> return withContext(Dispatchers.IO) {
+                val phone = app.hoshino.harness.phone.PhoneController.of(context)
+                val status = phone.handle(JSONObject().put("action", "status"))
+                val power = context.getSystemService(android.os.PowerManager::class.java)
+                JSONObject().put("phone", status)
+                    .put("rom", app.hoshino.harness.phone.RomFamily.current().label)
+                    .put("battery_exempt", power.isIgnoringBatteryOptimizations(context.packageName))
+                    .put("system_route", currentSystemAccess().name)
+                    .put("recent_crash_count", CrashRecorder.forAgent(context).length())
+            }
             "self-status" -> return JSONObject().put("currentModel",routing.value.main?.modelId ?: "").put("provider",routing.value.main?.providerId ?: "").put("logs",JSONArray(runtime.state.value.logs))
                 // m2.22：self_inspect 结果里带内核启动耗时与加速档（AI 可直接回答「内核为什么慢」）。
                 .put("kernelStartup",KernelStartupInfo.forAgent(context,runtime))
@@ -264,6 +274,25 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 app.hoshino.harness.workbench.LocalTriggers.of(context).addWorkflow(body)
             }
             "mcp-config","mcp-secret","mcp-open-url" -> return mcpCallback(method,body)
+            "connector-store" -> return withContext(Dispatchers.IO) {
+                val store = app.hoshino.harness.connectors.ConnectorStore.of(context)
+                when (body.optString("op")) {
+                    "list" -> JSONObject().put("items", store.list())
+                    "auth" -> store.requestAuth(body.getString("id"))
+                    else -> error("连接器操作无效")
+                }
+            }
+            "mcp-wake-profile" -> return withContext(Dispatchers.IO) {
+                JSONObject().put("value", mcpStore.secret(body.getString("server"), McpPreview.WAKE_PROFILE) ?: JSONObject.NULL)
+            }
+            "mcp-wake-progress" -> {
+                McpPreview.wakeProgress(body.getString("server"), body.getString("phase"))
+                return JSONObject().put("ok", true)
+            }
+            "mcp-live-source" -> {
+                McpPreview.receiveSource(body)
+                return JSONObject().put("ok", true)
+            }
             "intents" -> return app.hoshino.harness.phone.AgentIntents.handle(context,body)
             "tweaks" -> return app.hoshino.harness.phone.AgentTweaks.handle(context,body)
             // m2.29：内核（AI 工具 / 未缓存的索引）请 App 下载；报错原样带回（含步骤与逐源记录）。

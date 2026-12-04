@@ -107,7 +107,7 @@ export function apply(ctx: Context): void {
     const mcp=ctx.get('hoshinoMcp') as {trusted(tool:string):boolean}|undefined;
     // m2.32: subagent_batch only delegates (the user picked Ultra); every tool its subagents run still goes through this gate.
     if(!reads.has(exec.name) && exec.name!=='subagent_batch' && !(exec.name.startsWith('mcp__') && mcp?.trusted(exec.name))) {
-      const onceOnly=['clipboard_read','clipboard_write','app_screenshot','share_text','share_file','phone_tweak_destructive','mcp_add','mcp_remove','m3_workflow_schedule','mcp_resource_workflow','phone_package_control','preference_save','tracker_create','tracker_record'].includes(exec.name);
+      const onceOnly=['clipboard_read','clipboard_write','app_screenshot','share_text','share_file','phone_tweak_destructive','mcp_add','mcp_remove','m3_workflow_schedule','mcp_resource_workflow','phone_package_control','phone_component_control','phone_tuning_profile','phone_firewall','preference_save','tracker_create','tracker_record'].includes(exec.name);
       // phone_* tools share one "allow for this session" decision; irreversible phone steps still ask once per step (android-phone).
       const key=`${sessionId}:${exec.name.startsWith('phone_') ? 'phone_*' : exec.name}`;
       if(onceOnly || !remembered.has(key)) {
