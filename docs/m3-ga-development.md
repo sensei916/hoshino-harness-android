@@ -1,6 +1,6 @@
 # M3 GA 开发验收
 
-此分支用于逐项验证 M3 GA 蓝图。本分支版本为 `0.3.0-m3-ga-dev.1`（248）。Android APK 为 `dev.hoshino.app`，运行时沿用未修改的 DSH 0.2.2-alpha.2。应用使用用户自己的服务，功能无需开发者托管。
+此文档记录 M3 GA 蓝图的实现范围与验收条件。正式版为 `0.3.0`（versionCode 249），在开发验收构建 `0.3.0-m3-ga-dev.1` 的基础上合入了 `phone_media` 媒体工具（见 [m3.2-phone-media.md](m3.2-phone-media.md)）。Android APK 为 `dev.hoshino.app`，运行时沿用未修改的 DSH 0.2.2-alpha.2。应用使用用户自己的服务，功能无需开发者托管。
 
 ## 入口与实现范围
 

@@ -1249,6 +1249,63 @@
       }
     },
     {
+      "name": "phone_media",
+      "description": "Control media on the phone. now_playing/sessions read any app's current track (needs notification access). play/pause/toggle/next/prev/stop/seek (position_ms or delta_ms)/volume_app (percent) act on the playing session or on package. torch on/off, vibrate (ms or pattern, max 5s total), speak reads text aloud with the local TTS engine.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "now_playing",
+              "sessions",
+              "play",
+              "pause",
+              "toggle",
+              "next",
+              "prev",
+              "stop",
+              "seek",
+              "volume_app",
+              "torch",
+              "vibrate",
+              "speak"
+            ]
+          },
+          "package": {
+            "type": "string"
+          },
+          "position_ms": {
+            "type": "number"
+          },
+          "delta_ms": {
+            "type": "number"
+          },
+          "percent": {
+            "type": "number"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "ms": {
+            "type": "number"
+          },
+          "pattern": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      }
+    },
+    {
       "name": "phone_notification_act",
       "description": "Use keys from phone_notifications. Dismiss targets a key, an app, or all dismissible notifications. Action uses the button title. Reply sends a real message; require a user request.",
       "parameters": {
@@ -2957,9 +3014,9 @@
   ],
   "size": {
     "systemChars": 2411,
-    "toolsChars": 52030,
+    "toolsChars": 52860,
     "contextChars": 1298,
-    "tools": 111,
-    "estimatedTokens": 13935
+    "tools": 112,
+    "estimatedTokens": 14143
   }
 }
