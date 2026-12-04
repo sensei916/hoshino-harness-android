@@ -294,6 +294,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 return JSONObject().put("ok", true)
             }
             "intents" -> return app.hoshino.harness.phone.AgentIntents.handle(context,body)
+            "media" -> return app.hoshino.harness.phone.AgentMedia.handle(context,body)
             "tweaks" -> return app.hoshino.harness.phone.AgentTweaks.handle(context,body)
             // m2.29：内核（AI 工具 / 未缓存的索引）请 App 下载；报错原样带回（含步骤与逐源记录）。
             "market-index" -> return marketIndexCallback(body)

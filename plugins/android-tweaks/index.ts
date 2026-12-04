@@ -105,4 +105,12 @@ export function apply(ctx:Context):void {
     output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
     execute:(async(args:Data,exec:any)=>out(await ctx.androidBridge.call('data',{sessionId:exec.agent?.id??'',...args},exec.signal))) as any,
   }));
+  ctx.tools.register(defineTool({
+    name:'phone_media',
+    description:'Control media on the phone. now_playing/sessions read any app\'s current track (needs notification access). play/pause/toggle/next/prev/stop/seek (position_ms or delta_ms)/volume_app (percent) act on the playing session or on package. torch on/off, vibrate (ms or pattern, max 5s total), speak reads text aloud with the local TTS engine.',
+    parameters:{op:{type:'string',enum:['now_playing','sessions','play','pause','toggle','next','prev','stop','seek','volume_app','torch','vibrate','speak'],required:true},
+      package:{type:'string'},position_ms:{type:'number'},delta_ms:{type:'number'},percent:{type:'number'},on:{type:'boolean'},ms:{type:'number'},pattern:{type:'array',items:{type:'number'}},text:{type:'string'}} as any,
+    output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
+    execute:(async(args:Data,exec:any)=>out(await ctx.androidBridge.call('media',{sessionId:exec.agent?.id??'',...args},exec.signal))) as any,
+  }));
 }
