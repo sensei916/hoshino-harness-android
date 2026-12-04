@@ -40,16 +40,16 @@
 
 ## 0.2.1-m2.32（versionCode 242，2026-12-03）
 
-**推理等级改成 Claude Code 式滑块，新增 Ultra**
+**推理等级改成滑块，新增 Ultra**
 
-- 模型面板的推理等级换成离散滑块：关 / 低 / 中 / 高 / 超高 / Max / Ultra；拖动、点按、实体键盘 ←/→ 都能调，松手吸附，跨档轻触觉；上方当前档名 + 一句说明，下方写明这一档在当前模型上靠什么生效（参考 Claude Code `/effort` 滑块与各档说明）。
+- 模型面板的推理等级换成离散滑块：关 / 低 / 中 / 高 / 超高 / Max / Ultra；拖动、点按、实体键盘 ←/→ 都能调，松手吸附，跨档轻触觉；上方当前档名 + 一句说明，下方写明这一档在当前模型上靠什么生效。
 - 特效：Max = 已选轨道与档名上的流光；Ultra = 进入时一次性彩色流动 + 脉冲环 + 粒子，之后静态彩色；只在绘制阶段做，跟随系统「移除动画」与 App 动效强度。输入栏发送键在 Max / Ultra 下有一圈细环。
 - **Ultra = Max 推理 + 派子代理**：新内核插件 hoshino-reasoning，`subagent_batch` 复用 dsh 原生子代理运行时，并行跑自足子任务（独立上下文、独立推理等级），并发上限（设置里 1–5，默认 3）、单个超时、点停止即全部中止，结果（含步数、耗时、token）回到主代理汇总；子代理推理等级保底「高」（可设 Max）。只在 Ultra 会话可见，子代理执行的工具照旧走审批。
 - 步骤流：「并行子代理 Ultra · N 个」一步，里面每个子代理一组可折叠步骤（子代理 · 名称 + 自己的步骤 + 耗时 + token）。
 - 每个模型都支持全部档：原生推理模型按声明档位取「不高于所选档的最高一档」（Max / Ultra 取最高）；不支持推理参数的模型不再被自动改成「推理」（以前会让不认识 `reasoning_effort` 的接口报 400），改用分档「深度思考」提示词，Ultra 照样派子代理。
 - AI 工具 `reasoning_level`：查询 / 设置当前推理等级（设置后输入栏滑块跟着变）。
 - 设置首页新增「推理等级 · Ultra」：子代理并发上限、子代理保底推理等级。
-- 详细说明（含 Claude Code 调研出处与各模型映射表）：[m2.32-reasoning-slider-ultra.md](docs/m2.32-reasoning-slider-ultra.md)
+- 详细说明（含各模型映射表）：[m2.32-reasoning-slider-ultra.md](docs/m2.32-reasoning-slider-ultra.md)
 - 下载：[Hoshino-Harness-0.2.1-m2.32-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.32/Hoshino-Harness-0.2.1-m2.32-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.32)
 
 ## 0.2.1-m2.31（versionCode 241，2026-12-03）
@@ -77,20 +77,20 @@
 
 ## 0.2.1-m2.29.1（versionCode 239，2026-12-02）
 
-**应用内更新与全部链接迁移到新仓库 sensei916/hoshino-harness-android**
+**应用内更新与全部链接统一到 sensei916/hoshino-harness-android**
 
-- 应用内「检查更新」改为只查询本仓库 sensei916/hoshino-harness-android 的 Releases（原仓库账号已被封）。
-- 关于页 GitHub 链接、README、文档、工作流里的旧仓库地址全部替换为新仓库。
+- 应用内「检查更新」改为只查询本仓库 sensei916/hoshino-harness-android 的 Releases。
+- 关于页 GitHub 链接、README、文档、工作流里的仓库地址统一为本仓库。
 - m0 验收工作流改为只手动触发；新增手动触发的「上传 Release 附件」工作流。
-- 其余功能与 0.2.1-m2.29 相同（Codex 式步骤流、白底主题、插件市场国内多源下载，见下方 m2.29）。
-- 注意：0.2.1-m2.29 及更早版本的应用内更新仍指向旧仓库，需要手动下载安装一次本版；之后应用内更新即可正常使用。
+- 其余功能与 0.2.1-m2.29 相同（步骤流、白底主题、插件市场国内多源下载，见下方 m2.29）。
+- 注意：0.2.1-m2.29 及更早版本的应用内更新查不到本仓库的新版本，需要手动下载安装一次本版；之后应用内更新即可正常使用。
 - 下载：[Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.29.1/Hoshino-Harness-0.2.1-m2.29.1-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.29.1)
 
 ## 0.2.1-m2.29（versionCode 238，2026-12-02）
 
-**Codex 式步骤流 + 白底主题 + 插件市场（国内多源下载）**
+**步骤流 + 白底主题 + 插件市场（国内多源下载）**
 
-- Codex 式步骤流（ui/chat/StepModel.kt + StepStream.kt）：命令按 Codex ParsedCommand 归类（读取/列出/搜索/运行，搜索退出码 1 = 无结果不算失败）、工具动词摘要（含 phone_* 点击/输入/截图/读屏、web、插件「调用 名 · 参数」）、编辑工具与 FileDiff 配对「编辑 X +a −r」、思考取推理第一个粗体为标题；进行中展开实时计时，结束自动折叠「已完成 N 步 · 用时」；审批/提问/待确认 diff 内联常驻展开；中间回复不计步。
+- 步骤流（ui/chat/StepModel.kt + StepStream.kt）：命令按类型归类（读取/列出/搜索/运行，搜索退出码 1 = 无结果不算失败）、工具动词摘要（含 phone_* 点击/输入/截图/读屏、web、插件「调用 名 · 参数」）、编辑工具与 FileDiff 配对「编辑 X +a −r」、思考取推理第一个粗体为标题；进行中展开实时计时，结束自动折叠「已完成 N 步 · 用时」；审批/提问/待确认 diff 内联常驻展开；中间回复不计步。
 - ChatItem.Tool/Terminal 加 startedAt/durationMs，TurnMark 加 finishedAt，SessionStore 时钟可注入；TurnPresenter 不再把审批/提问拆出流外。
 - 主题：浅色页面白、primary 墨色、fill 实色 #F2F2F7/#2C2C2E、用户气泡浅灰、warning/danger 新值、卡片 24/chip 20、全局去阴影；侧栏「新对话」改浅灰胶囊；空状态去光晕；虚拟屏页主按钮墨色；悬浮卡待决定时「接管」退为次按钮。
 - 运动令牌 MotionTokens（120/180/240/320）+ reveal()/disclosure()，步骤流不做高度动画；app/src/main/baseline-prof.txt。
@@ -139,7 +139,7 @@
 
 **虚拟屏全前端重做，悬浮球圆角闪烁治本**
 
-- 虚拟屏全前端重做（悬浮球、悬浮迷你卡、对话页状态条与小窗、虚拟屏页）：悬浮球 R 角闪治本（自绘圆 + 窗口留边 + 吸边不逐帧挪窗口），卡片 Mika 式展开收起（只动图层、原点夹在卡片内、240ms 减速 / 180ms 加速 / 0.6 起），按钮统一 44dp 胶囊、每屏一个主操作，接管橙框与缩放把手改为同心圆弧；小窗/状态条点开从原处放大进入虚拟屏页。
+- 虚拟屏全前端重做（悬浮球、悬浮迷你卡、对话页状态条与小窗、虚拟屏页）：悬浮球 R 角闪治本（自绘圆 + 窗口留边 + 吸边不逐帧挪窗口），卡片展开收起（只动图层、原点夹在卡片内、240ms 减速 / 180ms 加速 / 0.6 起），按钮统一 44dp 胶囊、每屏一个主操作，接管橙框与缩放把手改为同心圆弧；小窗/状态条点开从原处放大进入虚拟屏页。
 - 顺手修 m2.23 遗留：权限胶囊短名 + 行尾渐隐、Markdown 圆点、「过程」工具名带摘要、内核状态如实显示、代理占位。
 - 新单测 OverlayMotionTest / ToolLabelTest / KernelStatusLabelTest；详见 docs/m2.25-virtual-screen-ui.md。
 - 详细说明：[m2.25-virtual-screen-ui.md](docs/m2.25-virtual-screen-ui.md)
@@ -163,7 +163,7 @@
 - 修复：所有分段选择在底部面板里撑满整屏（Segmented 滑块改 matchParentSize）；侧栏左滑删除红底常驻；设置主页缺分隔线。
 - 配色收敛：去紫粉渐变、彩虹图标块、彩色阴影；强调色 #0071E3/#0A84FF；深色底 #0B0B0C。
 - 新图标（brand/gen_icon_m2_22.py 统一生成 launcher/mono/mark/splash）。
-- 悬浮球极简（灰胶囊 + H + 5dp 状态点）；迷你卡 Mika 式；虚拟屏画面 18dp 圆角。
+- 悬浮球极简（灰胶囊 + H + 5dp 状态点）；迷你卡改浅色；虚拟屏画面 18dp 圆角。
 - 动效：页面弹簧 + 视差压暗、换会话容器展开、面板内容淡入、侧栏错峰、悬浮卡从球心展开收回。
 - 新增 UI 截图测试（Robolectric + Roborazzi）。
 - 详细说明：[m2.23-design-polish.md](docs/m2.23-design-polish.md)
@@ -186,9 +186,9 @@
 **虚拟屏操作提速 + 全新设计系统与动效强度**
 
 - 虚拟屏提速：无事件无变化 1.2s 即判（原 2.5s）、输入读回与取焦点去掉固定 sleep、截图长边 ≤1280 + JPEG72（体积约 1/5）、会话首次进入 App 时结果自动附该 App 经验（app_notes，省一次模型往返）、steps 结果带 total_ms。单测 PhoneSpeedTest。
-- 前端重做（参考 Mika 源码 + apple.com，不做毛玻璃）：新配色/字级/圆角/间距/动效 token；大标题页面（滚动收进顶栏）、彩色图标块、柔和阴影卡片、iOS 分段滑块与开关、空状态浮动图标；页面推入视差转场、按压弹簧回弹、新消息淡入上移；对话空状态（渐变问候 + 建议卡）、实色用户气泡、悬浮输入栏；侧栏强调色新对话卡；设置品牌卡。
+- 前端重做（不做毛玻璃）：新配色/字级/圆角/间距/动效 token；大标题页面（滚动收进顶栏）、彩色图标块、柔和阴影卡片、分段滑块与开关、空状态浮动图标；页面推入视差转场、按压弹簧回弹、新消息淡入上移；对话空状态（渐变问候 + 建议卡）、实色用户气泡、悬浮输入栏；侧栏强调色新对话卡；设置品牌卡。
 - 设置 → 外观 → 动效强度（关闭/简洁/标准/丰富），AI 可经界面定制 tokens.motion 调；系统移除动画时自动关闭。
-- 新页 App 经验库（查看/逐条删/整 App 清空）；悬浮球迷你对话卡按 Mika 参考图改浅色卡、蓝色气泡、弹出动画（跟随主题与动效强度）。
+- 新页 App 经验库（查看/逐条删/整 App 清空）；悬浮球迷你对话卡改浅色卡、蓝色气泡、弹出动画（跟随主题与动效强度）。
 - 详细说明：[m2.21-speed-and-design.md](docs/m2.21-speed-and-design.md)
 - 下载：[Hoshino-Harness-0.2.1-m2.21-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.21/Hoshino-Harness-0.2.1-m2.21-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.21)
 
@@ -204,7 +204,7 @@
 
 ## 0.2.1-m2.19（versionCode 228，2026-11-29）
 
-**悬浮球迷你对话卡（Mika 式），有虚拟屏时直接显示画面**
+**悬浮球迷你对话卡，有虚拟屏时直接显示画面**
 
 - 点悬浮球展开迷你对话卡：顶部会话状态 / 标题 +「新对话」+「×」，中间最近 8 条对话气泡，底部输入框（左侧「发此刻屏幕」）+「回到 Hoshino」。
 - 有虚拟屏在跑时，卡片中间自动换成虚拟屏画面（可接管），底部输入框不变；虚拟屏关掉自动回到对话。
@@ -261,7 +261,6 @@
 **玩机工具箱：冻结 / 挂起 / 禁后台 / 卸载与恢复系统应用、自动冻结**
 
 - 玩机工具箱：冻结/解冻/挂起/禁后台/强停/清数据/卸载与恢复系统应用、批量、自动冻结（锁屏冻结、一键冻结快捷开关）、DPI/动画/触摸点；关键组件保护 + 审计。
-- 竞品调研：work/competitor-intel-2026-11-29.md（路线图已并入下方）。
 - 详细说明：[m2.14-tweaks.md](docs/m2.14-tweaks.md)
 - 下载：[Hoshino-Harness-0.2.1-m2.14-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.14/Hoshino-Harness-0.2.1-m2.14-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.14)
 
@@ -269,8 +268,8 @@
 
 **会话回放离线网页导出；横屏 / 平板 / 折叠屏侧栏常驻**
 
-- 会话回放网页：一键导出离线 HTML，逐条回放/调速/拖进度/搜索，去密钥，无服务器（超过 DSH Go 的回放链接方案）。
-- 横屏/平板/折叠屏：屏宽 ≥840dp 侧栏常驻、内容居中（DSH Go 同类功能）。
+- 会话回放网页：一键导出离线 HTML，逐条回放/调速/拖进度/搜索，去密钥，不经任何服务器。
+- 横屏/平板/折叠屏：屏宽 ≥840dp 侧栏常驻、内容居中。
 - 签名固定 SHA-256 6189d0fe…（用户 2026-11-29 决定以后一直用这把）。
 - 详细说明：[m2.13-replay-wide.md](docs/m2.13-replay-wide.md)
 - 下载：[Hoshino-Harness-0.2.1-m2.13-arm64-v8a.apk](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.2.1-m2.13/Hoshino-Harness-0.2.1-m2.13-arm64-v8a.apk) · [Release 页](https://github.com/sensei916/hoshino-harness-android/releases/tag/v0.2.1-m2.13)
@@ -295,10 +294,10 @@
 
 ## 更早版本（本仓库无 APK 附件）
 
-以下版本发布在已被封禁的旧仓库，源码历史与 tag（`v0.1.0-m1-preview.1` … `v0.2.1-m2.10`）保留在本仓库 `codex/m2` 分支的旧历史中，但 APK 附件未能迁移。它们使用旧签名证书（SHA-256 `e20b0b97…`），与 0.2.1-m2.11 起的新证书不同。当前 `main` 的源码由 0.2.1-m2.10（vc219，rev 18f1eee）APK 内置的源码包还原（提交 `e76a4d7`）。
+以下版本发布在早期仓库，源码历史与 tag（`v0.1.0-m1-preview.1` … `v0.2.1-m2.10`）保留在本仓库 `codex/m2` 分支的旧历史中，但不附 APK。它们使用旧签名证书（SHA-256 `e20b0b97…`），与 0.2.1-m2.11 起的新证书不同。当前 `main` 的源码由 0.2.1-m2.10（vc219，rev 18f1eee）APK 内置的源码包还原（提交 `e76a4d7`）。
 
 ### 0.2.1-m2.10（vc219，2026-11）
-- 关于页与应用内检查更新、技能保存（docs/m2.10-about-update-skillsave.md）；锁屏门（docs/m2.10-lock-gate.md）；插话撤回与重试（docs/m2.10-steer-withdraw-retry.md）；语音输入（docs/m2.10-voice-input.md）；手机操作与 Mika 对标修复（docs/m2.10-phone-mika-fixes.md）。
+- 关于页与应用内检查更新、技能保存（docs/m2.10-about-update-skillsave.md）；锁屏门（docs/m2.10-lock-gate.md）；插话撤回与重试（docs/m2.10-steer-withdraw-retry.md）；语音输入（docs/m2.10-voice-input.md）；手机操作稳定性修复（docs/m2.10-phone-mika-fixes.md）。
 
 ### 0.2.1-m2.9.5（vc218，2026-10-31）
 - 局域网 Ollama：拉取模型失败不再闪退；测试连接超时放宽、地址自动补全、回退 /api/tags、中文错误原因；开代理时局域网地址不走代理。
