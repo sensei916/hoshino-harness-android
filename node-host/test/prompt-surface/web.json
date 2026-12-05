@@ -688,6 +688,52 @@
       }
     },
     {
+      "name": "phone_location",
+      "description": "Where the phone is and what its sensors say. locate = fresh GPS/network fix (falls back to last known) with accuracy and address; geocode (address) and reverse (lat, lon) use the system Geocoder; distance gives straight-line meters and bearing from the current position (or lat/lon) to to_lat/to_lon; sensor reads one value of light, pressure, proximity, steps, temperature, humidity, accelerometer, gyroscope, magnetic or heading (compass); sensors lists them; status shows permissions; grant asks for all via wireless debugging. Missing permissions are granted automatically when possible.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "status",
+              "locate",
+              "geocode",
+              "reverse",
+              "distance",
+              "sensors",
+              "sensor",
+              "grant"
+            ]
+          },
+          "address": {
+            "type": "string"
+          },
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          },
+          "to_lat": {
+            "type": "number"
+          },
+          "to_lon": {
+            "type": "number"
+          },
+          "sensor": {
+            "type": "string"
+          },
+          "timeout_ms": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      }
+    },
+    {
       "name": "phone_long_press",
       "description": "Long-press an element or point.",
       "parameters": {
@@ -1492,9 +1538,9 @@
   ],
   "size": {
     "systemChars": 1743,
-    "toolsChars": 22551,
+    "toolsChars": 23545,
     "contextChars": 463,
-    "tools": 42,
-    "estimatedTokens": 6190
+    "tools": 43,
+    "estimatedTokens": 6438
   }
 }

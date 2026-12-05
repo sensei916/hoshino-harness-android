@@ -113,4 +113,12 @@ export function apply(ctx:Context):void {
     output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
     execute:(async(args:Data,exec:any)=>out(await ctx.androidBridge.call('media',{sessionId:exec.agent?.id??'',...args},exec.signal))) as any,
   }));
+  ctx.tools.register(defineTool({
+    name:'phone_location',
+    description:'Where the phone is and what its sensors say. locate = fresh GPS/network fix (falls back to last known) with accuracy and address; geocode (address) and reverse (lat, lon) use the system Geocoder; distance gives straight-line meters and bearing from the current position (or lat/lon) to to_lat/to_lon; sensor reads one value of light, pressure, proximity, steps, temperature, humidity, accelerometer, gyroscope, magnetic or heading (compass); sensors lists them; status shows permissions; grant asks for all via wireless debugging. Missing permissions are granted automatically when possible.',
+    parameters:{op:{type:'string',enum:['status','locate','geocode','reverse','distance','sensors','sensor','grant'],required:true},
+      address:{type:'string'},lat:{type:'number'},lon:{type:'number'},to_lat:{type:'number'},to_lon:{type:'number'},sensor:{type:'string'},timeout_ms:{type:'number'}} as any,
+    output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
+    execute:(async(args:Data,exec:any)=>out(await ctx.androidBridge.call('location',{sessionId:exec.agent?.id??'',...args},exec.signal))) as any,
+  }));
 }
