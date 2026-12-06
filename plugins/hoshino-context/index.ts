@@ -2,6 +2,8 @@
 // CX5 untrusted wrapping, and the /mobile/context control endpoint shared by the WP9-B plugins).
 import type { Context } from '../../node-host/src/platform.js';
 import { join } from 'node:path';
+import type {} from '../hoshino-unified/index.js';
+import { caches } from './state.js';
 import { isOverflowFailure, isUntrustedTool, wrapUntrusted, UNTRUSTED_RULE, recordRequest, hitRate, sha } from './core.js';
 import { settings, loadSettings, saveSettings, cacheOf, budgetOf, outcomesOf, notify, DEFAULT_SETTINGS, type ContextSettings } from './state.js';
 import type {} from '@deepseek-ai/dsh-tools';
@@ -21,11 +23,17 @@ export interface HoshinoContextService {
 declare module '@deepseek-ai/cordis' { interface Context { hoshinoContext: HoshinoContextService } }
 
 export const name = 'hoshino-context';
-export const inject = ['androidBridge', 'agents', 'webServer', 'connection'];
+export const inject = ['androidBridge', 'agents', 'webServer', 'connection', 'hoshinoUnified'];
 
 const textBlocks = (content: readonly any[]) => content.filter(b => b?.type === 'text').map(b => String(b.text)).join('\n');
 
 export async function apply(ctx: Context) {
+  const kernel = ctx.hoshinoUnified;
+  const unregister = [
+    kernel.component('prefix-ledger', 'prefix', '前缀稳定性与缓存命中账本（系统提示 / 工具定义指纹）', ['plugins/hoshino-context/core.ts', 'plugins/hoshino-context/index.ts'], { status: () => { let requests = 0, cached = 0, input = 0, breaks = 0; for (const c of caches.values()) { requests += c.requests; cached += c.cachedTokens; input += c.inputTokens; breaks += c.prefixBreaks.length; } return { sessions: caches.size, requests, cacheHitRate: input ? Math.round(cached / input * 100) / 100 : null, prefixBreaks: breaks }; } }),
+    kernel.component('compaction', 'lifecycle', '自动压缩（原版引擎 + 原话保留）', ['plugins/hoshino-context/compaction.ts']),
+  ];
+  ctx.effect(() => () => { unregister.forEach(f => f()); });
   const bootstrap = ctx.androidBridge.bootstrap;
   await loadSettings(bootstrap.selfHome ?? join(bootstrap.home, 'hoshino'));
   ctx.provide('hoshinoContext', { settings, budgetOf, outcomesOf, notify } satisfies HoshinoContextService);

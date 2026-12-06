@@ -2,6 +2,7 @@ import {defineTool} from '@deepseek-ai/dsh-tools';
 import {parentAgentOptionsForDelegation} from '@deepseek-ai/dsh-subagent';
 import type {Context} from '../../node-host/src/platform.js';
 import {randomUUID} from 'node:crypto';
+import type {} from '../hoshino-unified/index.js';
 import {LEVELS,LABELS,parseLevel,wireEffort,childEffort,deepThinkPrompt,ultraPrompt,runPool,clampConcurrency,parseFloor,clipArgs,outputText,rank,type Level,type ChildStep} from './core.js';
 
 /**
@@ -14,11 +15,15 @@ import {LEVELS,LABELS,parseLevel,wireEffort,childEffort,deepThinkPrompt,ultraPro
  * - reasoning_level：AI 查询 / 设置当前推理等级（设置经桥 reasoning-level 回写 App 输入栏，推理参数从下一条消息起生效）。
  */
 export const name='hoshino-reasoning';
-export const inject=['androidBridge','tools','systemPrompt','agents','mobilePolicy','mobileM2'];
+export const inject=['androidBridge','tools','systemPrompt','agents','mobilePolicy','mobileM2','hoshinoUnified'];
 type Opt={reasoning?:string;nativeReasoning?:boolean;wireEffort?:string;ultraConcurrency?:number;ultraFloor?:string;model?:string};
 const text={schema:{type:'string'} as const,render:(_:unknown,value:string)=>[{type:'text' as const,text:value}]};
 
 export function apply(ctx:Context){
+ const kernel=ctx.hoshinoUnified;
+ const unregister=[kernel.component('subagents','agents','并行子代理（Ultra，只读、输出上限）与推理等级',['plugins/hoshino-reasoning/index.ts','plugins/hoshino-reasoning/core.ts']),
+  kernel.component('skills','agents','技能引擎（DSH 原版 skill + 自定义技能目录）',['plugins/android-skills/index.ts'])];
+ ctx.effect(()=>()=>{unregister.forEach(f=>f());});
  const bridge=ctx.androidBridge;
  const opts=(id:string|undefined):Opt=>(id?ctx.mobilePolicy.options.get(id) as Opt|undefined:undefined)??{};
  const levelOf=(id:string|undefined):Level=>parseLevel(opts(id).reasoning)??'medium';

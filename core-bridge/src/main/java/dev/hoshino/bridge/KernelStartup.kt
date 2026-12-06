@@ -54,8 +54,17 @@ object KernelLaunchPlan {
     fun prootEnvironment(level: KernelStartLevel): Map<String, String> =
         if (level == KernelStartLevel.Fast) emptyMap() else mapOf("PROOT_NO_SECCOMP" to "1")
     /** 传给 /usr/bin/env 的 guest 环境（追加在原有变量后）。 */
-    fun guestEnvironment(level: KernelStartLevel): List<String> =
-        if (level == KernelStartLevel.Legacy) emptyList() else listOf("NODE_COMPILE_CACHE=$GUEST_COMPILE_CACHE")
+    fun guestEnvironment(level: KernelStartLevel, cacheKey: String? = null): List<String> =
+        if (level == KernelStartLevel.Legacy) emptyList() else listOf("NODE_COMPILE_CACHE=$GUEST_COMPILE_CACHE" + (cacheKey?.let { "/$it" } ?: ""))
+    /**
+     * M3.5：编译缓存按「App 版本 / ABI / 内核指纹」分目录，换任何一个都用新目录，旧目录在启动时清掉；
+     * 永远不会把上一版内核或另一种 ABI 编出来的字节码喂给这一版。
+     */
+    fun compileCacheKey(appVersion: Long, abi: String, kernelFingerprint: String): String {
+        val safeAbi = abi.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.ifEmpty { "abi" }
+        val print = kernelFingerprint.filter { it.isLetterOrDigit() }.take(16).ifEmpty { "none" }
+        return "v$appVersion-$safeAbi-$print"
+    }
     /** node 自身参数（放在入口脚本之前）。 */
     fun nodeArguments(level: KernelStartLevel, preloadAvailable: Boolean): List<String> =
         if (level == KernelStartLevel.Legacy || !preloadAvailable) emptyList() else listOf("--import", GUEST_PRELOAD)

@@ -9,6 +9,7 @@ import type { Context } from '../../node-host/src/platform.js';
 import type { GenerateOptions, TokenUsage, ToolSchema } from '@deepseek-ai/dsh-llm';
 import { completeStream, outputBudget, taskPhase, receiptSummary, taskMode, toolSnapshot, userText, type TaskMode } from './unified.js';
 import { defineTool } from '@deepseek-ai/dsh-tools';
+import type {} from '../hoshino-unified/index.js';
 import type {} from '@deepseek-ai/dsh-agent';
 import type {} from '@deepseek-ai/dsh-llm';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -21,12 +22,13 @@ import {
 } from './core.js';
 
 export const name = 'hoshino-stability';
-export const inject = ['androidBridge', 'agents', 'tools', 'webServer', 'connection', 'llm'];
+export const inject = ['androidBridge', 'agents', 'tools', 'webServer', 'connection', 'llm', 'hoshinoUnified'];
 
-type Counters = { requests: number; repairs: number; orphanCalls: number; orphanResults: number; renamedTools: number; imagesReplaced: number; tempStripped: number; argsRepaired: number; namesFixed: number; watchdogTimeouts: number; breakerTrips: number; outputsSpilled: number; learnedRetries: number };
+type Counters = { unifiedErrors?: number; requests: number; repairs: number; orphanCalls: number; orphanResults: number; renamedTools: number; imagesReplaced: number; tempStripped: number; argsRepaired: number; namesFixed: number; watchdogTimeouts: number; breakerTrips: number; outputsSpilled: number; learnedRetries: number };
 const text = { schema: { type: 'string' } as const, render: (_: unknown, value: string) => [{ type: 'text' as const, text: value }] };
 
 export async function apply(ctx: Context) {
+  const kernel = ctx.hoshinoUnified;
   const bootstrap = ctx.androidBridge.bootstrap;
   const home = bootstrap.selfHome ?? join(bootstrap.home, 'hoshino');
   const settingsPath = join(home, 'config', 'stability.json');
@@ -289,15 +291,22 @@ export async function apply(ctx: Context) {
   });
 
   // ------------------------------------------------------------------ 单 MCP 服务器 / 连接器熔断
-  ctx.on('tools/pre-execute', async (exec: any, next: () => Promise<any>) => {
-    const key = settings.breaker.enabled ? breakerKey(String(exec.name)) : null;
+  // M3.5: the breaker is a PreToolUse handler on the unified hook bus (one entry for every pre-tool check).
+  const breakerHook = (u: { name: string }) => {
+    const key = settings.breaker.enabled ? breakerKey(String(u.name)) : null;
     const state = key ? breakers.get(key) : undefined;
     if (state && state.openUntil > Date.now()) {
       const left = Math.ceil((state.openUntil - Date.now()) / 1000);
-      return { kind: 'deny', reason: `${key!.replace(/^mcp:/, 'MCP 服务器 ')} 连续失败 ${state.failures} 次，已临时隔离（熔断），约 ${left} 秒后自动恢复。不要重复调用它：换用其它工具，或告诉用户它暂时不可用。最后一次错误：${state.lastError}`, info: { name: 'HoshinoBreaker', code: 'CIRCUIT_OPEN' } };
+      return { deny: `${key!.replace(/^mcp:/, 'MCP 服务器 ')} 连续失败 ${state.failures} 次，已临时隔离（熔断），约 ${left} 秒后自动恢复。不要重复调用它：换用其它工具，或告诉用户它暂时不可用。最后一次错误：${state.lastError}`, code: 'CIRCUIT_OPEN' };
     }
-    return next();
-  });
+  };
+  const unhook = [kernel.hooks.on('PreToolUse', breakerHook, { name: 'MCP / connector circuit breaker', layer: 'lifecycle', order: 30 }),
+    kernel.hooks.on('OnError', () => { counters.unifiedErrors = (counters.unifiedErrors ?? 0) + 1; }, { name: 'stability error ledger', layer: 'lifecycle' }),
+    kernel.component('tool-router', 'prefix', '工具路由与任务快照（核心工具 + 能力发现）', ['plugins/hoshino-stability/unified.ts'], { status: () => ({ sessions: catalogs.size }) }),
+    kernel.component('transcript-guard', 'lifecycle', '对话记录守卫（孤立调用 / 结果修复、Schema 消毒、能力学习）', ['plugins/hoshino-stability/core.ts', 'plugins/hoshino-stability/index.ts'], { status: () => ({ requests: counters.requests, repairs: counters.repairs, orphanCalls: counters.orphanCalls, orphanResults: counters.orphanResults, argsRepaired: counters.argsRepaired }) }),
+    kernel.component('watchdog-breaker', 'lifecycle', '工具看门狗与熔断', ['plugins/hoshino-stability/index.ts'], { status: () => ({ watchdogTimeouts: counters.watchdogTimeouts, open: [...breakers.values()].filter(b => b.openUntil > Date.now()).length }) }),
+    kernel.component('usage-ledger', 'dialect', '按模型声明分配输出预算与用量账本', ['plugins/hoshino-stability/unified.ts', 'plugins/android-api/model-profile.ts'], { status: () => ({ turn: usage.turn?.calls, auxiliary: usage.auxiliary?.calls, completion: usage.completion?.calls }) })];
+  ctx.effect(() => () => { unhook.forEach(f => f()); });
   ctx.on('tools/result', (exec: any, result: any) => {
     const key = settings.breaker.enabled ? breakerKey(String(exec?.name)) : null;
     if (!key) return;

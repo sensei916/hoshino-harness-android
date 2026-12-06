@@ -11,6 +11,7 @@ const core = await import(pathToFileURL(resolve(here, '../dist/plugins/hoshino-s
 const plugin = await import(pathToFileURL(resolve(here, '../dist/plugins/hoshino-stability/index.js')).href);
 const retry = await import(pathToFileURL(resolve(here, '../dist/plugins/hoshino-turn-policy/retry.js')).href);
 const rules = await import(pathToFileURL(resolve(here, '../dist/plugins/hoshino-turn-policy/rules.js')).href);
+const unifiedCore = await import(pathToFileURL(resolve(here, '../dist/plugins/hoshino-unified/core.js')).href);
 
 const u = (id, text) => ({ role: 'user', id, content: [{ type: 'text', text }], source: { kind: 'user' } });
 const a = (id, text, calls = []) => ({ role: 'assistant', id, content: [...(text ? [{ type: 'text', text }] : []), ...calls.map(c => ({ type: 'tool-call', id: c, name: 'read', arguments: '{}' }))], source: {} });
@@ -160,6 +161,10 @@ async function load(settings) {
     webServer: { register: (r) => { route = r; } }, effect: (f) => f(), connection: { admit: () => ({}) },
     agents: { get: () => undefined }, llm: { stream: () => { throw Error('unexpected reroute'); } }, logger: { warn() {} },
   };
+  // M3.5: stability registers through the unified kernel layer (its breaker is a PreToolUse hook on the shared bus).
+  const bus = new unifiedCore.HookBus();
+  ctx.hoshinoUnified = { hooks: bus, component: () => () => {} };
+  handlers['tools/pre-execute'] = [async (exec, next) => { const d = await bus.pre({ name: exec.name, args: exec.arguments ?? {}, sessionId: '' }); return d ? { kind: 'deny', reason: d.deny, info: { code: d.code } } : next(); }];
   await plugin.apply(ctx);
   if (settings) await tools.stability.execute({ action: 'set_settings', settings }, {});
   return { home, handlers, tools, notices, route };

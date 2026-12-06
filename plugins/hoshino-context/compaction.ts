@@ -5,6 +5,7 @@
 //  - the summary model follows Hoshino routing.json `compact` when set.
 // dsh itself is not forked or patched; this file only subclasses its exported engine.
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic';
+import type {} from '../hoshino-unified/index.js';
 import type { Context } from '../../node-host/src/platform.js';
 import { extractPins, renderPins, ruleSummary, type Msg } from './core.js';
 import { settings } from './state.js';
@@ -29,6 +30,10 @@ export default class HoshinoCompactionEngine extends BasicCompactionEngine {
 
   // @ts-ignore dsh declares summarize on the base class; signature kept identical.
   override async summarize(input: SummaryInput, agent: any, signal?: AbortSignal): Promise<SummaryResult> {
+    // M3.5: one PreCompaction event on the unified hook bus before any span is folded.
+    const kernel = (this.ctx as Context).get('hoshinoUnified' as any) as Context['hoshinoUnified'] | undefined;
+    const hookFailures = !kernel ? [] : await kernel.hooks.emit('PreCompaction', { sessionId: String(agent?.id ?? ''), messages: input.messages.length });
+    if (hookFailures.length) (this.ctx as Context).logger.warn('PreCompaction hook failed: %s', hookFailures.join('; ').slice(0, 300));
     const pins = extractPins(input.messages);
     const routed = agent?.session?.requestHeader?.()?.config;
     if (settings.compaction.strategy !== 'rules') {

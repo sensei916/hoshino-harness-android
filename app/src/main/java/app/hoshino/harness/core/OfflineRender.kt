@@ -52,10 +52,35 @@ internal object OfflineRender {
         val checks = if (isSvg) inspectSvg(snapshot.toString(Charsets.UTF_8)) else emptyList()
         val width = args.optInt("width", 800).coerceIn(240, 1024)
         val height = args.optInt("height", 600).coerceIn(240, 1024)
-        val result = JSONObject().put("width", width).put("height", height).put("findings", JSONArray(checks))
-        if (!args.optBoolean("screenshot", true) || "SVG_INVALID" in checks) return result
-        val image = render(context, snapshot, isSvg, width, height)
+        val findings = checks.toMutableList()
+        val result = JSONObject().put("width", width).put("height", height)
+        if (!args.optBoolean("screenshot", true) || "SVG_INVALID" in checks) return result.put("findings", JSONArray(findings))
+        // A crashed renderer is rebuilt once with a fresh WebView; a second crash is reported as a finding, not thrown.
+        val rendered = try {
+            render(context, snapshot, isSvg, width, height)
+        } catch (gone: RenderGone) {
+            try {
+                render(context, snapshot, isSvg, width, height).also { findings.add("RENDER_PROCESS_RECOVERED") }
+            } catch (again: RenderGone) {
+                findings.add("RENDER_PROCESS_GONE")
+                return result.put("findings", JSONArray(findings))
+            }
+        }
+        val image = rendered.first
+        findings.addAll(rendered.second)
+        result.put("findings", JSONArray(findings))
         try {
+            if (args.optBoolean("vision", false)) {
+                val key = sha256(snapshot)
+                if (!visionReviewed.add(key)) findings.add("VISION_REVIEW_USED").also { result.put("findings", JSONArray(findings)) }
+                else withContext(Dispatchers.IO) {
+                    val dir = File(context.filesDir, "workspace/web-captures").apply { mkdirs() }
+                    val jpg = File(dir, "vision-${UUID.randomUUID()}.jpg")
+                    val bytes = visionJpeg(image)
+                    if (bytes == null) findings.add("VISION_TOO_LARGE").also { result.put("findings", JSONArray(findings)) }
+                    else { jpg.writeBytes(bytes); result.put("visionImage", "/root/workspace/web-captures/${jpg.name}").put("visionBytes", bytes.size) }
+                }
+            }
             val path = withContext(Dispatchers.IO) {
                 val dir = File(context.filesDir, "workspace/web-captures").apply { mkdirs() }
                 val png = File(dir, "inspection-${UUID.randomUUID()}.png")
@@ -73,7 +98,56 @@ internal object OfflineRender {
         }
     }
 
-    private suspend fun render(context: Context, bytes: ByteArray, svg: Boolean, width: Int, height: Int): Bitmap =
+    internal class RenderGone : IllegalStateException("RENDER_PROCESS_GONE")
+
+    /** One vision review per document content (at most one compressed image is ever offered for the same bytes). */
+    private val visionReviewed = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+    const val VISION_MAX_EDGE = 1024
+    const val VISION_MAX_BYTES = 256 * 1024
+
+    private fun sha256(bytes: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    /** Target size so the longest edge is at most [VISION_MAX_EDGE], keeping the aspect ratio. */
+    internal fun visionSize(width: Int, height: Int): Pair<Int, Int> {
+        val edge = maxOf(width, height)
+        if (edge <= VISION_MAX_EDGE) return width to height
+        val scale = VISION_MAX_EDGE.toDouble() / edge
+        return maxOf(1, (width * scale).toInt()) to maxOf(1, (height * scale).toInt())
+    }
+
+    /** JPEG at decreasing quality until it fits [VISION_MAX_BYTES]; null when even the lowest quality does not fit. */
+    private fun visionJpeg(image: Bitmap): ByteArray? {
+        val (w, h) = visionSize(image.width, image.height)
+        val scaled = if (w == image.width && h == image.height) image else Bitmap.createScaledBitmap(image, w, h, true)
+        try {
+            for (quality in intArrayOf(85, 70, 55, 40, 25)) {
+                val out = java.io.ByteArrayOutputStream()
+                check(scaled.compress(Bitmap.CompressFormat.JPEG, quality, out))
+                if (out.size() <= VISION_MAX_BYTES) return out.toByteArray()
+            }
+            return null
+        } finally {
+            if (scaled !== image) scaled.recycle()
+        }
+    }
+
+    /** Geometry probe run inside the rendered HTML (the page's own scripts stay blocked by the CSP). */
+    internal const val HTML_PROBE = "(function(){var c=[],W=innerWidth,d=document.documentElement,b=document.body;" +
+        "if(d.scrollWidth>W+1)c.push('HTML_HORIZONTAL_OVERFLOW');var n=0,t=0,im=0,els=b?b.getElementsByTagName('*'):[];" +
+        "for(var i=0;i<els.length&&i<4000;i++){var e=els[i],r=e.getBoundingClientRect();if(r.width<=0||r.height<=0)continue;" +
+        "if(r.right>W+1||r.left<-1)n++;var s=getComputedStyle(e);" +
+        "if((s.overflow==='hidden'||s.overflowX==='hidden'||s.textOverflow==='ellipsis')&&(e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1)&&e.children.length===0&&e.textContent.trim())t++;" +
+        "if(e.tagName==='IMG'&&(!e.complete||e.naturalWidth===0))im++;}" +
+        "if(n)c.push('HTML_ELEMENT_OFFSCREEN:'+n);if(t)c.push('HTML_TEXT_CLIPPED:'+t);if(im)c.push('HTML_IMAGE_BROKEN:'+im);" +
+        "if(b&&!b.innerText.trim()&&!document.querySelector('svg,img,canvas'))c.push('HTML_BLANK');return JSON.stringify(c);})()"
+
+    internal fun parseProbe(raw: String?): List<String> = runCatching {
+        val inner = org.json.JSONTokener(raw ?: "null").nextValue() as? String ?: return emptyList()
+        val array = JSONArray(inner)
+        (0 until array.length()).map { array.getString(it) }.filter { Regex("^HTML_[A-Z_]+(:\\d+)?$").matches(it) }
+    }.getOrElse { listOf("HTML_PROBE_FAILED") }
+
+    private suspend fun render(context: Context, bytes: ByteArray, svg: Boolean, width: Int, height: Int): Pair<Bitmap, List<String>> =
         withContext(Dispatchers.Main) {
             withTimeout(12_000) {
                 suspendCancellableCoroutine { continuation ->
@@ -97,7 +171,8 @@ internal object OfflineRender {
                         view.destroy()
                     }
                     view.settings.apply {
-                        javaScriptEnabled = false
+                        // Only Hoshino's own geometry probe runs: the CSP (default-src 'none') blocks every page script.
+                        javaScriptEnabled = !svg
                         allowFileAccess = false
                         allowContentAccess = false
                         domStorageEnabled = false
@@ -114,7 +189,8 @@ internal object OfflineRender {
 
                         override fun onPageFinished(view: WebView, url: String) {
                             if (closed || url != frame) return
-                            view.postVisualStateCallback(1, object : WebView.VisualStateCallback() {
+                            var probe: List<String> = emptyList()
+                            val snapshot = { view.postVisualStateCallback(1, object : WebView.VisualStateCallback() {
                                 override fun onComplete(requestId: Long) {
                                     if (closed || !continuation.isActive) return
                                     val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -127,14 +203,15 @@ internal object OfflineRender {
                                         return
                                     }
                                     cleanup()
-                                    continuation.resume(image) { _, bitmap, _ -> bitmap.recycle() }
+                                    continuation.resume(image to probe) { _, value, _ -> value.first.recycle() }
                                 }
-                            })
+                            }) }
+                            if (svg) snapshot() else view.evaluateJavascript(HTML_PROBE) { raw -> probe = parseProbe(raw); if (!closed) snapshot() }
                         }
 
                         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                             cleanup()
-                            if (continuation.isActive) continuation.resumeWithException(IllegalStateException("RENDER_PROCESS_GONE"))
+                            if (continuation.isActive) continuation.resumeWithException(RenderGone())
                             return true
                         }
                     }
@@ -145,6 +222,25 @@ internal object OfflineRender {
         }
 
     private fun empty() = WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
+    /** Untransformed bounding box of rect / line / polyline / polygon / text (text: anchor point only). */
+    internal fun shapeBox(name: String, number: (String, Double?) -> Double?, attr: (String) -> String?): List<Double>? = when (name) {
+        "rect" -> {
+            val x = number("x", 0.0)!!; val y = number("y", 0.0)!!
+            val w = number("width", null); val h = number("height", null)
+            if (w != null && h != null && w > 0 && h > 0) listOf(x, y, x + w, y + h) else null
+        }
+        "line" -> {
+            val x1 = number("x1", 0.0)!!; val y1 = number("y1", 0.0)!!; val x2 = number("x2", 0.0)!!; val y2 = number("y2", 0.0)!!
+            listOf(minOf(x1, x2), minOf(y1, y2), maxOf(x1, x2), maxOf(y1, y2))
+        }
+        "polyline", "polygon" -> attr("points")?.trim()?.split(Regex("[,\\s]+"))?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size >= 4 && it.size % 2 == 0 }?.let { p ->
+            val xs = p.filterIndexed { i, _ -> i % 2 == 0 }; val ys = p.filterIndexed { i, _ -> i % 2 == 1 }
+            listOf(xs.min(), ys.min(), xs.max(), ys.max())
+        }
+        "text" -> { val x = number("x", 0.0)!!; val y = number("y", 0.0)!!; listOf(x, y, x, y) }
+        else -> null
+    }
 
     /** Checks circles and ellipses in the root coordinate system. Transformed geometry is left to visual inspection. */
     internal fun inspectSvg(source: String): List<String> {
@@ -169,6 +265,10 @@ internal object OfflineRender {
                         else require(bounds.size == 4 && bounds.all(Double::isFinite) && bounds[2] > 0 && bounds[3] > 0)
                     }
                     if (transformDepth == 0 && (attr("transform") != null || parser.depth > 1 && parser.name in setOf("svg","defs","clipPath","marker","symbol"))) transformDepth = parser.depth
+                    if (transformDepth == 0 && bounds != null) shapeBox(parser.name, ::number, ::attr)?.let { (x0, y0, x1, y1) ->
+                        if (x0 < bounds[0] || y0 < bounds[1] || x1 > bounds[0] + bounds[2] || y1 > bounds[1] + bounds[3])
+                            issues.add(when (parser.name) { "text" -> "SVG_TEXT_CLIPPED"; "line", "polyline" -> "SVG_LINE_CLIPPED"; else -> "SVG_SHAPE_CLIPPED" })
+                    }
                     if (transformDepth == 0 && bounds != null && parser.name in setOf("circle", "ellipse")) {
                         val x = number("cx", 0.0)!!
                         val y = number("cy", 0.0)!!

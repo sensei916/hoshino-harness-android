@@ -47,6 +47,15 @@ class KernelStartupTest {
         assertTrue("no preload file, no --import", KernelLaunchPlan.nodeArguments(KernelStartLevel.Fast, false).isEmpty())
         assertEquals(listOf("NODE_COMPILE_CACHE=/root/.hoshino/cache/node-compile"), KernelLaunchPlan.guestEnvironment(KernelStartLevel.NoSeccomp))
     }
+    @Test fun compileCacheIsKeyedByVersionAbiAndKernel() {
+        val key = KernelLaunchPlan.compileCacheKey(253, "arm64-v8a", "fbb0f8850147e5f55b4ab205595e4842")
+        assertEquals("v253-arm64-v8a-fbb0f8850147e5f5", key)
+        assertEquals(listOf("NODE_COMPILE_CACHE=/root/.hoshino/cache/node-compile/$key"), KernelLaunchPlan.guestEnvironment(KernelStartLevel.Fast, key))
+        assertTrue(key != KernelLaunchPlan.compileCacheKey(254, "arm64-v8a", "fbb0f8850147e5f55b4ab205595e4842"))
+        assertTrue(key != KernelLaunchPlan.compileCacheKey(253, "x86_64", "fbb0f8850147e5f55b4ab205595e4842"))
+        assertTrue(key != KernelLaunchPlan.compileCacheKey(253, "arm64-v8a", "0000f8850147e5f55b4ab205595e4842"))
+        assertEquals("v1-abi-none", KernelLaunchPlan.compileCacheKey(1, "../", "/"))
+    }
     @Test fun preloadFlushesCacheAndNeverThrows() {
         val src = KernelLaunchPlan.PRELOAD_SOURCE
         assertTrue(src.contains("flushCompileCache")); assertTrue(src.contains("try {")); assertTrue(src.contains("/root/.hoshino/runtime/node-boot.json"))

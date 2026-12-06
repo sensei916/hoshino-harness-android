@@ -71,16 +71,22 @@ class ProotKernelLauncher : KernelLauncher {
         val proxyEnv = KernelNetwork.kernelProxyEnvironment(context)
         // m2.22 预加载：每次启动重写（内容不变就不写），写不成就不加 --import，绝不因此起不来。
         File(runtimeDir, "node-boot.json").delete()
+        val appVersion = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode }.getOrDefault(0L)
+        val cacheKey = KernelLaunchPlan.compileCacheKey(appVersion, abi, fingerprint)
         val preloadReady = level != KernelStartLevel.Legacy && runCatching {
             runtimeDir.mkdirs(); val preload = File(runtimeDir, "hoshino-preload.mjs")
             if (!preload.isFile || preload.readText() != KernelLaunchPlan.PRELOAD_SOURCE) preload.writeText(KernelLaunchPlan.PRELOAD_SOURCE)
-            File(context.filesDir, "hoshino/cache/node-compile").mkdirs(); true
+            val caches = File(context.filesDir, "hoshino/cache/node-compile")
+            File(caches, cacheKey).mkdirs()
+            // Old keys (another app version, ABI or kernel) and the pre-M3.5 flat layout are dropped.
+            caches.listFiles()?.filter { it.name != cacheKey }?.forEach { it.deleteRecursively() }
+            true
         }.getOrDefault(false)
         val args = listOf("$lib/libproot.so", "-0", "--link2symlink", "-r", root.path,
             "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "${workspace.path}:/workspace", "-b", "${workspace.path}:/root/workspace", "-b", "${home.path}:/home/hoshino", "-b", "${hoshino.path}:/root/.hoshino",
             "-b", "${resolv.path}:/etc/resolv.conf",
             "-w", "/root/workspace", "/usr/bin/env", "HOME=/root", "PATH=/root/.hoshino/tools/python/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "DSH_TELEMETRY_DISABLED=1",
-            "LD_PRELOAD=/opt/hoshino/libandroid-compat.so") + proxyEnv.map { (k, v) -> "$k=$v" } + KernelLaunchPlan.guestEnvironment(level) +
+            "LD_PRELOAD=/opt/hoshino/libandroid-compat.so") + proxyEnv.map { (k, v) -> "$k=$v" } + KernelLaunchPlan.guestEnvironment(level, if (preloadReady) cacheKey else null) +
             listOf("/usr/bin/node", "--max-old-space-size=" + KernelRecovery.nodeHeapMiB(totalRam(context))) + KernelNetwork.NODE_NETWORK_FLAGS +
             KernelLaunchPlan.nodeArguments(level, preloadReady) + listOf("/opt/hoshino/node-host/dist/node-host/src/main.js")
         val builder = ProcessBuilder(args).directory(context.filesDir).redirectErrorStream(true)

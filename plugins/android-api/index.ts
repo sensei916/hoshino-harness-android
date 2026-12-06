@@ -13,10 +13,20 @@ import { installAnthropicCompatFetch, setThirdPartyAnthropicBases } from './anth
 import { installStreamGuardFetch } from './stream-guard.js';
 import { installHostedSearchFetch, setHostedSearchRoutes } from './hosted-search.js';
 import { buildProviderRoutes } from './routes.js';
+import { installReasoningReplayFetch, setNoCacheControlBases, setReasoningReplayEnabled, replayStats, replayStoreSize } from './reasoning-replay.js';
+import type {} from '../hoshino-unified/index.js';
 export const name = 'android-api';
-export const inject = ['llm', 'connection', 'webServer', 'sessionController', 'androidBridge', 'hoshinoControl'];
+export const inject = ['llm', 'connection', 'webServer', 'sessionController', 'androidBridge', 'hoshinoControl', 'hoshinoUnified'];
 export async function apply(ctx: Context): Promise<void> {
+  const kernel = ctx.hoshinoUnified;
   let profiles = new Map<string, ModelProfile>();
+  const unregister = [
+    kernel.component('model-profile', 'dialect', 'ModelProfile：模型家族、协议、输出上限与原生思考参数', ['plugins/android-api/model-profile.ts', 'plugins/android-api/routes.ts'], { status: () => ({ models: profiles.size }) }),
+    kernel.component('reasoning-replay', 'dialect', '原生思考块原样回放（Gemini 签名、Claude 签名与缓存标记、Responses 加密推理、DeepSeek/GLM/Qwen/Ollama 推理字段）', ['plugins/android-api/reasoning-replay.ts'], { switch: ['reasoningReplay', '原生思考块原样回放', true], status: () => ({ ...replayStats, stored: replayStoreSize() }) }),
+    kernel.component('wire-guards', 'dialect', '流式收尾保护、第三方 Messages 兼容、托管搜索', ['plugins/android-api/stream-guard.ts', 'plugins/android-api/anthropic-compat.ts', 'plugins/android-api/hosted-search.ts']),
+  ];
+  kernel.switches.watch('reasoningReplay', setReasoningReplayEnabled);
+  ctx.effect(() => () => { unregister.forEach(f => f()); });
   ctx.provide('androidModelProfile', (provider, model) => profiles.get(JSON.stringify([provider, model])));
   let providerFiber: ReturnType<Context['plugin']> | undefined;
   const reload = async () => {
@@ -36,7 +46,10 @@ export async function apply(ctx: Context): Promise<void> {
     installStreamGuardFetch();
     installAnthropicCompatFetch();
     installHostedSearchFetch();
+    // Outermost: restore native reasoning artefacts before any other wrapper rewrites the body (M3.5 layer 2).
+    installReasoningReplayFetch();
     setThirdPartyAnthropicBases(providers.filter(p=>p.type==='anthropic').map(p=>{try{return providerBaseURL(p.type,p.baseURL);}catch{return '';}}));
+    setNoCacheControlBases(providers.filter(p=>p.type==='anthropic').map(p=>{try{return providerBaseURL(p.type,p.baseURL);}catch{return '';}}).filter(b=>{try{return new URL(b).hostname!=='api.anthropic.com';}catch{return false;}}));
     setHostedSearchRoutes(search, {
       // ChatGPT plan tokens are refreshed by Android; ask for a fresh one after a 401.
       refreshCredential: async route => { const p=providers.find(x=>x.id===route.provider); if(!p) return undefined; const hit=await ctx.androidBridge.call<{value?:string}>('credential',{ref:p.apiKey,fresh:true}); return hit?.value || undefined; },
