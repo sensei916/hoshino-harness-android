@@ -103,6 +103,7 @@ import app.hoshino.harness.ui.components.Pill
 import app.hoshino.harness.ui.components.TextInputDialog
 import app.hoshino.harness.ui.components.toast
 import app.hoshino.harness.ui.components.markdownText
+import app.hoshino.harness.ui.components.shareText
 import app.hoshino.harness.ui.drawer.SessionAction
 import app.hoshino.harness.ui.drawer.Sidebar
 import app.hoshino.harness.ui.nav.Routes
@@ -179,6 +180,19 @@ fun ChatScreen(
 
     // Kernel/long errors: show the full text (a Toast clips it to "session … is …") with 重试.
     var errorText by remember { mutableStateOf<String?>(null) }
+    // m3.4 消息操作的对话框状态
+    var editingMessage by remember { mutableStateOf<app.hoshino.harness.core.ChatItem.User?>(null) }
+    var deletingRound by remember { mutableStateOf<app.hoshino.harness.core.ChatItem?>(null) }
+    editingMessage?.let { u ->
+        app.hoshino.harness.ui.components.TextInputDialog(title = "编辑后重新生成", initial = u.text, onDismiss = { editingMessage = null },
+            onConfirm = { text -> editingMessage = null; vm.editAndResend(u.id, text) }, hint = "这条消息之后的内容会被丢弃，从这里重新生成")
+    }
+    deletingRound?.let { item ->
+        app.hoshino.harness.ui.components.HDialog(title = "删除这一轮对话？", onDismiss = { deletingRound = null }, confirmText = "删除", danger = true,
+            onConfirm = { deletingRound = null; vm.deleteRound(item.id) }) {
+            Text("这条消息和它的回复会从对话和模型的记忆里去掉；正在运行的会先停止。", style = app.hoshino.harness.ui.theme.HoshinoTheme.type.body)
+        }
+    }
     LaunchedEffect(Unit) { vm.messages.collect { if (vm.isFullError(it)) errorText = it else toast(ctx, it) } }
     errorText?.let { text ->
         androidx.compose.material3.AlertDialog(
@@ -431,6 +445,23 @@ fun ChatScreen(
                                 onWithdrawSteer = { steer -> vm.withdrawSteer(steer.id) },
                                 onEditSteer = { steer -> vm.withdrawSteer(steer.id) { ok -> if (ok && input.text.isBlank()) input = TextFieldValue(steer.text, TextRange(steer.text.length)) } },
                                 canEditSteer = { steer -> vm.canEditSteer(input.text, steer) },
+                                // m3.4 消息操作
+                                onEditMessage = { u -> editingMessage = u },
+                                onWithdrawMessage = { u -> vm.withdrawMessage(u.id) { text -> if (text != null && input.text.isBlank()) input = TextFieldValue(text, TextRange(text.length)) } },
+                                canWithdrawMessage = { u -> app.hoshino.harness.core.MessageOps.isLastRound(sessionState.value.items, u.id) },
+                                onRegenerate = { item -> vm.regenerate(item.id) },
+                                onDeleteRound = { item -> deletingRound = item },
+                                onErrorAction = { action, notice ->
+                                    when (action) {
+                                        app.hoshino.harness.core.StabilityErrors.Action.Retry -> vm.regenerate(notice.id)
+                                        app.hoshino.harness.core.StabilityErrors.Action.Compact -> vm.compactAndRetry(notice.id)
+                                        app.hoshino.harness.core.StabilityErrors.Action.DropImages -> vm.dropImagesAndRetry(notice.id)
+                                        app.hoshino.harness.core.StabilityErrors.Action.Settings -> navigate(Routes.MODELS)
+                                        app.hoshino.harness.core.StabilityErrors.Action.Edit -> app.hoshino.harness.core.MessageOps.roundOf(sessionState.value.items, notice.id)?.let { editingMessage = it.user }
+                                        app.hoshino.harness.core.StabilityErrors.Action.None -> {}
+                                    }
+                                },
+                                onExportDiagnostics = { vm.exportDiagnostics { report -> shareText(ctx, report) } },
                             )
                         }
                         app.hoshino.harness.ui.phone.PhoneScreenBar(onOpen = { navigate(Routes.VIRTUAL_SCREEN) })

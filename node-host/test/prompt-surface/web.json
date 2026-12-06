@@ -622,7 +622,8 @@
           },
           "extras": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": true,
+            "properties": {}
           }
         },
         "required": [
@@ -1538,9 +1539,9 @@
   ],
   "size": {
     "systemChars": 1743,
-    "toolsChars": 23545,
+    "toolsChars": 23561,
     "contextChars": 463,
     "tools": 43,
-    "estimatedTokens": 6438
+    "estimatedTokens": 6442
   }
 }

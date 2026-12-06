@@ -337,6 +337,96 @@ class ChatViewModel : ViewModel() {
     fun canEditSteer(draft: String, item: app.hoshino.harness.core.ChatItem.User): Boolean =
         steerEditable(draft, _composer.value.attachments.isNotEmpty(), item)
 
+    // ---------- m3.4 消息操作：删除 / 撤回 / 编辑 / 重试 ----------
+    // 全部落成「截掉一段历史」：内核 hoshino-stability 把这段消息从模型上下文排除，会话完整性守卫补齐截断处（不留孤儿 tool_call）；
+    // 界面把这段条目去掉，重放时也跳过。正在运行的那一轮先停止、等内核空闲再截。
+
+    private suspend fun stopAndSettle(id: String) {
+        if (!(session.value.running || store.state(id).value.running)) return
+        client.stop(id)
+        repeat(40) { if (!store.state(id).value.running) return; delay(200) }
+    }
+
+    private suspend fun cut(id: String, span: app.hoshino.harness.core.MessageOps.Span): Boolean {
+        val items = store.state(id).value.items
+        val (from, to) = app.hoshino.harness.core.MessageOps.seqRange(items, span) ?: run { _messages.tryEmit("这条消息还没写入会话记录，稍后再试"); return false }
+        client.truncateHistory(id, from, to, span.ids(items))
+        return true
+    }
+
+    /** 删除这一轮（这条用户消息与它的回复）；若是正在运行的最后一轮，先停止。 */
+    fun deleteRound(itemId: String) {
+        val id = _currentId.value ?: return
+        viewModelScope.launch(errors) {
+            val items = store.state(id).value.items
+            val span = app.hoshino.harness.core.MessageOps.roundOf(items, itemId) ?: return@launch _messages.tryEmit("找不到这条消息所在的一轮").let {}
+            if (span.toIndex == items.size) stopAndSettle(id)
+            if (cut(id, app.hoshino.harness.core.MessageOps.roundOf(store.state(id).value.items, itemId) ?: span)) _messages.tryEmit("已删除这一轮对话")
+        }
+    }
+
+    /** 撤回刚发的用户消息：正在运行就停止该轮，并把这条消息及其后的内容从历史移除。 */
+    fun withdrawMessage(itemId: String, onDone: (String?) -> Unit = {}) {
+        val id = _currentId.value ?: return
+        viewModelScope.launch(errors) {
+            stopAndSettle(id)
+            val span = app.hoshino.harness.core.MessageOps.tailFrom(store.state(id).value.items, itemId) ?: return@launch onDone(null)
+            if (cut(id, span)) { _messages.tryEmit("已撤回"); onDone(span.user.text) } else onDone(null)
+        }
+    }
+
+    /** 编辑已发的用户消息：丢弃它及其后的全部内容，用新文字从这里重新生成（原附件一并带上）。 */
+    fun editAndResend(itemId: String, newText: String) = rerun(itemId, newText.trim())
+
+    /** 重试：对这一轮的 AI 回复重新生成（同一条用户消息原样再发）。 */
+    fun regenerate(itemId: String) = rerun(itemId, null)
+
+    private fun rerun(itemId: String, replacement: String?) {
+        val id = _currentId.value ?: return
+        viewModelScope.launch(errors) {
+            stopAndSettle(id)
+            val span = app.hoshino.harness.core.MessageOps.tailFrom(store.state(id).value.items, itemId) ?: return@launch _messages.tryEmit("找不到这条消息所在的一轮").let {}
+            val text = replacement ?: span.user.text
+            if (text.isBlank() && span.user.attachments.isEmpty()) { _messages.tryEmit("这条消息没有可以重发的内容"); return@launch }
+            if (!cut(id, span)) return@launch
+            lastSentText = text
+            val attachments = span.user.attachments
+            if (attachments.isEmpty()) client.send(id, text, emptyList(), options())
+            else try { client.send(id, text, attachments, options()) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                if (text.isBlank()) throw failure
+                _messages.tryEmit("原附件没能重新附上（${client.describeFailure(failure)}），已只重发文字")
+                client.send(id, text, emptyList(), options())
+            }
+        }
+    }
+
+    /** 错误卡「压缩上下文并继续」：先压缩，再把出错的这一轮重新生成。 */
+    fun compactAndRetry(itemId: String) {
+        val id = _currentId.value ?: return
+        viewModelScope.launch(errors) { client.compact(id); regenerate(itemId) }
+    }
+
+    /** 错误卡「去掉图片继续」：把当前模型记为纯文本模型（历史图片改文字占位，设置里可改回），再重新生成这一轮。 */
+    fun dropImagesAndRetry(itemId: String) {
+        val model = _composer.value.model?.modelId ?: return regenerate(itemId)
+        viewModelScope.launch(errors) {
+            val current = client.stabilityControl(org.json.JSONObject().put("action", "settings"))
+            val list = current.optJSONObject("profile")?.optJSONArray("textOnlyModels") ?: org.json.JSONArray()
+            val pattern = "^" + Regex.escape(model) + "$"
+            if ((0 until list.length()).none { list.optString(it) == pattern }) list.put(pattern)
+            client.stabilityControl(org.json.JSONObject().put("action", "settings").put("settings", org.json.JSONObject().put("profile", org.json.JSONObject().put("textOnlyModels", list))))
+            _messages.tryEmit("已把 $model 记为不看图的模型（想改回可以直接让 AI 调整稳定性设置），历史图片改为文字占位")
+            regenerate(itemId)
+        }
+    }
+
+    /** 本机脱敏诊断报告（不上传任何地方）。 */
+    fun exportDiagnostics(onReady: (String) -> Unit) {
+        viewModelScope.launch(errors) { onReady(client.stabilityDiagnostics()) }
+    }
+
     fun removeQueued(queuedId: String) {
         val id = _currentId.value ?: return
         (client as? app.hoshino.harness.core.DshHarnessClient)?.cancelWaiting(queuedId)

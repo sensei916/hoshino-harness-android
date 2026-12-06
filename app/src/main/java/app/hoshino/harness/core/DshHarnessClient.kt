@@ -390,12 +390,15 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     }
     private suspend fun durable(sid: String,event: JSONObject,replay:Boolean=false) {
         val seq=event.getInt("seq");if(!seen.getOrPut(sid) { mutableSetOf() }.add(seq))return
+        // m3.4：删除 / 撤回 / 编辑 / 重试截掉的那段（内核已从模型上下文排除），界面重放时同样跳过。
+        if(seq in hiddenOf(sid))return
         val id="e:$seq";val data=event.optJSONObject("data") ?: return
         val recordedAt = OriginalSessionHistory.time(event.opt("time")).takeIf { it > 0 }
         cachedRecords[sid]=(cachedRecords[sid].orEmpty().filterNot{it.optInt("seq")==seq}+event).takeLast(300)
         if(event.optString("type") in setOf("user/message","assistant/message")){val time=OriginalSessionHistory.time(event.opt("time"));sessionRows.update{rows->rows.map{if(it.id==sid)it.copy(updatedAt=time)else it}}}
         when(event.getString("type")) {
             "turn/start" -> {
+                attemptText.remove(sid)
                 if (!replay) M2SafeMode.recordRunningMemory(context)
                 val at = recordedAt ?: System.currentTimeMillis()
                 tokenTurns[sid] = TurnTokens(at)
@@ -420,7 +423,10 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                     val failure=reason.optJSONObject("error")
                     val facts=listOfNotNull(failure?.optString("code")?.takeIf { it.isNotBlank() },failure?.optInt("status")?.takeIf { it in 100..599 }?.let { "HTTP $it" }).joinToString(" · ")
                     val detail=failureDetail(sid,failure)
-                    publish(HarnessEvent.Notice(sid,"error:$seq","请求未完成${if(facts.isBlank()) "" else "（$facts）"}：$detail"))
+                    // m3.4 流式防丢：最后一次失败尝试已收到的正文（dsh 已落盘在 assistant/attempt）留在界面上，不随失败蒸发。
+                    attemptText.remove(sid)?.takeIf{it.isNotBlank()}?.let{kept->publish(HarnessEvent.AssistantDelta(sid,"kept:$seq",kept+"\n\n> 回答在这里中断了，以上是已经收到的部分（已保留）。"));publish(HarnessEvent.AssistantDone(sid,"kept:$seq"))}
+                    val (reason,action)=StabilityErrors.describe(failure?.optString("code"),failure?.optInt("status")?.takeIf{it in 100..599},failure?.optString("message"))
+                    publish(HarnessEvent.Notice(sid,"error:$seq",StabilityErrors.noticeText(reason,action,"请求未完成${if(facts.isBlank()) "" else "（$facts）"}：$detail")))
                 }
             }
             "user/message" -> when(data.optJSONObject("source")?.optString("kind")) {
@@ -434,7 +440,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 SteerTracker.STOP_NOTE_SOURCE -> trackerOf(sid).onNoteMessage(inboxMessage(data))?.let{applyInboxEffects(sid,listOf(it))}
             }
             // dsh 把失败的那次流式尝试落成 assistant/attempt（不进上下文）；重放时没有 live 缓冲，无事可做。
-            "assistant/attempt" -> if(!replay)discardLive(sid)
+            "assistant/attempt" -> {attemptText[sid]=attemptTextOf(data);if(!replay)discardLive(sid)}
             "agent/inbox/spliced" -> {
                 val inserted=data.optJSONArray("inserted")?.rows().orEmpty().map(::inboxMessage)
                 applyInboxEffects(sid,trackerOf(sid).onSplice(data.optString("target"),data.optInt("start"),data.optInt("removedCount",0),inserted,data.optString("outcome").ifEmpty{null}))
@@ -716,6 +722,29 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
      * 停止：立即取消本轮（dsh `session/cancel`），还没被认领的插话随之作废（官方 `session/updateQueue remove`），
      * 然后由插件补一段「停止后的交代」写进 inbox（下一轮「继续」能读到），界面从持久化事件画出来。
      */
+    // ---------------- m3.4 稳定性：消息截断（删除/撤回/编辑/重试）与本机诊断
+    private val attemptText=java.util.concurrent.ConcurrentHashMap<String,String>()
+    private val hiddenCache=java.util.concurrent.ConcurrentHashMap<String,HiddenRanges>()
+    private fun hiddenOf(sid:String):HiddenRanges=hiddenCache.getOrPut(sid){HiddenRanges.parse(metadata.getString("hidden:$sid",null))}
+    private fun attemptTextOf(data:JSONObject):String{
+        val out=StringBuilder()
+        for(record in data.optJSONArray("stream")?.rows().orEmpty()){
+            val chunk=record.optJSONObject("chunk")?:record
+            if(chunk.optString("type")=="text-delta")out.append(chunk.optString("text"))
+        }
+        return out.toString()
+    }
+    override suspend fun truncateHistory(sessionId:String,fromSeq:Int,toSeq:Int?,discardItemIds:List<String>){
+        val r=api().mobile("stability",JSONObject().put("action","cut").put("sessionId",sessionId).put("fromSeq",fromSeq).apply{if(toSeq!=null)put("toSeq",toSeq)})
+        r.optString("error").takeIf{it.isNotBlank()}?.let{throw IllegalStateException(it)}
+        val end=r.optInt("toSeq",toSeq?:fromSeq)
+        val next=hiddenOf(sessionId).plus(fromSeq,maxOf(end,fromSeq+1))
+        hiddenCache[sessionId]=next
+        metadata.edit().putString("hidden:$sessionId",next.serialize()).apply()
+        for(id in discardItemIds)publish(HarnessEvent.ItemDiscarded(sessionId,id))
+    }
+    override suspend fun stabilityDiagnostics():String=api().mobile("stability",JSONObject().put("action","diagnose")).optString("text")
+    override suspend fun stabilityControl(request:JSONObject):JSONObject=api().mobile("stability",request)
     override suspend fun stop(sessionId: String) {
         // live 归事件协程所有；这里只读一次快照，读失败就不带草稿。
         val draft=runCatching{live[sessionId]?.text?.toString()}.getOrNull().orEmpty()

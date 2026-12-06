@@ -26,7 +26,7 @@ internal suspend fun DshHarnessClient.contextSettings(update: JSONObject? = null
 internal fun contextNotice(body: JSONObject): HarnessEvent? {
     val sessionId = body.optString("sessionId").ifBlank { return null }
     val kind = body.optString("kind")
-    if (kind !in setOf("compaction", "guard", "failure", "outcome")) return null
+    if (kind !in setOf("compaction", "guard", "failure", "outcome", "retry", "stability")) return null
     val text = body.optString("text").take(1200).ifBlank { return null }
     return HarnessEvent.Notice(sessionId, "context:$kind:${UUID.randomUUID()}", text)
 }

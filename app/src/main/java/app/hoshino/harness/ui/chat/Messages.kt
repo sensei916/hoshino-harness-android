@@ -108,6 +108,15 @@ data class MessageActions(
     /** 编辑插话 = 撤回后把原话放回输入框；[canEditSteer] 为 false（输入框已有草稿等）时不提供。 */
     val onEditSteer: ((ChatItem.User) -> Unit)? = null,
     val canEditSteer: (ChatItem.User) -> Boolean = { false },
+    // m3.4 消息操作（长按菜单）：null = 不提供。
+    val onEditMessage: ((ChatItem.User) -> Unit)? = null,
+    val onWithdrawMessage: ((ChatItem.User) -> Unit)? = null,
+    val canWithdrawMessage: (ChatItem.User) -> Boolean = { false },
+    val onRegenerate: ((ChatItem) -> Unit)? = null,
+    val onDeleteRound: ((ChatItem) -> Unit)? = null,
+    /** m3.4 人话错误卡的一键自愈与诊断导出。 */
+    val onErrorAction: ((app.hoshino.harness.core.StabilityErrors.Action, ChatItem.Notice) -> Unit)? = null,
+    val onExportDiagnostics: (() -> Unit)? = null,
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -127,7 +136,7 @@ fun ChatItemView(item: ChatItem, actions: MessageActions, modifier: Modifier = M
             is ChatItem.Todos -> TodoCard(item)
             is ChatItem.GoalCard -> GoalCardView(item, actions.onOpenGoals)
             is ChatItem.ScheduleCard -> ScheduleCardView(item, actions.onOpenSchedules)
-            is ChatItem.Notice -> NoticeRow(item.text)
+            is ChatItem.Notice -> app.hoshino.harness.core.StabilityErrors.parse(item.text)?.let { info -> ErrorCard(item, info, actions) } ?: NoticeRow(item.text)
             is ChatItem.UsageFooter -> UsageFooterRow(item)
         } }
         Column {
@@ -144,6 +153,14 @@ fun ChatItemView(item: ChatItem, actions: MessageActions, modifier: Modifier = M
                 actions.onWithdrawSteer?.let { withdraw -> DropdownMenuItem(text={Text("撤回")},onClick={menu=false;withdraw(steer)}) }
                 actions.onEditSteer?.takeIf { actions.canEditSteer(steer) }?.let { edit -> DropdownMenuItem(text={Text("编辑")},onClick={menu=false;edit(steer)}) }
             }
+            // m3.4：已发出的用户消息 → 编辑 / 撤回 / 删除；AI 回复 → 重新生成 / 删除（截断后历史不留孤儿 tool_call）。
+            val sent=(item as? ChatItem.User)?.takeIf { !it.steer && app.hoshino.harness.core.MessageOps.seqOf(it.id)!=null }
+            if(sent!=null) {
+                actions.onEditMessage?.let { edit -> DropdownMenuItem(text={Text("编辑后重新生成")},onClick={menu=false;edit(sent)}) }
+                actions.onWithdrawMessage?.takeIf { actions.canWithdrawMessage(sent) }?.let { w -> DropdownMenuItem(text={Text("撤回")},onClick={menu=false;w(sent)}) }
+            }
+            if(item is ChatItem.Assistant) actions.onRegenerate?.let { r -> DropdownMenuItem(text={Text("重新生成")},onClick={menu=false;r(item)}) }
+            if(sent!=null || item is ChatItem.Assistant) actions.onDeleteRound?.let { d -> DropdownMenuItem(text={Text("删除这一轮",color=HoshinoTheme.colors.danger)},onClick={menu=false;d(item)}) }
             DropdownMenuItem(text={Text("复制全文")},onClick={menu=false;copyToClipboard(context,item.plainText())})
             DropdownMenuItem(text={Text("复制为 Markdown")},onClick={menu=false;copyToClipboard(context,item.markdownText())})
             DropdownMenuItem(text={Text("选择文本")},onClick={menu=false;frozen=item})
@@ -530,6 +547,34 @@ fun KeyValue(k: String, v: String) {
 }
 
 // ------------------------------------------------------------ 提示 / 用量
+
+/** m3.4 人话错误诊断卡：一句原因 + 一个自愈按钮 + 折叠的技术详情（可复制）+ 导出本机脱敏诊断。 */
+@Composable
+private fun ErrorCard(item: ChatItem.Notice, info: app.hoshino.harness.core.StabilityErrors.Info, actions: MessageActions) {
+    val c = HoshinoTheme.colors
+    val context = LocalContext.current
+    var open by remember(item.id) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().hairlineCard(c.surface, c.line, HoshinoShapes.card).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StatusDot(c.danger)
+            Spacer(Modifier.width(8.dp))
+            Text(info.reason, style = HoshinoTheme.type.body, color = c.text)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (info.action != app.hoshino.harness.core.StabilityErrors.Action.None) actions.onErrorAction?.let { act ->
+                HButton(info.action.label, { act(info.action, item) }, style = BtnStyle.Primary, compact = true)
+            }
+            Text(if (open) "收起技术详情" else "查看技术详情", style = HoshinoTheme.type.caption, color = c.accent, modifier = Modifier.clickable { open = !open }.padding(vertical = 6.dp))
+        }
+        if (open) {
+            SelectionContainer { Text(info.technical, style = HoshinoTheme.type.codeSmall, color = c.text2) }
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("复制", style = HoshinoTheme.type.caption, color = c.accent, modifier = Modifier.clickable { copyToClipboard(context, info.technical) }.padding(vertical = 4.dp))
+                actions.onExportDiagnostics?.let { export -> Text("导出本机诊断报告", style = HoshinoTheme.type.caption, color = c.accent, modifier = Modifier.clickable { export() }.padding(vertical = 4.dp)) }
+            }
+        }
+    }
+}
 
 @Composable
 private fun NoticeRow(text: String) {

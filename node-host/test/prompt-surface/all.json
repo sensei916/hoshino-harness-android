@@ -398,7 +398,8 @@
           },
           "env": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": true,
+            "properties": {}
           },
           "cwd": {
             "type": "string"
@@ -408,7 +409,8 @@
           },
           "headers": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": true,
+            "properties": {}
           },
           "transport": {
             "type": "string",
@@ -1132,7 +1134,8 @@
           },
           "extras": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": true,
+            "properties": {}
           }
         },
         "required": [
@@ -2271,32 +2274,8 @@
             ]
           },
           "at": {
-            "oneOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "date": {
-                    "type": "string"
-                  },
-                  "time": {
-                    "type": "string"
-                  },
-                  "time_zone": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "date",
-                  "time",
-                  "time_zone"
-                ]
-              }
-            ],
-            "description": "Absolute target: an RFC 3339 date-time with offset, or a local date, time, and IANA time_zone."
+            "type": "string",
+            "description": "Absolute target: an RFC 3339 date-time with offset, or a local date, time, and IANA time_zone. (也可接受: object)"
           }
         },
         "required": [
@@ -2417,32 +2396,8 @@
             ]
           },
           "at": {
-            "oneOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "date": {
-                    "type": "string"
-                  },
-                  "time": {
-                    "type": "string"
-                  },
-                  "time_zone": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "date",
-                  "time",
-                  "time_zone"
-                ]
-              }
-            ],
-            "description": "Absolute target: an RFC 3339 date-time with offset, or a local date, time, and IANA time_zone."
+            "type": "string",
+            "description": "Absolute target: an RFC 3339 date-time with offset, or a local date, time, and IANA time_zone. (也可接受: object)"
           }
         },
         "required": [
@@ -2764,6 +2719,37 @@
       }
     },
     {
+      "name": "stability",
+      "description": "Hoshino stability layer: read status (auto-repairs, retries, breakers, recent model errors), read/change its settings (images.keepRecent, output.maxChars, watchdog.rules, breaker.failures/cooldownMs, profile.textOnlyModels, guard/schema/repair switches), export a local redacted diagnostics report, reset circuit breakers, or remove later turns of this conversation from what the model sees (forget_from_seq).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "status (default)",
+            "enum": [
+              "status",
+              "get_settings",
+              "set_settings",
+              "diagnose",
+              "reset_breakers",
+              "forget_from_seq"
+            ]
+          },
+          "settings": {
+            "type": "object",
+            "description": "Partial settings for set_settings, e.g. {\"images\":{\"keepRecent\":3}}",
+            "additionalProperties": true,
+            "properties": {}
+          },
+          "from_seq": {
+            "type": "number",
+            "description": "forget_from_seq: session event seq from which history is excluded from future requests"
+          }
+        }
+      }
+    },
+    {
       "name": "subagent",
       "description": "Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its id. The runtime notifies you when it finishes. The child reports results with `send_message`; use `send_message` to steer it while running or continue its conversation after it finishes.",
       "parameters": {
@@ -3060,9 +3046,9 @@
   ],
   "size": {
     "systemChars": 2411,
-    "toolsChars": 53854,
+    "toolsChars": 54486,
     "contextChars": 1298,
-    "tools": 113,
-    "estimatedTokens": 14391
+    "tools": 114,
+    "estimatedTokens": 14549
   }
 }

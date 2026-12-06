@@ -85,7 +85,7 @@ row('compaction-tool-result-pruner'); row('compaction-image-offload');
 rows.push({ id: 'compaction', name: resolve(plugins, 'hoshino-context', 'compaction.js'), config: { thresholdRatio: 0.7, headroomTokens: 4096, maxTokens: 8192, retainRatio: 0.16, compactionRetries: 1, maxOverflowRetries: 1 } });
 row('command-compact'); row('repeat-tool-reminder', 'repeat-tool-reminder', { thresholds: [3, 5, 8], exclude: ['todo_write', 'ask_user'] }); row('tool-call-timeout-policy');
 row('time-context', 'time-context', { refreshIntervalMs: 300000, ...(((tz) => { try { return tz ? (new Intl.DateTimeFormat('en', { timeZone: tz }), { timeZone: tz }) : {}; } catch { return {}; } })((bootstrap as { timeZone?: string }).timeZone)) });
-for (const id of ['hoshino-context', 'hoshino-turn-policy', 'hoshino-outcome']) rows.push({ id, name: resolve(plugins, id, 'index.js') });
+for (const id of ['hoshino-context', 'hoshino-turn-policy', 'hoshino-outcome', 'hoshino-stability']) rows.push({ id, name: resolve(plugins, id, 'index.js') });
 const configPath = resolve(bootstrap.home, 'mobile.cordis.yml');
 await writeFile(configPath, JSON.stringify(rows));
 let bootContext: Context | undefined;
