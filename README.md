@@ -4,7 +4,7 @@
 
 [![最新版本](https://img.shields.io/github/v/release/sensei916/hoshino-harness-android?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/sensei916/hoshino-harness-android/releases) ![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white) ![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-555) [![MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 
-**[下载 0.3.0 安装包](https://github.com/sensei916/hoshino-harness-android/releases/latest)** · [使用说明](docs/m3.md) · [0.3.0 验收说明](docs/m3-ga-development.md) · [更新日志](CHANGELOG.md)
+**[下载 0.3.2-m3.4 安装包](https://github.com/sensei916/hoshino-harness-android/releases/latest)** · [使用说明](docs/m3.md) · [稳定性说明](docs/m3.4-stability.md) · [更新日志](CHANGELOG.md)
 
 ---
 
@@ -76,7 +76,7 @@
 
 ## 下载
 
-当前正式版：**0.3.0**（versionCode 249），见 [Releases](https://github.com/sensei916/hoshino-harness-android/releases/latest)。更新内容见 [更新日志](CHANGELOG.md)，真机待验证项见 [0.3.0 验收说明](docs/m3-ga-development.md)。
+当前版本：**0.3.2-m3.4**（versionCode 251，稳定性修订版，以改善非上游原因的报错为主），见 [Releases](https://github.com/sensei916/hoshino-harness-android/releases/latest)。更新内容见 [更新日志](CHANGELOG.md)，稳定性机制见 [docs/m3.4-stability.md](docs/m3.4-stability.md)。
 
 ## 安装
 
