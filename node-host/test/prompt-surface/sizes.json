@@ -1,30 +1,30 @@
 {
   "collapsed": {
-    "systemChars": 1731,
+    "systemChars": 1201,
     "toolsChars": 2,
     "contextChars": 463,
     "tools": 0,
-    "estimatedTokens": 549
+    "estimatedTokens": 417
   },
   "phone": {
-    "systemChars": 1743,
+    "systemChars": 1213,
     "toolsChars": 24037,
     "contextChars": 463,
     "tools": 46,
-    "estimatedTokens": 6561
+    "estimatedTokens": 6429
   },
   "web": {
-    "systemChars": 1743,
+    "systemChars": 1213,
     "toolsChars": 23561,
     "contextChars": 463,
     "tools": 43,
-    "estimatedTokens": 6442
+    "estimatedTokens": 6310
   },
   "all": {
-    "systemChars": 2411,
+    "systemChars": 1881,
     "toolsChars": 7627,
     "contextChars": 1298,
     "tools": 14,
-    "estimatedTokens": 2834
+    "estimatedTokens": 2702
   }
 }

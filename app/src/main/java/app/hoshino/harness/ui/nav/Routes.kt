@@ -31,6 +31,7 @@ object Routes {
     const val SKILLS = "skills"
     const val MCP = "mcp"
     const val DEVICE_HEALTH = "settings/device-health"
+    const val EXTERNAL_EXECUTOR = "settings/external-executor"
     const val CONNECTORS = "mcp/connectors"
     const val MCP_VIEW = "mcp/viewport"
     const val WORKFLOWS = "workflows"

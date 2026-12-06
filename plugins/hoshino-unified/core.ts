@@ -105,6 +105,35 @@ export class HookBus {
   }
   describe() { return HOOK_EVENTS.map(event => ({ event, handlers: (this.entries.get(event) ?? []).map(e => ({ name: e.name, layer: e.layer, calls: e.calls, errors: e.errors, ...(e.lastError ? { lastError: e.lastError } : {}) })) })); }
 }
+// ------------------------------------------------------------------------------------------------ seam taps
+/** dsh seams that older Hoshino middleware still needs beyond the five lifecycle events (wrap-style execute, args
+ *  rewriting pre-execute, step/stop/error policies). Registering through the kernel keeps the exact dsh position the
+ *  caller had (it is bound on the caller's own Cordis context, so load order and disposal are unchanged) while the
+ *  kernel owns the registry: every tap is listed in kernel_status with its calls and errors. Errors are counted and
+ *  rethrown unchanged — a tap never swallows a failure. */
+export const TAP_SEAMS = ['tools/pre-execute', 'tools/execute', 'tools/post-execute', 'agent/pre-step', 'agent/turn-stopping', 'agent/request-error', 'agent/disposed', 'session/event', 'fs/write-intent', 'fs/edit-intent'] as const;
+export type TapSeam = typeof TAP_SEAMS[number];
+export interface TapMeta { name: string; layer: LayerId; component: string; options?: unknown }
+interface TapEntry { seam: TapSeam; name: string; layer: LayerId; component: string; calls: number; errors: number; lastError?: string }
+export type SeamBinder = { on(seam: string, handler: (...args: any[]) => any, options?: unknown): unknown };
+export class SeamTaps {
+  private entries: TapEntry[] = [];
+  attach(target: SeamBinder, seam: TapSeam, handler: (...args: any[]) => any, meta: TapMeta) {
+    if (!TAP_SEAMS.includes(seam)) throw new Error('Unknown seam: ' + seam);
+    const entry: TapEntry = { seam, name: meta.name, layer: meta.layer, component: meta.component, calls: 0, errors: 0 };
+    this.entries.push(entry);
+    const fail = (error: unknown) => { entry.errors++; entry.lastError = msg(error); throw error; };
+    const wrapped = (...args: any[]) => {
+      entry.calls++;
+      try { const r = handler(...args); return r && typeof (r as any).then === 'function' ? (r as Promise<unknown>).catch(fail) : r; }
+      catch (error) { return fail(error); }
+    };
+    const disposer = meta.options === undefined ? target.on(seam, wrapped) : target.on(seam, wrapped, meta.options);
+    return () => { const i = this.entries.indexOf(entry); if (i >= 0) this.entries.splice(i, 1); if (typeof disposer === 'function') (disposer as () => void)(); };
+  }
+  list(component?: string) { return this.entries.filter(e => !component || e.component === component); }
+  describe() { return TAP_SEAMS.map(seam => ({ seam, taps: this.entries.filter(e => e.seam === seam).map(e => ({ name: e.name, layer: e.layer, component: e.component, calls: e.calls, errors: e.errors, ...(e.lastError ? { lastError: e.lastError } : {}) })) })).filter(s => s.taps.length); }
+}
 const msg = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 200);
 
 // ------------------------------------------------------------------------------------------------ operation keys

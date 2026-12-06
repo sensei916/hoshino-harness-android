@@ -67,6 +67,7 @@ test('m2.9.3 RT10: verdict over the whole turn — instruction wins, interjectio
 
 // ---- the gate itself (plugins/hoshino-turn-policy/index.ts apply) on a fake Cordis context
 import { apply } from '../dist/plugins/hoshino-turn-policy/index.js';
+import { SeamTaps } from '../dist/plugins/hoshino-unified/core.js';
 import { DEFAULT_SETTINGS } from '../dist/plugins/hoshino-context/state.js';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -78,7 +79,9 @@ async function gate({ noApproval = false, discuss = 'remind' } = {}) {
   const handlers = new Map();
   const ctx = {
     hoshinoContext: { settings, budgetOf: () => ({ sandboxMs: 0, failures: 0, advice: 0 }), notify: () => {} },
-    on: (name, fn) => handlers.set(name, fn),
+    on: (name, fn) => handlers.set(name, fn), effect: () => {},
+    // M3.5 beta.2: turn policy registers its dsh middleware through the unified kernel.
+    hoshinoUnified: (() => { const taps = new SeamTaps(); return { taps, tap: (c, seam, fn, meta) => taps.attach(c, seam, fn, meta), component: () => () => {} }; })(),
     get: name => name === 'mobileM2' ? { noApproval: () => noApproval, config: { root, get: () => ({}) } } : undefined,
   };
   apply(ctx);

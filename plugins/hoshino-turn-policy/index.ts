@@ -26,7 +26,7 @@ declare module '@deepseek-ai/dsh-llm' {
   }
 }
 export const name = 'hoshino-turn-policy';
-export const inject = ['androidBridge', 'agents', 'llm', 'hoshinoContext'];
+export const inject = ['androidBridge', 'agents', 'llm', 'hoshinoContext', 'hoshinoUnified'];
 
 const text = (content: readonly any[] = []) => content.filter(b => b?.type === 'text').map(b => String(b.text ?? '')).join('');
 const notice = (kind: 'hoshino-turn-policy' | 'hoshino-guard', summary: string, body: string) =>
@@ -57,6 +57,11 @@ function humanText(events: any[]): string | null {
 type TurnState = { turn: number; nudges: Set<string>; intent?: Intent | null; intentKey?: string; intentBy?: IntentVerdict['by']; discussReminded?: boolean; noApprovalAudited?: boolean; failures: number; failureRung: number; warnings: number; lastSig?: string; sigRepeats: number; sandboxSig?: string; sandboxRepeats: number; sandboxRung: number; stopped?: string; sandboxMs: number; retries: number; retryWaitMs: number };
 
 export function apply(ctx: Context) {
+  // M3.5 beta.2: every dsh seam this policy uses is registered through the unified kernel (same position, listed in kernel_status).
+  const unified = (ctx as any).hoshinoUnified;
+  const tap = (seam: any, fn: (...a: any[]) => any, options?: unknown) => unified.tap(ctx, seam, fn, { name: 'turn-policy ' + seam, layer: 'lifecycle', component: 'turn-policy', options });
+  const offComponent = unified.component('turn-policy', 'lifecycle', '回合策略（提醒、意图门、请求重试）', ['plugins/hoshino-turn-policy/index.ts', 'plugins/hoshino-turn-policy/intent.ts', 'plugins/hoshino-turn-policy/retry.ts'], { status: () => ({ taps: unified.taps.list('turn-policy').map((t: any) => ({ seam: t.seam, calls: t.calls, errors: t.errors })) }) });
+  ctx.effect(() => offComponent);
   const { settings, budgetOf, notify } = ctx.hoshinoContext;
   const states = new Map<string, TurnState>();
   const stateOf = (agent: any, turn: number): TurnState => {
@@ -69,7 +74,7 @@ export function apply(ctx: Context) {
     return s;
   };
   const currentTurn = (agent: any) => { for (let seq = agent.session.seq - 1; seq >= 0; seq--) { const e = agent.session.eventAt(seq); if (e.type === 'turn/start') return e.data.turn as number; } return 0; };
-  ctx.on('agent/disposed', ({ agent }: any) => { states.delete(agent.id); });
+  tap('agent/disposed', ({ agent }: any) => { states.delete(agent.id); });
 
   /** True when the user-enabled no-approval mode governs this session (hoshino-m2 follows the parent chain). */
   const noApproval = (id: string): boolean => { try { return (ctx as any).get?.('mobileM2')?.noApproval?.(id) === true; } catch { return false; } };
@@ -96,7 +101,7 @@ export function apply(ctx: Context) {
   }
 
   // ---------------------------------------------------------------- RT10 + RT12 + SB4: pre-execute (prepended: runs before approval prompts)
-  ctx.on('tools/pre-execute', async (exec: any, next: () => Promise<any>) => {
+  tap('tools/pre-execute', async (exec: any, next: () => Promise<any>) => {
     const agent = exec.agent;
     if (!agent || exec.parent) return next();
     const s = stateOf(agent, currentTurn(agent));
@@ -142,7 +147,7 @@ export function apply(ctx: Context) {
   }, { prepend: true } as any);
 
   // SB4: cap a sandbox command to the task's remaining budget.
-  ctx.on('tools/execute', async (exec: any, next: () => Promise<any>) => {
+  tap('tools/execute', async (exec: any, next: () => Promise<any>) => {
     if (!SANDBOX_TOOLS.has(exec.name) || !exec.agent || exec.parent) return next();
     const s = stateOf(exec.agent, currentTurn(exec.agent));
     const left = Math.max(1000, settings.guard.sandboxBudgetMs - s.sandboxMs);
@@ -165,7 +170,7 @@ export function apply(ctx: Context) {
   });
 
   // RT12: failure ladder, sandbox loop and give-up advice, delivered append-only after the result.
-  ctx.on('tools/post-execute', async (exec: any, result: any, next: () => Promise<any>) => {
+  tap('tools/post-execute', async (exec: any, result: any, next: () => Promise<any>) => {
     const decision = await next();
     const agent = exec.agent;
     if (!agent || exec.parent || exec.name === 'end_not_done') return decision;
@@ -204,7 +209,7 @@ export function apply(ctx: Context) {
   });
 
   // ---------------------------------------------------------------- CX6: step/progress notice at the step boundary (append-only).
-  ctx.on('agent/pre-step', async (payload: any, next: () => Promise<any>) => {
+  tap('agent/pre-step', async (payload: any, next: () => Promise<any>) => {
     const decision = await next();
     if (decision?.kind !== 'enter' || payload.step < 2) return decision;
     const mode = ctx.get('mobileM2') ? (() => { try { const o = (ctx as any).mobilePolicy?.options?.get(payload.agent.id); const modes = ctx.get('mobileM2')!.config.get('modes.json').modes ?? []; return modes.find((m: any) => m.id === o?.mode); } catch { return undefined; } })() : undefined;
@@ -216,7 +221,7 @@ export function apply(ctx: Context) {
   });
 
   // ---------------------------------------------------------------- RT11: reminders before the answer goes to the user.
-  ctx.on('agent/turn-stopping', async ({ agent, turn, signal }: any) => {
+  tap('agent/turn-stopping', async ({ agent, turn, signal }: any) => {
     if (signal.aborted) return;
     const s = stateOf(agent, turn);
     if (s.nudges.size >= 3 || s.stopped) return;
@@ -257,7 +262,7 @@ export function apply(ctx: Context) {
   });
 
   // ---------------------------------------------------------------- RT16: retry transient failures briefly, then let the fallback route take over.
-  ctx.on('agent/request-error', async (payload: any, next: () => Promise<any>) => {
+  tap('agent/request-error', async (payload: any, next: () => Promise<any>) => {
     const { agent, failure, signal } = payload;
     if (signal.aborted) return next();
     // RT11 (empty reply): dsh reports a completed response with no content as EMPTY_RESPONSE before any assistant message
@@ -285,7 +290,7 @@ export function apply(ctx: Context) {
     try { await sleep(Math.max(0, wait), signal); } catch { return next(); }
     return { kind: 'retry' };
   }, { prepend: true } as any);
-  ctx.on('session/event', (session: any, event: any) => {
+  tap('session/event', (session: any, event: any) => {
     if (event.type !== 'turn/end' || event.data?.reason?.kind !== 'error') return;
     const failure = event.data.reason.error ?? {};
     const kind = classify(failure);

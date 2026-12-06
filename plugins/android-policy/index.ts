@@ -23,8 +23,13 @@ export interface MobilePolicy {
 }
 declare module '@deepseek-ai/cordis' { interface Context { mobilePolicy: MobilePolicy } }
 export const name = 'android-policy';
-export const inject = ['androidBridge', 'tools', 'fs', 'agents', 'systemPrompt','workingDirectory'];
+export const inject = ['androidBridge', 'tools', 'fs', 'agents', 'systemPrompt','workingDirectory', 'hoshinoUnified'];
 export function apply(ctx: Context): void {
+  // M3.5 beta.2: the approval policy's dsh middleware is registered through the unified kernel (same position, listed in kernel_status).
+  const unified=ctx.hoshinoUnified;
+  const tap=(seam: any, fn: (...a: any[])=>any, options?: unknown)=>unified.tap(ctx as any, seam, fn, { name: 'approval-policy '+seam, layer: 'lifecycle', component: 'approval-policy', options });
+  const offComponent=unified.component('approval-policy', 'lifecycle', '审批策略（会话审批模式、路径守卫、命令分级）', ['plugins/android-policy/index.ts', 'plugins/android-policy/tier.ts', 'plugins/android-policy/shell-guard.ts'], { status: () => ({ taps: unified.taps.list('approval-policy').map(t => ({ seam: t.seam, calls: t.calls, errors: t.errors })) }) });
+  ctx.effect(() => offComponent);
   const options=new Map<string,SessionOptions>();
   const changes=new Map<string,Change>();
   const guards=new Map<ToolExecutionToken,{path: string;target: FsTarget;before: string|null;info: FsInfo|undefined;after?: string}>();
@@ -105,7 +110,7 @@ export function apply(ctx: Context): void {
         : '';
     },
   });
-  ctx.on('tools/pre-execute', async (exec, next) => {
+  tap('tools/pre-execute', async (exec, next) => {
     const sessionId=exec.agent?.id ?? '';
     const policy=options.get(sessionId);
     // Tier first: approval modes (even no-approval) never widen read-only / workspace / full-access boundaries.
@@ -173,15 +178,15 @@ export function apply(ctx: Context): void {
     }
     return next();
   });
-  ctx.on('fs/write-intent',async(target,actor,next)=> {
+  tap('fs/write-intent',async(target,actor,next)=> {
     const guard=actor && 'token' in actor ? guards.get(actor.token as ToolExecutionToken) : undefined;
     return guard ? guard.info ? {kind:'replaceIfVersion',version:guard.info.version} : {kind:'createIfAbsent'} : next();
   });
-  ctx.on('fs/edit-intent',async(target,actor,next)=> {
+  tap('fs/edit-intent',async(target,actor,next)=> {
     const guard=actor && 'token' in actor ? guards.get(actor.token as ToolExecutionToken) : undefined;
     return guard?.info ? {version:guard.info.version} : next();
   });
-  ctx.on('tools/execute',async(exec,next)=> {
+  tap('tools/execute',async(exec,next)=> {
     try {
       const result=await next();
       const guard=guards.get(exec.token);

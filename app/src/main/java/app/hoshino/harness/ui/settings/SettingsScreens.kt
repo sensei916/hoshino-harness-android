@@ -97,6 +97,7 @@ private fun SettingsSearch(query: String, onNavigate: (String) -> Unit) {
         SettingsDestination(Routes.PHONE_SETUP, "设置手机操作", "无线调试 Shizuku ADB accessibility"),
         SettingsDestination(Routes.VIRTUAL_SCREEN, "虚拟屏", "后台屏 手机操作 virtual screen"),
         SettingsDestination(Routes.MCP, "MCP 服务器", "MCP 目录 插件 server"),
+        SettingsDestination(Routes.EXTERNAL_EXECUTOR, "外部执行器", "电脑 执行器 远程 连接 下载 校验"),
         SettingsDestination(Routes.DEVICE_HEALTH, "设备体检", "内核 自检 修复 无线调试 连接器 崩溃"),
         SettingsDestination(Routes.CONNECTORS, "自定义连接器", "接口 OpenAPI cURL GraphQL Webhook"),
         SettingsDestination(Routes.MCP_VIEW, "MCP 实时视图", "MCP 画面 预览 viewport resource"),
@@ -220,6 +221,7 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
             ListRow("玩机工具箱", icon = HIcons.Wrench, subtitle = "冻结 / 解冻应用、锁屏自动冻结、禁止后台、卸载系统应用、DPI 与动画（免 root）", showChevron = true, onClick = { onNavigate(Routes.TWEAKS) })
             Hairline()
             ListRow(stringResource(R.string.settings_kernel), icon = HIcons.Bolt, value = kernel.dshVersion, showChevron = true, onClick = { onNavigate(Routes.KERNEL) })
+            ListRow("外部执行器", icon = HIcons.Terminal, subtitle = "可选：把任务交给你电脑或本机上运行的执行器（默认关闭）", showChevron = true, onClick = { onNavigate(Routes.EXTERNAL_EXECUTOR) })
         }
         SectionLabel("数据")
         GroupCard {

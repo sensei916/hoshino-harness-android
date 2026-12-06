@@ -270,7 +270,7 @@ export async function apply(ctx: Context) {
 
   // ------------------------------------------------------------------ 工具硬超时看门狗
   const limitFor = (tool: string) => settings.watchdog.enabled ? settings.watchdog.rules.find(r => safeRegex(r.pattern)?.test(tool))?.ms ?? 0 : 0;
-  ctx.on('tools/execute', async (exec: any, next: () => Promise<any>) => {
+  kernel.tap(ctx as any, 'tools/execute', async (exec: any, next: () => Promise<any>) => {
     const ms = limitFor(String(exec.name));
     if (!ms) return next();
     const upstream: AbortSignal = exec.signal;
@@ -288,7 +288,7 @@ export async function apply(ctx: Context) {
       const message = `工具 ${exec.name} 超过 ${Math.round(ms / 1000)} 秒没有返回，已被看门狗中止（资源已请求释放）。换个方法、缩小范围，或告诉用户这一步卡住了。`;
       return { content: [{ type: 'text', text: `Error: ${message}` }], isError: true, error: { message, info: { name: 'HoshinoWatchdog', code: 'TOOL_WATCHDOG_TIMEOUT' } } };
     } finally { clearTimeout(timer); exec.signal = upstream; }
-  });
+  }, { name: 'tool watchdog', layer: 'lifecycle', component: 'watchdog-breaker' });
 
   // ------------------------------------------------------------------ 单 MCP 服务器 / 连接器熔断
   // M3.5: the breaker is a PreToolUse handler on the unified hook bus (one entry for every pre-tool check).
@@ -304,7 +304,7 @@ export async function apply(ctx: Context) {
     kernel.hooks.on('OnError', () => { counters.unifiedErrors = (counters.unifiedErrors ?? 0) + 1; }, { name: 'stability error ledger', layer: 'lifecycle' }),
     kernel.component('tool-router', 'prefix', '工具路由与任务快照（核心工具 + 能力发现）', ['plugins/hoshino-stability/unified.ts'], { status: () => ({ sessions: catalogs.size }) }),
     kernel.component('transcript-guard', 'lifecycle', '对话记录守卫（孤立调用 / 结果修复、Schema 消毒、能力学习）', ['plugins/hoshino-stability/core.ts', 'plugins/hoshino-stability/index.ts'], { status: () => ({ requests: counters.requests, repairs: counters.repairs, orphanCalls: counters.orphanCalls, orphanResults: counters.orphanResults, argsRepaired: counters.argsRepaired }) }),
-    kernel.component('watchdog-breaker', 'lifecycle', '工具看门狗与熔断', ['plugins/hoshino-stability/index.ts'], { status: () => ({ watchdogTimeouts: counters.watchdogTimeouts, open: [...breakers.values()].filter(b => b.openUntil > Date.now()).length }) }),
+    kernel.component('watchdog-breaker', 'lifecycle', '工具看门狗与熔断', ['plugins/hoshino-stability/index.ts'], { status: () => ({ watchdogCalls: kernel.taps.list('watchdog-breaker').reduce((n, t) => n + t.calls, 0), watchdogTimeouts: counters.watchdogTimeouts, open: [...breakers.values()].filter(b => b.openUntil > Date.now()).length }) }),
     kernel.component('usage-ledger', 'dialect', '按模型声明分配输出预算与用量账本', ['plugins/hoshino-stability/unified.ts', 'plugins/android-api/model-profile.ts'], { status: () => ({ turn: usage.turn?.calls, auxiliary: usage.auxiliary?.calls, completion: usage.completion?.calls }) })];
   ctx.effect(() => () => { unhook.forEach(f => f()); });
   ctx.on('tools/result', (exec: any, result: any) => {

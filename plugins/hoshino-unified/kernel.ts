@@ -2,7 +2,8 @@
 // It lives at module scope so any plugin can import it regardless of Cordis load order; the hoshino-unified Cordis
 // plugin binds it to dsh's original seams (tools/pre-execute, tools/post-execute, agent/request-error,
 // agent/turn-stopping) and exposes it as the `hoshinoUnified` service plus the kernel_status / kernel_switch tools.
-import { HookBus, LayerRegistry, LeaseTable, OpLedger, Switches, type LayerId } from './core.js';
+import { LazyPluginManifest } from './lazy.js';
+import { HookBus, LayerRegistry, LeaseTable, OpLedger, SeamTaps, Switches, type LayerId, type SeamBinder, type TapSeam } from './core.js';
 
 export interface ExecutorApproval { sessionId: string; kind: 'command' | 'file' | 'tool'; title: string; command?: string; cwd?: string; files?: string[]; reason?: string }
 export interface Executor {
@@ -22,10 +23,14 @@ class UnifiedKernel {
   readonly hooks = new HookBus(this.switches);
   readonly ledger = new OpLedger();
   readonly leases = new LeaseTable();
+  readonly taps = new SeamTaps();
+  readonly lazy = new LazyPluginManifest();
   readonly executors = new Map<string, Executor>();
   seams?: ExecutorSeams;
   bound = false;
   registerExecutor(e: Executor) { this.executors.set(e.id, e); return () => { this.executors.delete(e.id); }; }
+  /** Register dsh-seam middleware through the kernel, bound on the caller's own context (same position, same disposal). */
+  tap(ctx: SeamBinder, seam: TapSeam, handler: (...args: any[]) => any, meta: { name: string; layer: LayerId; component: string; options?: unknown }) { return this.taps.attach(ctx, seam, handler, meta); }
   /** Shorthand used by other plugins: declare a component of a layer, with an optional switch. */
   component(id: string, layer: LayerId, title: string, files: string[], extra: { switch?: [string, string, boolean?]; status?: () => Record<string, unknown>; landed?: boolean; note?: string } = {}) {
     if (extra.switch) this.switches.define(extra.switch[0], extra.switch[1], extra.switch[2] ?? true);

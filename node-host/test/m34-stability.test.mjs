@@ -163,7 +163,8 @@ async function load(settings) {
   };
   // M3.5: stability registers through the unified kernel layer (its breaker is a PreToolUse hook on the shared bus).
   const bus = new unifiedCore.HookBus();
-  ctx.hoshinoUnified = { hooks: bus, component: () => () => {} };
+  const taps = new unifiedCore.SeamTaps();
+  ctx.hoshinoUnified = { hooks: bus, taps, tap: (c, seam, fn, meta) => taps.attach(c, seam, fn, meta), component: () => () => {} };
   handlers['tools/pre-execute'] = [async (exec, next) => { const d = await bus.pre({ name: exec.name, args: exec.arguments ?? {}, sessionId: '' }); return d ? { kind: 'deny', reason: d.deny, info: { code: d.code } } : next(); }];
   await plugin.apply(ctx);
   if (settings) await tools.stability.execute({ action: 'set_settings', settings }, {});

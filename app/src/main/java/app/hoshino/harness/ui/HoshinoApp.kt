@@ -36,6 +36,7 @@ import app.hoshino.harness.ui.extensions.McpViewportScreen
 import app.hoshino.harness.ui.extensions.WorkflowScreen
 import app.hoshino.harness.ui.extensions.ConnectorHubScreen
 import app.hoshino.harness.ui.settings.DeviceHealthScreen
+import app.hoshino.harness.ui.settings.ExternalExecutorScreen
 import app.hoshino.harness.ui.extensions.McpDetailScreen
 import app.hoshino.harness.ui.extensions.PluginsScreen
 import app.hoshino.harness.ui.extensions.SkillsScreen
@@ -173,6 +174,7 @@ fun HoshinoApp() {
             composable(Routes.PLUGINS) { PluginsScreen(viewModel(), back) }
             composable(Routes.SKILLS) { SkillsScreen(viewModel(), back) }
             composable(Routes.MCP) { McpScreen(viewModel(), back) { go(Routes.mcpServer(it)) } }
+            composable(Routes.EXTERNAL_EXECUTOR) { ExternalExecutorScreen(back) }
             composable(Routes.DEVICE_HEALTH) { DeviceHealthScreen(back) { go(Routes.PHONE_SETUP) } }
             composable(Routes.CONNECTORS) { ConnectorHubScreen(back) }
             composable(Routes.MCP_VIEW) { McpViewportScreen(back) }

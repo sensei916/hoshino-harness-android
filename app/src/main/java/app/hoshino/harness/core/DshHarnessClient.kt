@@ -745,6 +745,8 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     }
     override suspend fun stabilityDiagnostics():String=api().mobile("stability",JSONObject().put("action","diagnose")).optString("text")
     override suspend fun stabilityControl(request:JSONObject):JSONObject=api().mobile("stability",request)
+    /** M3.5 beta.2：外部执行器设置页（status / enable / configure / test / download）。 */
+    suspend fun executorControl(request:JSONObject):JSONObject=api().mobile("executor",request)
     override suspend fun stop(sessionId: String) {
         // live 归事件协程所有；这里只读一次快照，读失败就不带草稿。
         val draft=runCatching{live[sessionId]?.text?.toString()}.getOrNull().orEmpty()

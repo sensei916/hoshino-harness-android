@@ -109,7 +109,29 @@ const inputPath=resolve(dirname(fileURLToPath(import.meta.url)),'../../self-inpu
 if(process.argv.includes('--self-document-only')) {await writeSelfDocs(ctx,[...rows,...deferredRows],resolve(selfHome,'self'),inputPath);await ctx.fiber.dispose();process.exit(0);}
 await bridge.call('ready', ctx.get('mobileApi'));
 bridge.markReady();
-setTimeout(()=>{void(async()=>{const modules=await Promise.all(deferredRows.map(async item=>({item,module:await import(item.name)})));await Promise.all(modules.map(({item,module})=>ctx.plugin(module.default??module,item.config??{})));await writeSelfDocs(ctx,[...rows,...deferredRows],resolve(selfHome,'self'),inputPath);})().catch(()=>console.error('hoshino: optional background initialization deferred'));},1000).unref();
+// M3.5 beta.2 LazyPluginManifest: modules off the first screen load on first use (a call to one of their tools, the
+// kernel_activate tool) or in an idle warm-up when their tools must stay visible / their timers must run. A failed load
+// keeps its real error in kernel_status and is reported to the caller; nothing is swallowed.
+const lazy=(ctx.get('hoshinoUnified' as any) as any)?.lazy;
+if(!lazy) throw new Error('Kernel required service did not start: hoshinoUnified');
+const toolsService=ctx.get('tools' as any) as any;
+const lazyGroup=(id:string,title:string,prefix:RegExp,tools:string[],warm:'idle'|'never')=>{
+  const group=deferredRows.filter(r=>prefix.test(r.id));
+  lazy.define({id,title,tools,plugins:group.map(r=>r.id),warm,load:async()=>{
+    const modules=await Promise.all(group.map(async item=>({item,module:await import(item.name)})));
+    for(const {item,module} of modules) await ctx.plugin(module.default??module,item.config??{});
+    const missing=typeof toolsService?.get==='function'?tools.filter(t=>!toolsService.get(t)&&!t.startsWith('m3_')&&t!=='subagent_batch'):[];
+    if(missing.length) throw new Error('loaded but tools are not registered: '+missing.join(', '));
+  }});
+};
+lazyGroup('subagents','子代理池（spawn / fork / 控制）',/^(subagent|tool-subagent)/,['subagent','fork_agent','list_subagent_models','interrupt_agent','list_agents','send_message'],'idle');
+lazyGroup('schedule','定时调度',/^(schedule|tool-schedule)/,['schedule_create','schedule_list','schedule_update','schedule_delete'],'idle');
+lazyGroup('goals','长目标（目标与回合驱动）',/^(goal|tool-goal)/,['create_goal','get_goal','update_goal'],'never');
+setTimeout(()=>{void(async()=>{
+  const outcome=await lazy.warm();
+  for(const o of outcome) if(!o.ok) console.error('hoshino: lazy module '+o.id+' failed to warm up: '+String(o.error).slice(0,200));
+  await writeSelfDocs(ctx,[...rows,...deferredRows],resolve(selfHome,'self'),inputPath);
+})().catch(error=>console.error('hoshino: idle warm-up failed: '+(error instanceof Error?error.message:String(error)).slice(0,200)));},1000).unref();
 const shutdown = async () => { await ctx.fiber.dispose(); process.exit(0); };
 process.once('SIGTERM', () => void shutdown());
 process.once('SIGINT', () => void shutdown());

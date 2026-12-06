@@ -12,9 +12,10 @@ import { kernel } from './kernel.js';
 import { Drafts, kindFor, opKeyOf, VIRTUAL_SCREEN_TOOL, atomicWrite, type ToolUse } from './core.js';
 import { Worktrees } from './worktree.js';
 import { CodexAppServer, PROTOCOL } from './codex.js';
+import { downloadVerified } from './executor-setup.js';
 
 export const name = 'hoshino-unified';
-export const inject = ['androidBridge', 'tools', 'agents'];
+export const inject = ['androidBridge', 'tools', 'agents', 'webServer', 'connection'];
 declare module '@deepseek-ai/cordis' { interface Context { hoshinoUnified: typeof kernel } }
 
 const text = { schema: { type: 'string' } as const, render: (_: unknown, value: string) => [{ type: 'text' as const, text: value }] };
@@ -58,6 +59,9 @@ export async function apply(ctx: Context) {
   // ---------------------------------------------------------------- bind the bus to dsh's seams
   const useOf = (exec: any): ToolUse => ({ name: String(exec.name), args: (exec.arguments ?? {}) as Record<string, any>, sessionId: String(exec.agent?.id ?? ''), callId: exec.callId ?? exec.id });
   ctx.on('tools/pre-execute', async (exec: any, next: () => Promise<any>) => {
+    // LazyPluginManifest: the first call to a tool of a not-yet-loaded module loads it before the call is dispatched.
+    try { await kernel.lazy.ensureTool(String(exec.name)); }
+    catch (error) { return { kind: 'deny', reason: (error instanceof Error ? error.message : String(error)) + '。可以稍后用 kernel_activate 重试，或换一种做法。', info: { name: 'HoshinoUnified', code: 'LAZY_ACTIVATION_FAILED' } }; }
     const decision = await kernel.hooks.pre(useOf(exec));
     if (decision) return { kind: 'deny', reason: decision.deny, info: { name: 'HoshinoUnified', code: decision.code } };
     return next();
@@ -114,6 +118,8 @@ export async function apply(ctx: Context) {
   off.push(kernel.component('render-inspect', 'signals', '渲染自检（inspect_render：SVG/HTML 几何与裁切错误码、渲染进程崩溃后重建一次、视觉复核压图）', ['app/src/main/java/app/hoshino/harness/core/OfflineRender.kt', 'app/src/main/java/app/hoshino/harness/core/M35Browser.kt'], { note: '渲染在系统 WebView 的独立渲染进程里完成；单独的 App 子进程 Worker 未做。' }));
   off.push(kernel.component('isolated-workspaces', 'agents', '写子代理隔离副本（git worktree / 拷贝）', ['plugins/hoshino-unified/worktree.ts'], { status: () => ({ open: worktrees.list().filter(w => !w.merged).length }) }));
 
+  off.push(kernel.component('lazy-manifest', 'agents', '非首屏模块按需激活（子代理池、定时调度、长目标）', ['plugins/hoshino-unified/lazy.ts', 'node-host/src/main.ts'], { status: () => ({ modules: kernel.lazy.list().map(m => ({ id: m.id, state: m.state, ...(m.error ? { error: m.error } : {}) })) }), note: 'MCP 目录与唤醒、渲染仍随启动加载，未纳入按需激活。' }));
+
   // ---------------------------------------------------------------- external executor (optional)
   const executorConfig = join(home, 'config', 'executor.json');
   let codex: CodexAppServer | undefined;
@@ -121,18 +127,22 @@ export async function apply(ctx: Context) {
   try { endpoint = String(JSON.parse(await readFile(executorConfig, 'utf8')).endpoint ?? ''); } catch { endpoint = ''; }
   kernel.registerExecutor({ id: 'codex-app-server', title: '外部执行器（Codex App Server）', kind: 'external',
     status: () => ({ enabled: kernel.switches.get('externalExecutor'), protocol: PROTOCOL, endpoint: endpoint ? endpoint.replace(/\/\/[^@/]*@/, '//***@') : null, connected: !!codex?.connected, idleSeconds: codex?.lastUsed ? Math.round((Date.now() - codex.lastUsed) / 1000) : null }) });
-  off.push(kernel.component('external-executor', 'executors', '外部执行器桥（不随 App 打包，连用户自己的服务）', ['plugins/hoshino-unified/codex.ts'], { status: () => kernel.executors.get('codex-app-server')!.status(), note: '没有内置下载；设置页入口未做，目前通过 external_executor 工具配置。' }));
+  off.push(kernel.component('external-executor', 'executors', '外部执行器桥（不随 App 打包，连用户自己的服务）', ['plugins/hoshino-unified/codex.ts'], { status: () => kernel.executors.get('codex-app-server')!.status(), note: '不内置任何二进制；设置页可填地址、测试连接，或从用户给的地址下载并校验 SHA-256。' }));
   ctx.effect(() => () => { codex?.close(); });
 
   // ---------------------------------------------------------------- tools
   ctx.tools.register(defineTool({ name: 'kernel_status',
-    description: 'Show the unified kernel: its six layers with the components and files behind each, live counters, lifecycle hook handlers, switches, executors, leases and isolated workspaces. Read-only.',
+    description: 'Show the unified kernel: its six layers with the components and files behind each, live counters, lifecycle hook handlers, dsh seam taps (watchdog, approval policy, turn policy) with call/error counts, switches, executors, leases and isolated workspaces. Read-only.',
     parameters: { layer: { type: 'string', description: 'Optional layer id to show only one: prefix, dialect, lifecycle, agents, signals, executors' } }, output: text,
     async execute(args: any) {
       const layers = kernel.layers.snapshot(kernel.switches).filter(l => !args.layer || l.id === args.layer);
-      return JSON.stringify({ kernel: 'dsh + cordis (resident)', layers, hooks: kernel.hooks.describe(), switches: kernel.switches.list(),
+      return JSON.stringify({ kernel: 'dsh + cordis (resident)', layers, hooks: kernel.hooks.describe(), lazyModules: kernel.lazy.list(), seamTaps: kernel.taps.describe(), switches: kernel.switches.list(),
         executors: [...kernel.executors.values()].map(e => ({ id: e.id, title: e.title, kind: e.kind, ...e.status() })) }, null, 1);
     } }) as any);
+  ctx.tools.register(defineTool({ name: 'kernel_activate',
+    description: 'Load an on-demand kernel module now (normally it loads by itself the first time one of its tools is called). Modules: subagents (subagent, fork_agent, list_subagent_models, interrupt_agent, list_agents, send_message), schedule (schedule_create, schedule_list, schedule_update, schedule_delete), goals (create_goal, get_goal, update_goal). Returns the module states; a failed load returns its real error.',
+    parameters: { module: { type: 'string', required: true, description: 'subagents, schedule or goals' } }, output: text,
+    async execute(args: any) { await kernel.lazy.activate(String(args.module ?? ''), 'kernel_activate'); return JSON.stringify({ ok: true, modules: kernel.lazy.list().map(m => ({ id: m.id, state: m.state })) }); } }) as any);
   ctx.tools.register(defineTool({ name: 'kernel_switch',
     description: 'Turn one unified-kernel switch on or off (ids from kernel_status). Takes effect immediately and is remembered.',
     parameters: { switch: { type: 'string', required: true }, enabled: { type: 'boolean', required: true } }, output: text,
@@ -173,33 +183,69 @@ export async function apply(ctx: Context) {
       }
     } }) as any);
 
-  ctx.tools.register(defineTool({ name: 'external_executor',
-    description: `Optional external executor: a Codex App Server the user runs themselves (${PROTOCOL}; not bundled). status; configure(endpoint) with ws://host:port of the user's computer or the path of an installed executable; run(goal, thread_id?) runs one turn there, with its approvals shown in the app's approval sheet and its steps as progress, then writes a portable handoff record; disconnect. Off until the user enables the externalExecutor switch.`,
-    parameters: { action: { type: 'string', enum: ['status', 'configure', 'run', 'disconnect'], required: true }, endpoint: { type: 'string' }, goal: { type: 'string' }, thread_id: { type: 'string' }, cwd: { type: 'string' } },
-    output: text,
-    async execute(args: any, exec: any) {
-      const sessionId = String(exec?.agent?.id ?? '');
-      if (args.action === 'status') return JSON.stringify(kernel.executors.get('codex-app-server')!.status());
-      if (args.action === 'disconnect') { codex?.close(); codex = undefined; return JSON.stringify({ disconnected: true }); }
-      if (args.action === 'configure') {
+  // Shared by the external_executor tool and the settings page (/mobile/executor): one code path, same errors.
+  const downloadDir = join(home, 'executors');
+  const executorControl = async (args: any, exec?: any) => {
+    const sessionId = String(exec?.agent?.id ?? '');
+    switch (args.action) {
+      case 'status': return { ...kernel.executors.get('codex-app-server')!.status(), downloadDir };
+      case 'disconnect': codex?.close(); codex = undefined; return { disconnected: true };
+      case 'enable': await kernel.switches.set('externalExecutor', args.enabled === true); return { enabled: kernel.switches.get('externalExecutor') };
+      case 'configure': {
         const e = String(args.endpoint ?? '').trim();
-        if (!/^wss?:\/\/[^\s]+$/.test(e) && !/^\/[^\s]+$/.test(e)) throw new Error('endpoint must be ws://host:port (or wss://) or an absolute executable path');
+        if (!/^wss?:\/\/[^\s]+$/.test(e) && !/^\/[^\s]+$/.test(e)) throw new Error('地址需要是 ws://主机:端口（或 wss://），或者本机可执行文件的绝对路径');
         endpoint = e; codex?.close(); codex = undefined;
         await atomicWrite(executorConfig, JSON.stringify({ endpoint, protocol: PROTOCOL }));
-        return JSON.stringify({ configured: true, protocol: PROTOCOL, enabled: kernel.switches.get('externalExecutor') });
+        return { configured: true, protocol: PROTOCOL, enabled: kernel.switches.get('externalExecutor') };
       }
-      if (!kernel.switches.get('externalExecutor')) throw new Error('External executor is off. Ask the user to enable it (kernel_switch externalExecutor true) first.');
-      if (!endpoint) throw new Error('No external executor configured yet (external_executor configure).');
-      const goal = String(args.goal ?? '').trim(); if (!goal) throw new Error('run needs a goal');
-      codex ??= new CodexAppServer(endpoint, workspace);
-      const hooks = { approve: (r: any) => kernel.seams!.approve({ sessionId, kind: r.kind, title: r.kind === 'command' ? 'external_executor:command' : 'external_executor:file', command: r.command, cwd: r.cwd, files: r.files, reason: r.reason }, exec?.signal), progress: (line: string) => kernel.seams!.progress(sessionId, line) };
-      const cwd = args.cwd ? inWorkspace(String(args.cwd)) : workspace;
-      const result = await codex.runTurn(goal, hooks, { threadId: args.thread_id ? String(args.thread_id) : undefined, cwd, signal: exec?.signal });
-      const completed = result.items.filter(i => i.status === 'completed' && i.id && /^[A-Za-z0-9._-]{1,64}$/.test(i.id)).slice(0, 30).map(i => ({ id: i.id, evidence: i.type === 'commandExecution' ? `${i.command ?? ''} → exit ${i.exitCode ?? '?'}` : i.type === 'fileChange' ? 'files: ' + (i.files ?? []).join(', ') : (i.text ?? i.type).slice(0, 300) }));
-      let handoff: { path: string } | undefined;
-      try { handoff = await kernel.seams!.handoff({ goal, completed }); } catch (error) { ctx.logger.warn('handoff write failed: %s', error instanceof Error ? error.message.slice(0, 160) : 'error'); }
-      return JSON.stringify({ status: result.status, thread_id: result.threadId, turn_id: result.turnId, message: result.message.slice(0, 6000), steps: result.items.length, refused_requests: result.refused, handoff: handoff?.path ?? null });
-    } }) as any);
+      case 'test': {
+        if (!endpoint) throw new Error('还没有填写执行器地址');
+        const probe = new CodexAppServer(endpoint, workspace, 30_000);
+        const started = Date.now();
+        try {
+          const info = await probe.connect({ approve: async () => false, progress: () => undefined });
+          return { ok: true, protocol: PROTOCOL, ms: Date.now() - started, server: info?.serverInfo ?? info?.userAgent ?? info ?? null };
+        } finally { probe.close(); }
+      }
+      case 'download': {
+        const name = String(args.name ?? 'codex').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 64) || 'codex';
+        const r = await downloadVerified(args.url, args.sha256, join(downloadDir, name), fetch, exec?.signal);
+        if (args.use !== false) { endpoint = r.path; codex?.close(); codex = undefined; await atomicWrite(executorConfig, JSON.stringify({ endpoint, protocol: PROTOCOL, sha256: r.sha256 })); }
+        return { downloaded: true, path: r.path, bytes: r.bytes, sha256: r.sha256, inUse: args.use !== false };
+      }
+      case 'run': {
+        if (!kernel.switches.get('externalExecutor')) throw new Error('External executor is off. Ask the user to enable it (kernel_switch externalExecutor true) first.');
+        if (!endpoint) throw new Error('No external executor configured yet (external_executor configure).');
+        const goal = String(args.goal ?? '').trim(); if (!goal) throw new Error('run needs a goal');
+        codex ??= new CodexAppServer(endpoint, workspace);
+        const hooks = { approve: (r: any) => kernel.seams!.approve({ sessionId, kind: r.kind, title: r.kind === 'command' ? 'external_executor:command' : 'external_executor:file', command: r.command, cwd: r.cwd, files: r.files, reason: r.reason }, exec?.signal), progress: (line: string) => kernel.seams!.progress(sessionId, line) };
+        const cwd = args.cwd ? inWorkspace(String(args.cwd)) : workspace;
+        const result = await codex.runTurn(goal, hooks, { threadId: args.thread_id ? String(args.thread_id) : undefined, cwd, signal: exec?.signal });
+        const completed = result.items.filter(i => i.status === 'completed' && i.id && /^[A-Za-z0-9._-]{1,64}$/.test(i.id)).slice(0, 30).map(i => ({ id: i.id, evidence: i.type === 'commandExecution' ? `${i.command ?? ''} → exit ${i.exitCode ?? '?'}` : i.type === 'fileChange' ? 'files: ' + (i.files ?? []).join(', ') : (i.text ?? i.type).slice(0, 300) }));
+        let handoff: { path: string } | undefined;
+        try { handoff = await kernel.seams!.handoff({ goal, completed }); } catch (error) { ctx.logger.warn('handoff write failed: %s', error instanceof Error ? error.message.slice(0, 160) : 'error'); }
+        return { status: result.status, thread_id: result.threadId, turn_id: result.turnId, message: result.message.slice(0, 6000), steps: result.items.length, refused_requests: result.refused, handoff: handoff?.path ?? null };
+      }
+      default: throw new Error('Unknown action');
+    }
+  };
+  ctx.tools.register(defineTool({ name: 'external_executor',
+    description: `Optional external executor: a Codex App Server the user runs themselves (${PROTOCOL}; not bundled). status; configure(endpoint) with ws://host:port of the user's computer or the path of an installed executable; test checks the handshake; download(url, sha256, name?) fetches an executable from an address the user gave and keeps it only when its SHA-256 matches; run(goal, thread_id?) runs one turn there, with its approvals shown in the app's approval sheet and its steps as progress, then writes a portable handoff record; disconnect. Off until the user enables the externalExecutor switch (also in Settings).`,
+    parameters: { action: { type: 'string', enum: ['status', 'configure', 'test', 'download', 'run', 'disconnect'], required: true }, endpoint: { type: 'string' }, url: { type: 'string' }, sha256: { type: 'string' }, name: { type: 'string' }, goal: { type: 'string' }, thread_id: { type: 'string' }, cwd: { type: 'string' } },
+    output: text,
+    async execute(args: any, exec: any) { if (args.action === 'enable') throw new Error('Only the user turns the executor on (Settings or kernel_switch with approval).'); return JSON.stringify(await executorControl(args, exec)); } }) as any);
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/mobile/executor', handler: async (req: any, res: any) => {
+    if (req.method !== 'POST' || 'rejection' in ctx.connection.admit(req)) { res.writeHead(403).end(); return; }
+    try {
+      let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 65536) throw Error('Request too large'); }
+      const input = JSON.parse(raw || '{}');
+      if (input.action === 'run') throw new Error('run is only available to the agent');
+      const value = await executorControl(input);
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
+    } catch (error) {
+      res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: (error instanceof Error ? error.message : String(error)).slice(0, 500) }));
+    }
+  } }) as any);
 
   ctx.provide('hoshinoUnified', kernel);
 }
