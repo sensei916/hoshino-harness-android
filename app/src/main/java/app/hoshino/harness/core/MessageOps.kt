@@ -70,7 +70,7 @@ data class HiddenRanges(val ranges: List<IntRange> = emptyList()) {
 /** 人话错误诊断卡：一句原因 + 一个最直接的自愈动作 + 折叠的技术详情。 */
 object StabilityErrors {
     enum class Action(val label: String) {
-        Retry("重试"), Compact("压缩上下文并继续"), DropImages("去掉图片继续"), Settings("去检查模型设置"), Edit("修改后重发"), None("")
+        Retry("重试"), Compact("压缩上下文并继续"), DropImages("去掉图片继续"), Settings("去检查模型设置"), Edit("修改后重发"), ExplainReceipt("让 AI 补充说明"), None("")
     }
     data class Info(val reason: String, val action: Action, val technical: String)
 

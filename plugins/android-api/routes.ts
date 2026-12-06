@@ -25,11 +25,17 @@ export function reasoningEfforts(p: Provider, model: ModelMeta | undefined, resp
 function modelEntry(p: Provider, id: string, responses: boolean) {
   const model = p.metadata?.models?.find(m => m.id === id);
   const efforts = reasoningEfforts(p, model, responses);
+  const host = new URL(p.baseURL).hostname.toLowerCase();
+  const idSuffix = id.split('/').at(-1) ?? id;
+  const completionCompat = p.type === 'openai-compatible' && !responses;
+  const thirdPartyThinking = completionCompat && /^glm-/i.test(idSuffix) && /^(?:api\.|open\.)?(?:bigmodel\.cn|z\.ai)$/.test(host) ? 'zai' :
+    completionCompat && /^(qwen|qwq)/i.test(idSuffix) && /^dashscope(?:-intl)?\.aliyuncs\.com$/.test(host) ? 'qwen' : undefined;
   return {
     id, input: model?.vision ? ['text', 'image'] : ['text'],
     ...(efforts ? { reasoningEfforts: efforts } : {}),
     ...(p.type === 'anthropic' && (model?.defaultEffort?.toLowerCase() === 'max' || /^deepseek(?:[-_.]|$)/i.test(id)) ? { compat: { forceAdaptiveThinking: true } } :
       p.type === 'openai-compatible' && !responses && /^deepseek(?:[-_.]|$)/i.test(id) ? { compat: { thinkingFormat: 'deepseek', supportsReasoningEffort: true, maxTokensField: 'max_tokens' } } :
+      thirdPartyThinking ? { compat: { thinkingFormat: thirdPartyThinking, maxTokensField: 'max_tokens' } } :
       responses && p.type === 'openai-codex' ? { compat: { supportsMaxOutputTokens: false } } : {}),
     contextWindow: model?.contextLength ?? 128000, maxTokens: model?.maxOutput ?? 4096,
   };

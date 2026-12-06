@@ -41,7 +41,7 @@ for await (const line of createInterface({input:process.stdin})) {
   const mock = createMockLlm({toolFor: body => {
     const ready = body.tools?.some(tool => tool.function?.name === 'm3_workflow_run');
     const prompt = body.messages?.some(row => typeof row.content === 'string' && row.content.includes('m3-test-workflow'));
-    const dual = body.messages?.some(row => typeof row.content === 'string' && row.content === 'm3-test-dual');
+    const dual = body.messages?.some(row => typeof row.content === 'string' && row.content === '操作手机 m3-test-dual');
     if (dual) return {name:'phone_do_steps',args:{goal:'dual fixture goal'}};
     return ready && prompt ? {name:'m3_workflow_run',args:{id:'from-test'}} : undefined;
   }, replyFor: body => {
@@ -121,7 +121,7 @@ for await (const line of createInterface({input:process.stdin})) {
   };
 
   for (const mode of ['standard', 'auto', 'goal']) {
-    const names = await toolsFor(mode);
+    const names = await toolsFor(mode, '请操作手机');
     for (const tool of PHONE) assert.ok(names.includes(tool), `${mode}: ${tool} missing from ${JSON.stringify(names)} LOGS=${logs.slice(-6000)}`);
     assert.ok(!names.includes('system_shell'), `${mode}: system_shell stays hidden outside full-access`);
   }
@@ -131,7 +131,7 @@ for await (const line of createInterface({input:process.stdin})) {
     {id:'first',tool:'phone_observe',args:{}},
     {id:'check',tool:'phone_query',args:{text:'${first.foreground}'}},
   ]}});
-  await toolsFor('standard', '请执行 m3-test-workflow');
+  await toolsFor('standard', '请运行手机工作流 m3-test-workflow');
   const {runs} = await control('workflows', {op:'list'});
   assert.equal(runs[0]?.state, 'completed', JSON.stringify(runs));
   assert.deepEqual(phoneCalls.map(call => call.action), ['observe','query']);
@@ -165,7 +165,7 @@ for await (const line of createInterface({input:process.stdin})) {
   assert.deepEqual(phoneCalls.slice(count).map(call => call.action),['observe']);
 
   const beforeDual = phoneCalls.length;
-  await toolsFor('standard','m3-test-dual',{
+  await toolsFor('standard','操作手机 m3-test-dual',{
     phoneAdapter:'dual',phoneExecutorProvider:'compatible',phoneExecutorModel:'mock-model',
   });
   assert.deepEqual(phoneCalls.slice(beforeDual).map(call => call.action),['observe','steps']);
@@ -216,9 +216,9 @@ for await (const line of createInterface({input:process.stdin})) {
     {id: 'standard', name: 'Agent', description: '通用任务', systemPrompt: 'Complete the requested task using the available tools.', tools: []},
     {id: 'custom-legacy', name: '旧自定义', description: '', systemPrompt: 'x', tools: ['read', 'bash', 'shell', '文件编辑']}];
   await control('m2', {operation: 'config', name: 'modes.json', value: {modes: legacy}});
-  const edited = await toolsFor('standard');
+  const edited = await toolsFor('standard', '请操作手机');
   for (const tool of PHONE) assert.ok(edited.includes(tool), `edited standard ([] tools): ${tool} missing from ${JSON.stringify(edited)}`);
-  assert.ok(edited.includes('write'), 'an empty list on a non-chat mode means all tools');
+  assert.ok((await toolsFor('standard', '请修改仓库代码')).includes('write'), 'an empty list on a non-chat mode still allows write tools');
   const custom = await toolsFor('custom-legacy');
   for (const tool of PHONE) assert.ok(custom.includes(tool), `legacy custom allow-list: ${tool} missing from ${JSON.stringify(custom)}`);
   assert.ok(custom.includes('read') && custom.includes('bash'));

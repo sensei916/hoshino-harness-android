@@ -24,11 +24,11 @@ export type ContextSettings = {
 export const DEFAULT_SETTINGS: ContextSettings = {
   compaction: { strategy: 'auto', thresholdRatio: 0.7 },
   untrusted: { enabled: true, extraTools: [] },
-  intent: { enabled: true, model: true, timeoutMs: 6000, discuss: 'remind' },
-  turnPolicy: { empty: true, language: true, readback: true, readbackTools: ['web_render'] },
+  intent: { enabled: true, model: false, timeoutMs: 6000, discuss: 'remind' },
+  turnPolicy: { empty: false, language: false, readback: false, readbackTools: ['web_render'] },
   guard: { failureWarn: 2, failureStop: 8, sandboxLoopWarn: 3, sandboxLoopStop: 5, sandboxBudgetMs: 30 * 60_000 },
   retry: { enabled: true, maxRetries: 3, maxWaitMs: 30_000 },
-  outcome: { enabled: true, model: true, timeoutMs: 10_000, grounding: true },
+  outcome: { enabled: true, model: false, timeoutMs: 10_000, grounding: true },
 };
 export const settings: ContextSettings = structuredClone(DEFAULT_SETTINGS);
 let settingsPath = '';

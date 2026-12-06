@@ -76,7 +76,7 @@ export function apply(ctx: Context) {
     try {
       const assembler = new BlockAssembler();
       const input = `<request>\n${untag(goal)}\n</request>\n\n<reply>\n${untag(answer)}\n</reply>`;
-      for await (const chunk of ctx.llm.stream({ ...target, system: JUDGE_PROMPT, messages: [{ role: 'user', content: [{ type: 'text', text: input }] }] as any, maxTokens: 512, signal: AbortSignal.timeout(settings.outcome.timeoutMs), sessionId: session.id } as any)) assembler.push(chunk as any);
+      for await (const chunk of ctx.llm.stream({ ...target, system: JUDGE_PROMPT, messages: [{ role: 'user', content: [{ type: 'text', text: input }] }] as any, maxTokens: 512, signal: AbortSignal.timeout(settings.outcome.timeoutMs) } as any)) assembler.push(chunk as any);
       return parseVerdict(text(assembler.blocks() as any[]));
     } catch { return null; }
   }
@@ -90,6 +90,7 @@ export function apply(ctx: Context) {
     const calls = events.filter(e => e.type === 'tool/call');
     const results = events.filter(e => e.type === 'tool/result').map(e => e.data.message);
     const notDone = calls.filter(c => c.data.name === 'end_not_done').at(-1);
+    if (reason.kind === 'max-tokens') return { turn, outcome: 'partial', reason: '模型输出达到上限，已经收到的正文已保留', by: 'rule', at };
     if (reason.kind === 'aborted') return { turn, outcome: 'unknown', reason: '用户停止了这一轮', by: 'rule', at };
     if (notDone) {
       let message = '', subtype = 'interaction_failed';
@@ -112,7 +113,14 @@ export function apply(ctx: Context) {
     }
     // Plain conversation (no tool work) is done by definition; the model only judges turns that did work.
     if (!calls.length) return { turn, outcome: 'done', reason: '', by: 'rule', at, ...(ungrounded ? { ungrounded } : {}) };
-    if (!settings.outcome.model || !human) return { turn, outcome: 'unknown', reason: '', by: 'none', at, ...(ungrounded ? { ungrounded } : {}) };
+    if (!settings.outcome.model || !human) {
+      const last = results.at(-1);
+      if (last?.isError) {
+        const otherSuccess = results.slice(0, -1).some(result => !result.isError);
+        return { turn, outcome: otherSuccess ? 'partial' : 'not_possible', reason: '最后一步工具执行失败', by: 'rule', at };
+      }
+      return { turn, outcome: 'unknown', reason: '工具已返回，整体结果需根据回执核对', by: 'rule', at, ...(ungrounded ? { ungrounded } : {}) };
+    }
     const verdict = await judge(session, human, answer);
     return verdict ? { turn, ...verdict, by: 'model', at, ...(ungrounded ? { ungrounded } : {}) } : { turn, outcome: 'unknown', reason: '', by: 'none', at, ...(ungrounded ? { ungrounded } : {}) };
   }

@@ -29,6 +29,7 @@ class M2Runtime(
     private val onDelivered:suspend(DeliveredFile)->Unit = {},
     private val silentInstall:suspend(File)->JSONObject,
 ) {
+    private val browser = lazy { M35Browser(context) }
     val deliveries=MutableStateFlow<List<DeliveredFile>>(emptyList())
     private val vault=ProviderStore(context)
     private val records=File(context.filesDir,"hoshino-deliveries.json")
@@ -45,7 +46,7 @@ class M2Runtime(
         require(body.getInt("version")==1){"不支持的原生桥版本"}
         val args=body.optJSONObject("request")?:JSONObject()
         return when(body.getString("action")) {
-            "capabilities" -> JSONObject().put("version",1).put("versionCode",context.packageManager.getPackageInfo(context.packageName,0).longVersionCode).put("actions",JSONArray(listOf("device.battery","file.deliver","file.save","file.share","notification.post","shortcut.add","intent.open","github.request","update.install","web.render")))
+            "capabilities" -> JSONObject().put("version",1).put("versionCode",context.packageManager.getPackageInfo(context.packageName,0).longVersionCode).put("actions",JSONArray(listOf("device.battery","file.deliver","file.save","file.share","notification.post","shortcut.add","intent.open","github.request","update.install","web.render","web.session","web.inspect")))
             "device.battery" -> JSONObject().put("percent",context.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
             "scheduler.sync" -> {M2Scheduler.sync(context,args.optJSONArray("entries")?:JSONArray());JSONObject().put("scheduled",true)}
             "backup.metadata" -> {
@@ -76,12 +77,15 @@ class M2Runtime(
             "update.install" -> install(args)
             "update.artifact" -> installArtifact(args)
             "update.previous" -> {val name=args.getString("name");require(name.matches(Regex("previous-\\d+\\.apk")));finishInstall(File(context.filesDir,"hoshino/updates/$name"))}
+            "web.session" -> browser.value.run(args)
+            "web.inspect" -> OfflineRender.inspect(context, workspaceFile(args.getString("path")), args)
             "web.render" -> M2WebRenderer.render(context,args)
             else -> error("未知原生桥能力")
         }
     }
     /** 删除会话时一并去掉它的交付文件记录（工作区里的文件本身属于用户，不删）。 */
     suspend fun forgetSessions(ids:Set<String>)=withContext(Dispatchers.IO){
+        if (browser.isInitialized()) browser.value.forget(ids)
         if(deliveries.value.none{it.sessionId in ids})return@withContext
         deliveries.update{rows->rows.filterNot{it.sessionId in ids}}
         // 用 M2.7 的编码器：保留其余会话记录的 turnId/deliveredAt/callId（文件卡归轮依赖它们）。

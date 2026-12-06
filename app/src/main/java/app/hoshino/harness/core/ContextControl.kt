@@ -26,8 +26,14 @@ internal suspend fun DshHarnessClient.contextSettings(update: JSONObject? = null
 internal fun contextNotice(body: JSONObject): HarnessEvent? {
     val sessionId = body.optString("sessionId").ifBlank { return null }
     val kind = body.optString("kind")
-    if (kind !in setOf("compaction", "guard", "failure", "outcome", "retry", "stability")) return null
+    if (kind !in setOf("compaction", "guard", "failure", "outcome", "retry", "stability", "completion")) return null
     val text = body.optString("text").take(1200).ifBlank { return null }
+    if (kind == "completion") {
+        val ticket = body.optString("ticket").takeIf { runCatching { UUID.fromString(it) }.isSuccess } ?: return null
+        return HarnessEvent.Notice(sessionId, "receipt:$ticket", StabilityErrors.noticeText(
+            "已根据工具回执生成摘要", StabilityErrors.Action.ExplainReceipt, text,
+        ))
+    }
     return HarnessEvent.Notice(sessionId, "context:$kind:${UUID.randomUUID()}", text)
 }
 

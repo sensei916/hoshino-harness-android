@@ -79,6 +79,10 @@ function withoutSearchReplay(input: any[]): any[] {
 /** Request rewrite. Returns the body to send and whether hosted search was added. */
 export function rewriteRequest(route: SearchRoute, body: any, method: string | undefined, probe = false): { body: any; hosted: boolean } {
   const next = structuredClone(body);
+  if ((route.kind === 'responses' || route.kind === 'chat' || route.kind === 'chatgpt') &&
+      /^gpt-[56](?:[.-]|$)/i.test(String(next.model ?? '').split('/').at(-1) ?? '')) {
+    for (const field of ['temperature', 'top_p', 'logprobs', 'top_logprobs']) delete next[field];
+  }
   if (route.kind === 'chatgpt') {
     // Sign in with ChatGPT accepts only the core Responses fields (Mika's ResponsesModel): no sampling or output caps.
     for (const k of ['temperature', 'top_p', 'max_output_tokens', 'prompt_cache_retention', 'prompt_cache_options', 'service_tier', 'truncation', 'user', 'metadata']) delete next[k];
@@ -195,6 +199,42 @@ export async function* transformResponses(body: ReadableStream<Uint8Array>, outc
   const held: Uint8Array[] = []; let released = !holdFailures;
   const release = function* () { if (!released) { released = true; yield* held.splice(0); } };
   const citations = new Map<string, Source[]>();
+  const messages = new Map<number, { item: any; deltas: Map<number, string>; terminal: Map<number, string>; done: boolean }>();
+  const messageAt = (index: number, itemId: string) => {
+    const existing = messages.get(index);
+    if (existing) return existing;
+    const message = { item: { type: 'message', id: itemId || `msg_hoshino_${index}`, role: 'assistant', content: [] }, deltas: new Map<number, string>(), terminal: new Map<number, string>(), done: false };
+    messages.set(index, message);
+    return message;
+  };
+  function* finishMessage(index: number, item: any) {
+    const message = messageAt(index, item.id);
+    if (message.done) return;
+    message.done = true;
+    const content: any[] = Array.isArray(item.content) ? [...item.content] : [];
+    for (const i of new Set([...message.deltas.keys(), ...message.terminal.keys()])) {
+      if (content[i]?.type === 'refusal' || content[i]?.text) continue;
+      content[i] = { ...content[i], type: 'output_text', text: message.terminal.get(i) ?? message.deltas.get(i) ?? '', annotations: content[i]?.annotations ?? [] };
+    }
+    const found = [...(citations.get(item.id) ?? [])];
+    for (const part of content) for (const a of part?.annotations ?? []) if (a?.type === 'url_citation' && a.url) found.push({ url: a.url, title: a.title });
+    const footer = sourcesFooter(found);
+    const footerIndex = content.map(part => part?.type).lastIndexOf('output_text');
+    if (footer && footerIndex >= 0) {
+      outcome.cited = true;
+      content[footerIndex] = { ...content[footerIndex], text: String(content[footerIndex].text ?? '') + footer };
+    }
+    if (!message.item.started) yield frame({ type: 'response.output_item.added', output_index: index, item: { ...item, content: [] } });
+    for (let i = 0; i < content.length; i++) {
+      const part = content[i];
+      if (part?.type !== 'output_text') continue;
+      const before = message.deltas.get(i) ?? '';
+      if (typeof part.text !== 'string' || !part.text.startsWith(before)) continue;
+      const delta = part.text.slice(before.length);
+      if (delta) yield frame({ type: 'response.output_text.delta', item_id: item.id, output_index: index, content_index: i, delta });
+    }
+    yield frame({ type: 'response.output_item.done', output_index: index, item: { ...item, content: content.filter(Boolean) } });
+  }
   for await (const ev of sse(body)) {
     if (ev.data === '[DONE]') { yield* release(); yield frame('[DONE]'); continue; }
     let e: any; try { e = JSON.parse(ev.data); } catch { yield* release(); yield frame(ev.data, ev.event); continue; }
@@ -227,20 +267,42 @@ export async function* transformResponses(body: ReadableStream<Uint8Array>, outc
       held.push(...out); yield* release();
       continue;
     }
-    if (type === 'response.output_item.done' && e.item?.type === 'message' && Array.isArray(e.item.content)) {
-      const found = [...(citations.get(e.item.id) ?? [])];
-      for (const part of e.item.content) for (const a of part?.annotations ?? []) if (a?.type === 'url_citation' && a.url) found.push({ url: a.url, title: a.title });
-      const footer = sourcesFooter(found);
-      if (footer) {
-        outcome.cited = true;
-        const index = e.item.content.map((p: any) => p?.type).lastIndexOf('output_text');
-        if (index >= 0) {
-          e.item.content[index] = { ...e.item.content[index], text: String(e.item.content[index].text ?? '') + footer };
+    const index = Number.isInteger(e.output_index) && e.output_index >= 0 ? e.output_index : undefined;
+    if (type === 'response.output_item.added' && e.item?.type === 'message' && index !== undefined) {
+      const message = messageAt(index, e.item.id);
+      message.item = { ...e.item, started: true };
+    }
+    if ((type === 'response.output_text.delta' || type === 'response.output_text.done') && index !== undefined) {
+      const message = messageAt(index, e.item_id);
+      const part = Number.isInteger(e.content_index) && e.content_index >= 0 && e.content_index < 128 ? e.content_index : 0;
+      if (type === 'response.output_text.done' && typeof e.text === 'string') {
+        message.terminal.set(part, e.text);
+      } else if (type === 'response.output_text.delta' && typeof e.delta === 'string') {
+        if (!message.item.started) {
           yield* release();
-          yield frame({ type: 'response.output_text.delta', item_id: e.item.id, output_index: e.output_index, content_index: index, delta: footer });
+          const { started: _, ...item } = message.item;
+          yield frame({ type: 'response.output_item.added', output_index: index, item });
+          message.item.started = true;
         }
+        message.deltas.set(part, (message.deltas.get(part) ?? '') + e.delta);
       }
-      yield* release(); yield frame(e, ev.event); continue;
+    }
+    if (type === 'response.output_item.done' && e.item?.type === 'message' && index !== undefined) {
+      yield* release();
+      yield* finishMessage(index, e.item);
+      continue;
+    }
+    if (type === 'response.completed' || type === 'response.incomplete') {
+      yield* release();
+      const output = Array.isArray(e.response?.output) ? e.response.output : [];
+      for (let i = 0; i < output.length; i++) {
+        if (output[i]?.type === 'message') yield* finishMessage(i, output[i]);
+      }
+      for (const [i, message] of messages) {
+        if (message.done || (!message.deltas.size && !message.terminal.size)) continue;
+        const { started: _, ...item } = message.item;
+        yield* finishMessage(i, item);
+      }
     }
     const isOutput = type === 'response.output_item.added' && e.item?.type !== 'reasoning' || type === 'response.output_text.delta' || type === 'response.completed' || type === 'response.incomplete';
     if (isOutput) yield* release();

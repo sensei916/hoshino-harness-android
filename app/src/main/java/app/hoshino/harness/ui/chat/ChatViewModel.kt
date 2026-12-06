@@ -423,6 +423,22 @@ class ChatViewModel : ViewModel() {
     }
 
     /** 本机脱敏诊断报告（不上传任何地方）。 */
+    private val _receiptExplanation = MutableStateFlow<String?>(null)
+    val receiptExplanation = _receiptExplanation.asStateFlow()
+
+    fun closeReceiptExplanation() { _receiptExplanation.value = null }
+
+    fun explainReceipt(noticeId: String) {
+        val sid = _currentId.value ?: return
+        if (!noticeId.startsWith("receipt:")) return
+        viewModelScope.launch(errors) {
+            val result = client.stabilityControl(org.json.JSONObject()
+                .put("action", "explain_receipt").put("sessionId", sid).put("ticket", noticeId.substringAfter(':')))
+            val text = result.optString("text").ifBlank { result.optString("error") }
+            if (text.isNotBlank() && _currentId.value == sid) _receiptExplanation.value = text
+        }
+    }
+
     fun exportDiagnostics(onReady: (String) -> Unit) {
         viewModelScope.launch(errors) { onReady(client.stabilityDiagnostics()) }
     }

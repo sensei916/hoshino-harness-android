@@ -1,3 +1,4 @@
+import type { ModelProfile } from '../../plugins/android-api/model-profile.js';
 import type { Context } from '@deepseek-ai/cordis';
 export interface Provider {
   id: string; type: 'anthropic' | 'openai-compatible' | 'openai-codex'; baseURL: string;
@@ -34,5 +35,5 @@ export class AndroidBridge {
     return await response.json() as T;
   }
 }
-declare module '@deepseek-ai/cordis' { interface Context { androidBridge: AndroidBridge } }
+declare module '@deepseek-ai/cordis' { interface Context { androidBridge: AndroidBridge; androidModelProfile: (provider: string, model: string) => ModelProfile | undefined } }
 export type { Context };

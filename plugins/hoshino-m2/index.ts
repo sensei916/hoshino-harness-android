@@ -8,6 +8,7 @@ import {approval,isNoApproval,policyFor} from './approval.js';
 import {fetchPage,search,webUrl} from './web.js';
 import {safePublicPath,checkpoint,restoreCheckpoint,installPlugin,installPluginZip,gitOperation,ensureTools,exportBackup,restoreBackup,selfSnapshot,command} from './operations.js';
 import {marketInvoke,agentQuery,type MarketHooks} from './market.js';
+import {writeHandoff} from './handoff.js';
 import {deliverRequest} from './deliver.js';
 import {UI_SCHEMA,validateOverrides} from '../hoshino-self/overrides.js';
 import {createHash} from 'node:crypto';
@@ -62,7 +63,9 @@ export async function apply(ctx:Context){
   return call;
  });
  ctx.on('agent/request-error',async(payload,next)=>{
-  if(payload.signal.aborted)return next();const key=payload.agent.id+':'+payload.turn;const tried=failedRoutes.get(key)??new Set<string>();tried.add(payload.provider);failedRoutes.set(key,tried);
+  if(payload.signal.aborted || payload.failure.code==='EMPTY_RESPONSE')return next();
+  const key=payload.agent.id+':'+payload.turn;const tried=failedRoutes.get(key)??new Set<string>();tried.add(payload.provider);failedRoutes.set(key,tried);
+  if(failedRoutes.size>128)failedRoutes.delete(failedRoutes.keys().next().value!);
   const route=(config.get('routing.json').fallback??[]).find((r:Data)=>r.providerId&&r.modelId&&!tried.has(r.providerId));
   if(!route)return next();fallbackRoutes.set(payload.agent.id,{...route,turn:payload.turn});return {kind:'retry'};
  });
@@ -154,6 +157,22 @@ export async function apply(ctx:Context){
    case 'prompt-preview':{const sid=String(args.sessionId??'');const assembly=await ctx.systemPrompt.assemble({hoshinoSessionId:sid} as any);return {layers:await promptLayers(sid),sections:assembly.sections,contexts:assembly.contexts,tools:assembly.tools.map(t=>t.name),variables:assembly.variables,tokenEstimate:Math.ceil(JSON.stringify(assembly.sections).length/4),tokenCountKind:'estimate'};}
    case 'search':return search(String(args.query),config.get('search.json'));
    case 'fetch':return fetchPage(String(args.url),{...config.get('search.json'),workspace});
+   case 'export-handoff': {
+    const revision=await command('git',['rev-parse','HEAD'],workspace,3000).catch(()=>undefined);
+    const commit=revision?.code===0 ? /^[a-f0-9]{40,64}$/i.exec(revision.output.trim())?.[0] : undefined;
+    return writeHandoff(workspace,path=>workspacePath(workspace,path),args,commit);
+   }
+   case 'inspect-render': {
+    const path=await workspacePath(workspace,String(args.path));
+    const result=await bridge('web.inspect',{...args,path});
+    if(typeof result.screenshot==='string'){
+     const screenshot=await workspacePath(workspace,result.screenshot);
+     const meta=await lstat(screenshot);
+     if(meta.isFile())result.preview=await bridge('file.deliver',deliverRequest({sessionId:args.sessionId,callId:args.callId,name:'渲染预览.png'},screenshot,meta.size));
+    }
+    return result;
+   }
+   case 'browser-session':if(args.operation==='open')webUrl(String(args.url));return bridge('web.session',args);
    case 'render':webUrl(String(args.url));return bridge('web.render',args);
    case 'question':return originalCall('question',args);
    case 'deliver':{const path=await workspacePath(workspace,String(args.path));const s=await lstat(path);if(!s.isFile())throw Error('Deliver a regular workspace file');return bridge('file.deliver',deliverRequest(args,path,s.size));}
@@ -236,6 +255,9 @@ export async function apply(ctx:Context){
   ['self_update','Poll the last self-build and install its matching signed artifact. Or supply a direct HTTPS APK URL and SHA256.',{url:{type:'string'},sha256:{type:'string'}},'update'],
   ['web_search','Search free sources with automatic fallback; returns source URLs.',{query:{type:'string',required:true}},'search'],
   ['web_fetch','Fetch a page as text/Markdown without a service key.',{url:{type:'string',required:true}},'fetch'],
+  ['export_handoff','Write a portable, local task handoff with completed operation IDs, evidence, the current Git revision when available, and hashes of explicitly selected workspace attachments. Completed operations must not be replayed.',{goal:{type:'string',required:true},completed:{type:'array',items:{type:'object',additionalProperties:false,properties:{id:{type:'string'},evidence:{type:'string'}}}},attachments:{type:'array',items:{type:'string'}}},'export-handoff'],
+  ['inspect_render','Render a standalone workspace SVG or HTML snapshot offline, check supported geometry and deliver an image preview. Scripts and remote assets are disabled.',{path:{type:'string',required:true},width:{type:'number'},height:{type:'number'},screenshot:{type:'boolean'}},'inspect-render'],
+  ['browser_session','Open an isolated browser page or use snapshot, click, wait, and close. Click takes an exact ref from the current snapshot and a stable operation_id. A sent receipt means click was dispatched; use snapshot or wait to verify effects.',{operation:{type:'string',enum:['open','snapshot','click','wait','close'],required:true},url:{type:'string'},ref:{type:'string'},operation_id:{type:'string'},text:{type:'string'},timeout_ms:{type:'number'}},'browser-session'],
   ['web_render','Render a remote page using Android WebView; optionally click/input/scroll under approval.',{url:{type:'string',required:true},script:{type:'string'},screenshot:{type:'boolean'}},'render'],
   ['ask_user','Ask the user a question with optional choices; the card and notification remain outside process folding.',{question:{type:'string',required:true},options:{type:'array',items:{type:'string'}}},'question'],
   ['deliver_file','Deliver a generated workspace file as a native file card.',{path:{type:'string',required:true},name:{type:'string'}},'deliver'],
@@ -258,7 +280,7 @@ export async function apply(ctx:Context){
   ctx.tools.register(defineTool({name:tool,description,parameters:parameters as any,output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
    async execute(args) { return JSON.stringify(await originalCall('workbench',{...args,action:tool})); }}));
  }
- for(const [tool,description,parameters,action]of tools)ctx.tools.register(defineTool({name:tool,description,parameters:parameters as any,output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},async execute(args,exec){return JSON.stringify(await invoke(action,{...args,sessionId:exec.agent?.id,...(action==='deliver'?{callId:exec.rootCallId??exec.callId}:{})}));}}));
+ for(const [tool,description,parameters,action]of tools)ctx.tools.register(defineTool({name:tool,description,parameters:parameters as any,output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},async execute(args,exec){return JSON.stringify(await invoke(action,{...args,sessionId:exec.agent?.id,...((action==='deliver'||action==='inspect-render')?{callId:exec.rootCallId??exec.callId}:{})}));}}));
 }
 
 

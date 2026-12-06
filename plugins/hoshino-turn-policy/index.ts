@@ -276,7 +276,10 @@ export function apply(ctx: Context) {
     const s = stateOf(agent, payload.turn);
     if (s.retries >= settings.retry.maxRetries || s.retryWaitMs >= settings.retry.maxWaitMs) return next();
     // m3.4: Retry-After 优先；否则指数退避 + ±20% 抖动（多端同时重试时错开）；步骤流里用人话倒计时。
-    const wait = Math.min(failure.providerRetryAfterMs ?? backoffMs(s.retries), settings.retry.maxWaitMs - s.retryWaitMs, 20_000);
+    const remaining = Math.min(settings.retry.maxWaitMs - s.retryWaitMs, 20_000);
+    const retryAfter = Number(failure.providerRetryAfterMs);
+    if (Number.isFinite(retryAfter) && retryAfter > remaining) return next();
+    const wait = Math.min(Number.isFinite(retryAfter) ? Math.max(0, retryAfter) : backoffMs(s.retries), remaining);
     s.retries++; s.retryWaitMs += wait;
     notify(ctx.androidBridge, String(agent.id), 'retry', retryNotice(kind, Math.max(0, wait), s.retries, settings.retry.maxRetries), { attempt: s.retries, max: settings.retry.maxRetries, waitMs: Math.round(wait), failureKind: kind });
     try { await sleep(Math.max(0, wait), signal); } catch { return next(); }

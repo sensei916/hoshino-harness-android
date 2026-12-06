@@ -29,7 +29,7 @@ export const CONFIGS = [
   {id: 'collapsed', mode: 'chat', label: '收着：聊天模式，不带工具定义'},
   {id: 'phone', mode: 'eval-phone', label: '只开手机：设备与手机类工具'},
   {id: 'web', mode: 'eval-web', label: '只开网页：web_* 工具'},
-  {id: 'all', mode: 'standard', label: '全开：Agent 模式，全部工具'},
+  {id: 'all', mode: 'standard', label: 'Agent 模式，默认核心工具与能力发现'},
 ];
 
 /** 去掉每次运行都会变的东西（临时目录、日期时间、uuid），其余逐字保留。 */
@@ -154,8 +154,9 @@ test('EV3 prompt surface golden for four tool configurations (original dsh, mock
   const alwaysAllowed = n => ALWAYS_ALLOWED_PREFIXES.some(p => n.startsWith(p));
   assert.ok(names('web').some(n => WEB_TOOL.test(n)) && names('web').every(n => WEB_TOOL.test(n) || alwaysAllowed(n)), `web config leaked: ${names('web')}`);
   assert.deepEqual(names('web').filter(alwaysAllowed).sort(), registered.filter(alwaysAllowed).sort(), 'every phone_* tool must reach a non-chat mode (#11)');
-  for (const n of [...names('phone'), ...names('web')]) assert.ok(names('all').includes(n), `all config misses ${n}`);
-  assert.ok(results.all.size.estimatedTokens > results.web.size.estimatedTokens);
+  assert.ok(names('all').includes('discover_tools'), 'standard mode exposes tool discovery');
+  assert.ok(names('all').length >= 6 && names('all').length <= 15);
+  assert.ok(results.all.size.toolsChars < results.web.size.toolsChars, 'routed tools reduce the schema surface');
 
   const budgets = JSON.parse(await readFile(join(goldenDir, 'budgets.json'), 'utf8').catch(() => '{}'));
   if (update) {

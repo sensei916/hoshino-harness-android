@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
+import { modelProfile, type ModelProfile } from './model-profile.js';
 import type { Context, Provider } from '../../node-host/src/platform.js';
 import * as piAi from '@deepseek-ai/dsh-llm-pi-ai';
 import { HostConnectionService } from '@deepseek-ai/dsh-client-connection';
@@ -15,12 +16,21 @@ import { buildProviderRoutes } from './routes.js';
 export const name = 'android-api';
 export const inject = ['llm', 'connection', 'webServer', 'sessionController', 'androidBridge', 'hoshinoControl'];
 export async function apply(ctx: Context): Promise<void> {
+  let profiles = new Map<string, ModelProfile>();
+  ctx.provide('androidModelProfile', (provider, model) => profiles.get(JSON.stringify([provider, model])));
   let providerFiber: ReturnType<Context['plugin']> | undefined;
   const reload = async () => {
     const providers = await ctx.androidBridge.call<Provider[]>('providers');
     // Load only the enabled providers' local wire implementation before reporting chat-ready. No network probe.
     // pi-ai exports ./api/<file>; the Anthropic wire file is anthropic-messages. Warm-up only: a failure here must never stop the kernel.
     const {map, search} = buildProviderRoutes(providers);
+    const byId = new Map(providers.map(provider => [provider.id, provider]));
+    const prepared = new Map<string, ModelProfile>();
+    for (const route of search) {
+      const provider = byId.get(route.provider);
+      if (!provider) continue;
+      for (const model of Object.keys(route.models)) prepared.set(JSON.stringify([route.route, model]), modelProfile(provider, model, route.kind));
+    }
     await Promise.all([...new Set(Object.values(map).map(r=>String((r as {api?:string}).api)))].map(api=>import('@earendil-works/pi-ai/api/'+api).catch(()=>undefined)));
     // Innermost wrapper (installed first): a reply whose end reason arrived survives a reset before [DONE] (m2.10 T4).
     installStreamGuardFetch();
@@ -36,6 +46,7 @@ export async function apply(ctx: Context): Promise<void> {
     await providerFiber?.dispose();
     providerFiber = ctx.plugin(piAi, { providers: map });
     await providerFiber;
+    profiles = prepared;
   };
   // One rejected provider must never keep the whole kernel offline; start with none and let the app report the provider error.
   await reload().catch(async()=>{console.error('hoshino: provider configuration rejected; kernel started without providers');await providerFiber?.dispose();providerFiber=ctx.plugin(piAi,{providers:{}});await providerFiber;});

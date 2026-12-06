@@ -15,6 +15,7 @@ export type StabilitySettings = {
   watchdog: { enabled: boolean; rules: { pattern: string; ms: number }[] };
   breaker: { enabled: boolean; failures: number; cooldownMs: number };
   repair: { enabled: boolean };
+  completion: { repairWithModel: boolean };
 };
 export const DEFAULT_STABILITY: StabilitySettings = {
   // 合并连续同角色只在要求严格交替的厂商（auto = Gemini 系或被 400 学习到）上做：其余厂商原样接受，合并会改变前缀缓存。
@@ -40,6 +41,7 @@ export const DEFAULT_STABILITY: StabilitySettings = {
   },
   breaker: { enabled: true, failures: 3, cooldownMs: 120_000 },
   repair: { enabled: true },
+  completion: { repairWithModel: false },
 };
 
 /** 深合并（只认默认值里有的键，类型不符回落默认），并夹紧数值。 */

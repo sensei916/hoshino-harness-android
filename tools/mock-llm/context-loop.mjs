@@ -52,7 +52,9 @@ export function createContextLoopMock() {
         if (lastText.includes('Safety stop') || n > 14) reply = '操作一直失败，我已停止。'; else { tool = 'read'; args = { file_path: 'missing-loop-file.txt' }; }
       } else if (human.includes('budget-fixture')) {
         if (lastText.includes('used their') || bump('budget') > 6) reply = '沙箱预算已用完，先交付现有结果。'; else { tool = 'bash'; args = { command: 'sleep 2; echo budget-step', description: 'budget fixture' }; }
-      } else if (human.includes('empty-fixture')) {
+      } else if (human.includes('empty-after-tool-fixture')) {
+        if (!hasResult) { tool = 'read'; args = { file_path: 'big.txt' }; } else reply = '';
+      } else if (human.includes('empty-fixture') || human.includes('empty-opt-in-fixture')) {
         reply = lastText.includes('Your reply was empty') ? '这是补上的回答。' : '';
       } else if (human.includes('language-fixture')) {
         reply = lastText.includes('Rewrite the whole answer') ? '这是用中文改写后的完整回答，内容和数值保持不变。' : 'This is a complete answer written entirely in English even though the user wrote in Chinese, which should trigger the language reminder exactly once before it reaches the user.';

@@ -204,6 +204,16 @@ fun ChatScreen(
         )
     }
 
+    val receiptExplanation by vm.receiptExplanation.collectAsStateWithLifecycle()
+    receiptExplanation?.let { text ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = vm::closeReceiptExplanation,
+            title = { Text("执行回执说明") },
+            text = { androidx.compose.foundation.text.selection.SelectionContainer { Text(text) } },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = vm::closeReceiptExplanation) { Text("关闭") } },
+        )
+    }
+
     val tier = (current?.tier ?: composer.tier).takeIf { it in vm.supportedPermissionTiers } ?: PermissionTier.WorkspaceWrite
     val presetName = presets.firstOrNull { it.id == composer.presetId }?.name ?: "Standard"
     val modelInfo = vm.modelInfo(composer.model)
@@ -458,6 +468,7 @@ fun ChatScreen(
                                         app.hoshino.harness.core.StabilityErrors.Action.DropImages -> vm.dropImagesAndRetry(notice.id)
                                         app.hoshino.harness.core.StabilityErrors.Action.Settings -> navigate(Routes.MODELS)
                                         app.hoshino.harness.core.StabilityErrors.Action.Edit -> app.hoshino.harness.core.MessageOps.roundOf(sessionState.value.items, notice.id)?.let { editingMessage = it.user }
+                                        app.hoshino.harness.core.StabilityErrors.Action.ExplainReceipt -> vm.explainReceipt(notice.id)
                                         app.hoshino.harness.core.StabilityErrors.Action.None -> {}
                                     }
                                 },

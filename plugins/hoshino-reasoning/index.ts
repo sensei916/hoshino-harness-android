@@ -54,7 +54,7 @@ export function apply(ctx:Context){
   }}) as any);
  // ---- subagent_batch（仅 Ultra 会话可见，见 hoshino-m2 tool-mask） ----
  type Live={parentId:string;callId:string;title:string;tasks:Array<{id:string;childId:string;name:string;status:'pending'|'running'|'done'|'failed';steps:ChildStep[];startedAt:number;durationMs:number;tokens:{input:number;output:number;reasoning:number};effort:string;error?:string}>;timer?:NodeJS.Timeout;dirty:boolean};
- const byChild=new Map<string,{live:Live;index:number}>();
+ const byChild=new Map<string,{live:Live;index:number;abort?:AbortController}>();
  const push=(live:Live,now=false)=>{
   live.dirty=true;if(live.timer&&!now)return;
   const send=()=>{live.timer=undefined;if(!live.dirty)return;live.dirty=false;
@@ -66,7 +66,7 @@ export function apply(ctx:Context){
   try{
    if(event.type==='tool/call'){t.steps.push({id:String(d.callId??t.steps.length),name:String(d.name??'tool'),args:clipArgs(d.arguments),state:'running',startedAt:Date.now(),ms:0});push(hit.live);}
    else if(event.type==='tool/result'){const m=d.message??{};const s=t.steps.find(x=>x.id===String(m.toolCallId));if(s){s.state=m.isError?'failed':'done';s.ms=Date.now()-s.startedAt;}push(hit.live);}
-   else if(event.type==='assistant/message'){const u=d.usage??{};t.tokens.input+=Number(u.inputTokens??0);t.tokens.output+=Number(u.outputTokens??0);t.tokens.reasoning+=Number(u.reasoningTokens??0);push(hit.live);}
+   else if(event.type==='assistant/message'){const u=d.usage??{};t.tokens.input+=Number(u.inputTokens??0);t.tokens.output+=Number(u.outputTokens??0);t.tokens.reasoning+=Number(u.reasoningTokens??0);if(t.tokens.output>=12_000)hit.abort?.abort(new Error('Subagent output token budget reached'));push(hit.live);}
   }catch{}
  });
  ctx.tools.register(defineTool({name:'subagent_batch',
@@ -96,16 +96,24 @@ export function apply(ctx:Context){
    live.tasks.forEach((t,i)=>byChild.set(t.childId,{live,index:i}));
    push(live,true);
    const maxDepth=(()=>{try{return subagents.resolveMaxDepth(3);}catch{return undefined;}})();
-   const preface=`You are subagent "${'$NAME'}" working for a main agent that runs at Ultra reasoning. Work on your task independently and completely; do not ask the user questions unless truly blocked. `+
+   const preface=`You are subagent "${'$NAME'}" working for a main agent that runs at Ultra reasoning. Work on your task independently using read-only inspection; do not ask the user questions unless truly blocked. `+
     `End with a concise, self-contained result (findings, evidence, file paths, open issues) for the main agent to merge.`+(native?'':'\n'+deepThinkPrompt(floor==='max'?'max':'high'));
-   const results=await runPool<{text:string;stop:string}>(tasks.map((t:any,i:number)=>({index:i,run:async(signal:AbortSignal)=>{
+   const results=await runPool<{text:string;stop:string}>(tasks.map((t:any,i:number)=>({index:i,run:async(parentSignal:AbortSignal)=>{
     const row=live.tasks[i]!;
+    const budget=new AbortController();
+    const signal=AbortSignal.any([parentSignal,budget.signal]);
+    const state=byChild.get(row.childId);
+    if(state)state.abort=budget;
+    const childPolicy=ctx.mobilePolicy.options;
+    childPolicy.set(row.childId,{tier:'read-only',planMode:true});
+    try {
     const receipt=await subagents.startActivation({provider:'spawn',label:t.name,childId:row.childId,signal,delivery:'caller',
-     request:{prompt:[{type:'text',text:preface.replace('$NAME',t.name)+'\n\nTask:\n'+t.prompt}],parent,...(effort?{agentOptions:{reasoningEffort:effort}}:{}),...(maxDepth!==undefined?{maxDepth}:{})}});
+     request:{prompt:[{type:'text',text:preface.replace('$NAME',t.name)+'\n\nTask:\n'+t.prompt}],parent,agentOptions:{maxTokens:Math.min(6_000,Number(p?.maxTokens)||6_000),...(effort?{reasoningEffort:effort}:{})},...(maxDepth!==undefined?{maxDepth}:{})}});
     const onAbort=()=>{void Promise.resolve().then(()=>receipt.dispose()).catch(()=>{});};
     if(signal.aborted)onAbort();else signal.addEventListener('abort',onAbort,{once:true});
     try{const r=await receipt.result;return {text:outputText(r?.output),stop:String(r?.stopReason??'')};}
     finally{signal.removeEventListener('abort',onAbort);}
+    } finally { childPolicy.delete(row.childId); }
    }})),concurrency,timeoutMs,exec.signal,{onStart:i=>{const row=live.tasks[i]!;row.status='running';row.startedAt=Date.now();push(live);}});
    const lines:string[]=[];
    results.forEach((r,i)=>{const row=live.tasks[i]!;row.durationMs=row.startedAt?Date.now()-row.startedAt:0;

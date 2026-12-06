@@ -131,8 +131,20 @@ test('WP9-B context & loop quality on the original kernel', { timeout: 600000 },
   assert.ok(budget.turn.filter(e => e.type === 'tool/call').length <= 4);
   await context({ action: 'settings', settings: { guard: { sandboxBudgetMs: 1800000 } } });
 
-  // ---- RT11: empty reply and wrong language are sent back once
-  const empty = await prompt('empty-fixture 说点什么');
+  // ---- RT11: normal turns do not ask the model to rewrite; legacy recovery is explicitly opt-in.
+  const startsBefore = mock.requests.filter(r => r.kind === 'main').length;
+  const emptyDefault = await prompt('empty-fixture 说点什么');
+  assert.equal(emptyDefault.end.data.reason.error?.code, 'EMPTY_RESPONSE');
+  assert.equal(mock.requests.filter(r => r.kind === 'main').length, startsBefore + 1);
+  const receiptBefore = mock.requests.length;
+  const emptyAfterTool = await prompt('empty-after-tool-fixture 读取文件');
+  assert.equal(emptyAfterTool.end.data.reason.kind, 'completed', JSON.stringify(emptyAfterTool.end));
+  assert.match(emptyAfterTool.answer, /1 个工具步骤返回成功/);
+  const receiptCalls = mock.requests.slice(receiptBefore).filter(r => r.human.includes('empty-after-tool-fixture'));
+  assert.equal(receiptCalls.length, 2, 'one model tool request and one empty response, with no repair call');
+  await wait(() => notices.some(n => n.kind === 'completion' && n.ticket));
+  await context({ action: 'settings', settings: { turnPolicy: { empty: true, language: true }, outcome: { model: true } } });
+  const empty = await prompt('empty-opt-in-fixture 说点什么');
   assert.equal(empty.answer, '这是补上的回答。', JSON.stringify(empty.turn.map(e => [e.type, e.data?.reason ?? e.data?.message?.content ?? e.data?.content ?? e.data?.source])).slice(-6000));
   const language = await prompt('language-fixture 请用中文回答这个问题');
   assert.equal(language.answer, '这是用中文改写后的完整回答，内容和数值保持不变。', JSON.stringify(language.turn.map(e => [e.type, e.data?.reason ?? e.data?.message?.content ?? e.data?.content ?? e.data?.source])).slice(-6000));
