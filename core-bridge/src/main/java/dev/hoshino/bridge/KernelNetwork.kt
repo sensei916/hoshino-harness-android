@@ -111,6 +111,32 @@ object KernelNetwork {
         proxyEnvironment(appProxy(context), if (inheritSystemProxy(context)) systemProxy(context) else null,
             runCatching { ProviderStore(context).list().mapNotNull { runCatching { java.net.URI(normalizeProviderInput(it.baseURL)).host }.getOrNull() } }.getOrDefault(emptyList()))
 
+    /**
+     * m3.5-beta.3: the proxy Hoshino's own HTTP calls to model services use (ChatGPT sign-in, token refresh and plan model
+     * list). It is the same choice the kernel gets from [kernelProxyEnvironment]: the app proxy, else the inherited system
+     * proxy, never for local-network hosts. Before this the ChatGPT client only saw Android's system proxy, so with a proxy
+     * set inside Hoshino (the usual setup on mainland networks) the kernel reached OpenAI but the token refresh did not,
+     * the credential came back empty and the kernel rejected every message with "Select an available model".
+     * Proxy credentials in the URL are not applied here (OkHttp needs an authenticator); such a proxy still reaches the kernel.
+     */
+    fun proxyFor(host: String?, appProxy: String?, systemProxy: String?): java.net.Proxy {
+        if (host.isNullOrBlank() || isLocalNetworkHost(host)) return java.net.Proxy.NO_PROXY
+        val proxy = normalizeProxy(appProxy) ?: normalizeProxy(systemProxy) ?: return java.net.Proxy.NO_PROXY
+        val match = Regex("^(https?|socks5h?)://(?:[^@/\\s]+@)?\\[?([0-9A-Za-z.:-]+?)]?:(\\d{1,5})$").matchEntire(proxy) ?: return java.net.Proxy.NO_PROXY
+        val type = if (match.groupValues[1].startsWith("socks")) java.net.Proxy.Type.SOCKS else java.net.Proxy.Type.HTTP
+        return java.net.Proxy(type, java.net.InetSocketAddress.createUnresolved(match.groupValues[2], match.groupValues[3].toInt()))
+    }
+
+    /** A [java.net.ProxySelector] reading the current network settings on every request (a changed proxy applies at once). */
+    fun proxySelector(context: Context): java.net.ProxySelector {
+        val app = context.applicationContext
+        return object : java.net.ProxySelector() {
+            override fun select(uri: java.net.URI?): MutableList<java.net.Proxy> =
+                mutableListOf(proxyFor(uri?.host, appProxy(app), if (inheritSystemProxy(app)) systemProxy(app) else null))
+            override fun connectFailed(uri: java.net.URI?, sa: java.net.SocketAddress?, ioe: java.io.IOException?) = Unit
+        }
+    }
+
     /** Rewrites [file] in place (proot binds the path, so the running kernel sees new contents on its next lookup). */
     fun writeResolvConf(file: File, systemDns: List<String>) {
         val text = resolvConf(systemDns)

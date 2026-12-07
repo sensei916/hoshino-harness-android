@@ -82,3 +82,17 @@ export function buildProviderRoutes(providers: Provider[]): { map: Record<string
   }
   return { map, search };
 }
+
+/**
+ * The providers that build into routes on their own; each one that does not is reported and left out instead of
+ * rejecting the whole list (m3.5-beta.3). Duplicated ids keep the first entry.
+ */
+export function usableProviders(providers: Provider[], skipped: (id: string, reason: string) => void = () => {}): Provider[] {
+  const seen = new Set<string>();
+  return (Array.isArray(providers) ? providers : []).filter(p => {
+    const id = String((p as { id?: unknown })?.id ?? '?').slice(0, 64);
+    if (seen.has(id)) { skipped(id, 'duplicate id'); return false; }
+    try { buildProviderRoutes([p]); seen.add(id); return true; }
+    catch (error) { skipped(id, error instanceof Error ? error.message.slice(0, 200) : 'invalid'); return false; }
+  });
+}

@@ -17,14 +17,14 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import {
   DEFAULT_STABILITY, mergeSettings, clampSettings, matchesAny, guardTranscript, reportTotal, shapeImages, sanitizeTools,
-  repairJson, coerceArgs, nearestToolName, classifyError, HUMAN, redact, summarizeOutput, breakerKey, safeRegex,
+  repairJson, coerceArgs, normalizeToolArguments, nearestToolName, classifyError, HUMAN, redact, summarizeOutput, breakerKey, safeRegex,
   type StabilitySettings, type BreakerState,
 } from './core.js';
 
 export const name = 'hoshino-stability';
 export const inject = ['androidBridge', 'agents', 'tools', 'webServer', 'connection', 'llm', 'hoshinoUnified'];
 
-type Counters = { unifiedErrors?: number; requests: number; repairs: number; orphanCalls: number; orphanResults: number; renamedTools: number; imagesReplaced: number; tempStripped: number; argsRepaired: number; namesFixed: number; watchdogTimeouts: number; breakerTrips: number; outputsSpilled: number; learnedRetries: number };
+type Counters = { unifiedErrors?: number; argsNormalized?: number; requests: number; repairs: number; orphanCalls: number; orphanResults: number; renamedTools: number; imagesReplaced: number; tempStripped: number; argsRepaired: number; namesFixed: number; watchdogTimeouts: number; breakerTrips: number; outputsSpilled: number; learnedRetries: number };
 const text = { schema: { type: 'string' } as const, render: (_: unknown, value: string) => [{ type: 'text' as const, text: value }] };
 
 export async function apply(ctx: Context) {
@@ -35,7 +35,7 @@ export async function apply(ctx: Context) {
   const cutsPath = join(home, 'stability', 'cuts.json');
   const settings: StabilitySettings = structuredClone(DEFAULT_STABILITY);
   const learned = { textOnly: new Set<string>(), noTemperature: new Set<string>(), strictSchema: new Set<string>(), alternate: new Set<string>() };
-  const counters: Counters = { requests: 0, repairs: 0, orphanCalls: 0, orphanResults: 0, renamedTools: 0, imagesReplaced: 0, tempStripped: 0, argsRepaired: 0, namesFixed: 0, watchdogTimeouts: 0, breakerTrips: 0, outputsSpilled: 0, learnedRetries: 0 };
+  const counters: Counters = { requests: 0, repairs: 0, orphanCalls: 0, orphanResults: 0, renamedTools: 0, imagesReplaced: 0, tempStripped: 0, argsRepaired: 0, namesFixed: 0, watchdogTimeouts: 0, breakerTrips: 0, outputsSpilled: 0, learnedRetries: 0, argsNormalized: 0 };
   const errors: any[] = [];
   let lastRequest: Record<string, unknown> = {};
   const breakers = new Map<string, BreakerState>();
@@ -216,6 +216,9 @@ export async function apply(ctx: Context) {
             if (fixed) { try { const c = coerceArgs(JSON.parse(args), schemaOf.get(block.name)); if (c.changed) { args = JSON.stringify(c.value); touched = true; counters.argsRepaired++; } } catch { /* keep */ } }
             if (touched) block = { ...block, arguments: args };
           }
+          // 统一参数规范化（对所有工具生效，不受「修复」开关影响）：可选参数的 ""、null、[] 视为未提供。
+          const normalized = normalizeToolArguments(String(block.arguments ?? ''), schemaOf.get(block.name));
+          if (normalized !== undefined) { block = { ...block, arguments: normalized }; touched = true; counters.argsNormalized = (counters.argsNormalized ?? 0) + 1; }
           if (touched) { yield { ...chunk, block }; continue; }
         }
         yield chunk;

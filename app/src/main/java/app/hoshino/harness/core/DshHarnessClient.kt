@@ -657,10 +657,25 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         // sending "off" then causes session/model-unavailable before any HTTP call.
         if(providerRows.value.firstOrNull{it.id==model.providerId}?.models?.firstOrNull{it.id==model.modelId}?.reasoning==true)
             selection.put("reasoningEffort",wire ?: "off")
-        client.rpc("session/selectModel",selection)
+        selectModelOrExplain(client,selection,provider,modelInfo)
         val content=promptContent(client,sessionId,text,attachments)
         metadata.edit().putBoolean("pending:$sessionId",true).apply()
         try{client.rpc("session/prompt",JSONObject().put("sessionId",sessionId).put("requestId",backgroundRequest ?: pendingRequestIds[sessionId] ?: UUID.randomUUID().toString()).put("mode","queue").put("content",content))}catch(failure:Exception){metadata.edit().remove("pending:$sessionId").apply();throw failure}
+    }
+    /**
+     * m3.5-beta.3: `session/selectModel` answers session/model-unavailable when the kernel has no usable route for the model
+     * (see [ModelUnavailable]). The kernel's provider set can lag behind the app's (a refused reload, a capability update
+     * stored after the last reload), so reload it once and ask again; a second refusal becomes a Chinese explanation.
+     */
+    private suspend fun selectModelOrExplain(client:dev.hoshino.bridge.SessionClient,selection:JSONObject,provider:Provider,modelInfo:ModelInfo){
+        val first=try{client.rpc("session/selectModel",selection);return}catch(failure:dev.hoshino.bridge.KernelRpcException){if(failure.code!=ModelUnavailable.CODE)throw failure;failure}
+        val second=try{runCatching{client.reloadProviders()};client.rpc("session/selectModel",selection);return}catch(failure:dev.hoshino.bridge.KernelRpcException){if(failure.code!=ModelUnavailable.CODE)throw failure;failure}
+        val codex=provider.id=="openai-codex"
+        val stored=vault.list().firstOrNull{it.id==provider.id}
+        val facts=ModelUnavailable.Facts(modelName=modelInfo.displayName.ifBlank{modelInfo.id},providerName=provider.name.ifBlank{provider.id},providerEnabled=provider.enabled,
+            hasKey=stored?.let{vault.hasSecret(it.credentialRef)}?:false,chatGpt=codex,chatGptSignedIn=chatGptAuth.state.value.signedIn,
+            proxySet=runCatching{dev.hoshino.bridge.KernelNetwork.kernelProxyEnvironment(context).isNotEmpty()}.getOrDefault(false))
+        throw dev.hoshino.bridge.KernelRpcException(second.code,ModelUnavailable.message(vault.redact(second.message ?: first.message.orEmpty()),facts))
     }
     private fun persistCache(){runCatching{val keep=preferredSessionId?:activeSession;nativeCache.save(sessionRows.value,cachedRecords.filterKeys{it==keep},vault::redact)}}
     fun restoreVisibleCache(){runBlocking{withTimeout(2000){eventBus.subscriptionCount.first{it>0}};for((id,records)in cachedRecords.toMap()){for(event in records)runCatching{durable(id,event,true)};publishDeliveries(id)}}}

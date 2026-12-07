@@ -13,8 +13,23 @@ export function checkSteps(steps: unknown): Data[] {
     if (!s || typeof s !== 'object' || Array.isArray(s)) throw new Error(`step ${i + 1}: must be an object`);
     const kind = String((s as Data).action ?? (s as Data).kind ?? '');
     if (!(STEP_KINDS as readonly string[]).includes(kind)) throw new Error(`step ${i + 1}: unknown action '${kind}'`);
-    return {...(s as Data), action: kind};
+    return {...withoutEmpty(s as Data, kind), action: kind};
   });
+}
+
+/** A step field given as "" or null means "not given" (an empty resource_id must not become the tap target). `text` of a type step is kept as written. */
+function withoutEmpty(step: Data, kind: string): Data {
+  const out: Data = {};
+  for (const [k, v] of Object.entries(step)) {
+    if ((v === '' || v === null) && !(k === 'text' && kind === 'type' && v === '')) continue;
+    if (k === 'expect' && v && typeof v === 'object' && !Array.isArray(v)) {
+      const e = Object.fromEntries(Object.entries(v as Data).filter(([, x]) => x !== '' && x !== null));
+      if (Object.keys(e).length) out[k] = e;
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
 }
 
 /** Line-oriented syntax for callers that struggle with nested tool arguments. */

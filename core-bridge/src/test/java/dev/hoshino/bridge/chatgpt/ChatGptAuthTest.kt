@@ -239,6 +239,21 @@ class ChatGptAuthTest {
         try { tokens.get(false); fail() } catch (e: ChatGptAccessException.SignInExpired) { }
     }
 
+    @Test fun unreachableTokenServiceKeepsUsingATokenThatHasNotExpiredYet() = runBlocking {
+        // m3.5-beta.3: inside the refresh-ahead window the current token still works; a network failure must not empty the credential.
+        var stored: ChatGptSession? = session(expiresAt = clock + 60_000)
+        val tokens = ChatGptTokens(auth, { stored }, { stored = it }, now = { clock })
+        server.enqueue(MockResponse().setResponseCode(503))
+        assertEquals("at", tokens.get(false))
+        assertTrue(stored!!.signedIn)
+        // A refresh the API asked for (fresh, after a 401) still fails honestly, and so does an expired token.
+        server.enqueue(MockResponse().setResponseCode(503))
+        try { tokens.get(true); fail() } catch (e: ChatGptAccessException.Transient) { }
+        stored = session(expiresAt = clock - 1)
+        server.enqueue(MockResponse().setResponseCode(503))
+        try { tokens.get(false); fail() } catch (e: ChatGptAccessException.Transient) { assertTrue(e.message!!.contains("ChatGPT")) }
+    }
+
     @Test fun refreshWithoutThePlanScopeIsNotEligible() = runBlocking {
         var stored: ChatGptSession? = session(expiresAt = 0)
         val tokens = ChatGptTokens(auth, { stored }, { stored = it }, now = { clock })

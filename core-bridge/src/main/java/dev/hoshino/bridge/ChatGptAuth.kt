@@ -44,7 +44,7 @@ class ChatGptAuth(private val context: Context, val endpoints: ChatGptOAuthEndpo
     private val vault = ProviderStore(context)
     private val registration = context.getSharedPreferences("hoshino-chatgpt-registration", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val http = OkHttpClient.Builder().followRedirects(false).connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder().proxySelector(KernelNetwork.proxySelector(context)).followRedirects(false).connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     val oauth = ChatGptOAuth(http, endpoints.issuer)
     private val tokens = ChatGptTokens(oauth, ::session, ::saveSession)
     @Volatile private var signIn: Job? = null

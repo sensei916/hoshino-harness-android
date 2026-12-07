@@ -65,7 +65,7 @@ class NativeKernel(private val context: Context,
                             // value (dsh reports a missing credential) plus a people-facing reason, never a token.
                             try{JSONObject().put("value",ChatGptAuth.get(context).accessToken(body.optBoolean("fresh",false))).put("source","chatgpt-sign-in")}
                             catch(failure:dev.hoshino.bridge.chatgpt.ChatGptAccessException){JSONObject().put("value","").put("source","chatgpt-sign-in").put("error",failure.message)}
-                        } else JSONObject().put("value",store.resolve(body.getString("ref")) ?: "").put("source","android-keystore")
+                        } else credentialAnswer(store,body.getString("ref"))
                         "web-search-capability" -> {
                             // What a real model request proved about hosted search (plugins/android-api/hosted-search.ts). A user's Off stays Off.
                             val method=body.getString("method");require(method.length<=200&&method.matches(Regex("[a-z]+(:[A-Za-z0-9_.:/-]+)?")))

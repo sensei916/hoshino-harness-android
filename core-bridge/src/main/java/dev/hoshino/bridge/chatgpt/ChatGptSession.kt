@@ -117,7 +117,13 @@ class ChatGptTokens(
                 // Client configuration and similar: retrying will not help, but the tokens are not dead either.
                 throw ChatGptAccessException.Rejected(r.code)
             }
-            is TokenResult.Failed -> throw ChatGptAccessException.Transient(r.status)
+            is TokenResult.Failed -> {
+                // m3.5-beta.3: the refresh runs ahead of expiry. When the token service cannot be reached (often the case on
+                // mainland networks) but the current access token has not actually expired, that token still works: use it
+                // rather than failing the turn. An expired token, or a refresh the API asked for (fresh), still fails.
+                if (!fresh && s.accessToken.isNotEmpty() && now() < s.expiresAtMs && s.planUsage) return@withLock s.accessToken
+                throw ChatGptAccessException.Transient(r.status)
+            }
         }
     }
 }

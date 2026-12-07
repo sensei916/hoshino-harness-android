@@ -76,16 +76,19 @@ export function apply(ctx: Context): void {
   text('phone_do_steps', 'Run up to 20 steps or a short script. Stops on failure or handoff. In dual mode, goal delegates planning to the selected model.',
     {steps: {type: 'array', items: STEP_SCHEMA}, script: {type:'string'}, goal: {type:'string'}, app_label: {type: 'string'}},
     async (a, exec) => {
-      if ([a.steps,a.script,a.goal].filter(arg=>arg!==undefined).length!==1)throw Error('Supply one of steps, script or goal');
+      // The unified layer (hoshino-stability) already drops empty optionals; keep the tool itself honest without it too.
+      const given = (v: unknown) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0);
+      const supplied = (['steps','script','goal'] as const).filter(k => given(a[k]));
+      if (supplied.length !== 1) throw Error(supplied.length ? `Supply only one of steps, script or goal (got ${supplied.join(', ')})` : 'Supply one of steps, script or goal');
       let steps: Data[];
-      if(a.goal!==undefined){
+      if(supplied[0]==='goal'){
         const selected=ctx.mobilePolicy.options.get(sid(exec));
         if(selected?.phoneAdapter!=='dual'||!selected.phoneExecutor?.provider||!selected.phoneExecutor.model)throw Error('请先启用双模型并选择执行模型');
         const view=await call('phone',{action:'observe',sessionId:sid(exec),full:true},exec.signal);
         if(view.ok===false||view.secure||view.needs_user||view.chooser)throw Error('当前画面需要用户处理');
         steps=checkSteps(await askPhoneExecutor(ctx,String(a.goal),render(view),selected.phoneExecutor,exec.signal));
-      } else steps=a.script === undefined ? checkSteps(a.steps) : parseStepScript(a.script);
-      return render(await runSteps(call, approve, sid(exec), steps, a.app_label ? String(a.app_label) : undefined, exec.signal, noApproval(sid(exec))));
+      } else steps=supplied[0]==='steps' ? checkSteps(a.steps) : parseStepScript(String(a.script));
+      return render(await runSteps(call, approve, sid(exec), steps, given(a.app_label) ? String(a.app_label) : undefined, exec.signal, noApproval(sid(exec))));
     });
 
   // WP-4 (B-1): query / extract / find / collect loop on the phone and return once (read.ts validates first).

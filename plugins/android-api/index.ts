@@ -12,7 +12,7 @@ import { providerBaseURL } from './provider-config.js';
 import { installAnthropicCompatFetch, setThirdPartyAnthropicBases } from './anthropic-compat.js';
 import { installStreamGuardFetch } from './stream-guard.js';
 import { installHostedSearchFetch, setHostedSearchRoutes } from './hosted-search.js';
-import { buildProviderRoutes } from './routes.js';
+import { buildProviderRoutes, usableProviders } from './routes.js';
 import { installReasoningReplayFetch, setNoCacheControlBases, setReasoningReplayEnabled, replayStats, replayStoreSize } from './reasoning-replay.js';
 import type {} from '../hoshino-unified/index.js';
 export const name = 'android-api';
@@ -29,8 +29,12 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.effect(() => () => { unregister.forEach(f => f()); });
   ctx.provide('androidModelProfile', (provider, model) => profiles.get(JSON.stringify([provider, model])));
   let providerFiber: ReturnType<Context['plugin']> | undefined;
+  let lastGood: Record<string, object> | undefined;
   const reload = async () => {
-    const providers = await ctx.androidBridge.call<Provider[]>('providers');
+    const listed = await ctx.androidBridge.call<Provider[]>('providers');
+    // m3.5-beta.3: one malformed provider used to reject the whole list, leaving every model of every provider
+    // "unavailable". Keep each provider that builds on its own and name the ones left out.
+    const providers = usableProviders(listed, (id, reason) => console.error(`hoshino: provider ${id} left out: ${reason}`));
     // Load only the enabled providers' local wire implementation before reporting chat-ready. No network probe.
     // pi-ai exports ./api/<file>; the Anthropic wire file is anthropic-messages. Warm-up only: a failure here must never stop the kernel.
     const {map, search} = buildProviderRoutes(providers);
@@ -57,8 +61,17 @@ export async function apply(ctx: Context): Promise<void> {
       log: message => console.error('hoshino: '+message),
     });
     await providerFiber?.dispose();
-    providerFiber = ctx.plugin(piAi, { providers: map });
-    await providerFiber;
+    try {
+      providerFiber = ctx.plugin(piAi, { providers: map });
+      await providerFiber;
+    } catch (error) {
+      // Never leave the kernel with no providers because a new configuration was refused: bring the last working set back
+      // (when there is one) and report the refusal to the caller.
+      try { await providerFiber?.dispose(); } catch { /* the refused fiber may already be gone */ }
+      if (lastGood) { providerFiber = ctx.plugin(piAi, { providers: lastGood }); await providerFiber; }
+      throw error;
+    }
+    lastGood = map;
     profiles = prepared;
   };
   // One rejected provider must never keep the whole kernel offline; start with none and let the app report the provider error.

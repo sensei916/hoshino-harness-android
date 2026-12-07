@@ -115,4 +115,18 @@ class KernelNetworkTest {
             assertFalse(hint, hint.contains("Base URL")); assertFalse(hint, hint.contains("代理"))
         }
     }
+
+    @Test fun hoshinoHttpCallsUseTheSameProxyAsTheKernel() {
+        // m3.5-beta.3: ChatGPT sign-in / token refresh follow the proxy set in Hoshino, not only Android's system proxy.
+        val app = KernelNetwork.proxyFor("auth.openai.com", "127.0.0.1:7890", "http://10.0.0.2:8080")
+        assertEquals(java.net.Proxy.Type.HTTP, app.type())
+        assertEquals("127.0.0.1:7890", (app.address() as java.net.InetSocketAddress).let { "${it.hostString}:${it.port}" })
+        val system = KernelNetwork.proxyFor("auth.openai.com", null, "http://10.0.0.2:8080")
+        assertEquals("10.0.0.2", (system.address() as java.net.InetSocketAddress).hostString)
+        assertEquals(java.net.Proxy.Type.SOCKS, KernelNetwork.proxyFor("chatgpt.com", "socks5://127.0.0.1:1080", null).type())
+        assertEquals("::1", (KernelNetwork.proxyFor("chatgpt.com", "http://[::1]:7890", null).address() as java.net.InetSocketAddress).hostString)
+        assertEquals(java.net.Proxy.NO_PROXY, KernelNetwork.proxyFor("auth.openai.com", null, null))
+        assertEquals(java.net.Proxy.NO_PROXY, KernelNetwork.proxyFor("192.168.1.5", "127.0.0.1:7890", null))
+        assertEquals(java.net.Proxy.NO_PROXY, KernelNetwork.proxyFor("auth.openai.com", "not a proxy", null))
+    }
 }

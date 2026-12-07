@@ -95,3 +95,21 @@ class ProviderStore(private val context: Context) {
         }.generateKey()
     }
 }
+
+/**
+ * The kernel's credential answer for an API-key reference (m3.5-beta.3). A missing key also says, in people-facing words,
+ * which provider lacks it and where to fill it in: the kernel raises that reason instead of the generic
+ * "Select an available model" (plugins/android-credentials). Never carries a secret.
+ */
+fun credentialAnswer(store: ProviderStore, ref: String): JSONObject {
+    val value = store.resolve(ref).orEmpty()
+    val answer = JSONObject().put("value", value).put("source", "android-keystore")
+    if (value.isEmpty()) missingKeyReason(store.list().firstOrNull { it.credentialRef == ref })?.let { answer.put("error", it) }
+    return answer
+}
+
+fun missingKeyReason(provider: Provider?): String? {
+    provider ?: return null
+    val name = provider.metadata.optString("name").ifBlank { provider.id }.take(40)
+    return "「$name」还没有保存 API Key：请到 设置 → 模型 → $name 填写（本机或局域网里不校验密钥的服务，如 Ollama，随便填一个值即可）"
+}

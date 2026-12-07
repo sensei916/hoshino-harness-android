@@ -295,6 +295,39 @@ export function repairJson(raw: string): { text: string; repaired: boolean } | n
   const single = t.replace(/'([^'\\]*)'/g, '"$1"'); if (tryParse(single)) return { text: single, repaired: true };
   return null;
 }
+/**
+ * 可选参数的「空」= 未提供（m3.5-beta.3）。不少模型（尤其按 strict 习惯给出全量参数的 GPT 系）会把每个声明过的可选参数都填上
+ * `""`、`null` 或 `[]`；工具里「多选一 / 有就用」的判断看到的是「提供了」，于是 phone_do_steps 报「Supply one of steps,
+ * script or goal」、空 resource_id 被当成目标。这里按工具自己的 JSON Schema，把**不在 required 里**的属性值为 `""`、`null`、
+ * `[]` 的键删掉；对象与「元素为对象的数组」逐层递归（元素 schema 的 required 照样生效）。required 参数一律原样保留——
+ * 空串对必填参数可能有意义（如 edit 的 new_string），也由工具自己报错。
+ */
+export function dropEmptyOptionals(args: unknown, schema: any, depth = 0): { value: unknown; dropped: number } {
+  let dropped = 0;
+  if (!isObj(args) || !isObj(schema) || depth > 6) return { value: args, dropped };
+  const props = isObj(schema.properties) ? schema.properties as Record<string, any> : {};
+  const required = new Set(Array.isArray(schema.required) ? schema.required.filter((k: unknown) => typeof k === 'string') : []);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(args)) {
+    const def = props[k];
+    if (!required.has(k) && (v === null || v === '' || (Array.isArray(v) && v.length === 0))) { dropped++; continue; }
+    if (isObj(v) && isObj(def)) { const r = dropEmptyOptionals(v, def, depth + 1); dropped += r.dropped; out[k] = r.value; continue; }
+    if (Array.isArray(v) && isObj(def) && isObj(def.items)) {
+      out[k] = v.map(item => { if (!isObj(item)) return item; const r = dropEmptyOptionals(item, def.items, depth + 1); dropped += r.dropped; return r.value; });
+      continue;
+    }
+    out[k] = v;
+  }
+  return { value: out, dropped };
+}
+/** 工具调用参数文本 → 规范化后的文本；没有可删的空可选参数（或不是 JSON 对象 / 没有 schema）时返回 undefined，原文不动。 */
+export function normalizeToolArguments(raw: string, schema: unknown): string | undefined {
+  if (!isObj(schema)) return undefined;
+  let parsed: unknown; try { parsed = JSON.parse(raw); } catch { return undefined; }
+  if (!isObj(parsed)) return undefined;
+  const r = dropEmptyOptionals(parsed, schema);
+  return r.dropped ? JSON.stringify(r.value) : undefined;
+}
 /** 按 schema 把字符串数字/布尔/JSON 纠正成声明的类型（只顶层与一层嵌套）。 */
 export function coerceArgs(args: unknown, schema: any, depth = 0): { value: unknown; changed: number } {
   let changed = 0;
