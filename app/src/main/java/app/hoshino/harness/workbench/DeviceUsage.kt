@@ -7,8 +7,6 @@ import android.content.Context
 import android.os.Process
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 
 internal data class UsageMark(val app: String, val activity: String, val time: Long, val opening: Boolean)
@@ -48,7 +46,7 @@ internal object DeviceUsage {
         check(granted(context)) { "请先在 Hoshino 的「设备用量」页面打开系统使用情况访问权" }
         val zone = ZoneId.systemDefault()
         val now = System.currentTimeMillis()
-        val first = LocalDate.ofInstant(Instant.ofEpochMilli(now), zone).minusDays(days.toLong() - 1)
+        val first = workbenchLocalDate(now, zone).minusDays(days.toLong() - 1)
         val start = first.atStartOfDay(zone).toInstant().toEpochMilli()
         val earlier = first.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val manager = context.getSystemService(UsageStatsManager::class.java) ?: error("系统未提供应用用量")

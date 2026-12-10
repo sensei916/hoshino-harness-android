@@ -9,7 +9,6 @@ import android.view.Display
 import app.hoshino.harness.phone.ocr.OcrModels
 import app.hoshino.harness.phone.ocr.PhoneOcr
 import dev.hoshino.bridge.phone.IHoshinoPhoneShell
-import dev.hoshino.bridge.phone.shell.BuiltinShellManager
 import dev.hoshino.bridge.phone.shell.PhoneServices
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -246,11 +245,11 @@ class PhoneController private constructor(private val context: Context) {
     // ---------- guards ----------
 
     private fun requireReady(): IHoshinoPhoneShell {
-        if (Build.VERSION.SDK_INT < BuiltinShellManager.MIN_SDK) throw PhoneUnavailable("unsupported", "手机操作需要 Android 13 或更高版本（推荐 14+，后台屏有独立焦点）")
+        if (Build.VERSION.SDK_INT < PhoneServices.MIN_SDK) throw PhoneUnavailable("unsupported", "手机操作需要 Android 13 或更高版本（推荐 14+，后台屏有独立焦点）")
         PhoneAccessibilityService.instance.value ?: throw PhoneUnavailable("accessibility", "Hoshino 的无障碍服务没有开启")
         return services.shell.value ?: run {
             scope.launch { services.ensure() }
-            throw PhoneUnavailable("helper", "手机助手没有运行：请在 设置 → 设置手机操作 配对内置无线调试助手（不需要 Shizuku）；已配对的话确认连着 Wi-Fi 且无线调试开着")
+            throw PhoneUnavailable("helper", "外部 Shizuku 服务未运行或未授权，请在系统中手动检查。Hoshino 不会自动启用无线调试。")
         }
     }
 
@@ -427,9 +426,7 @@ class PhoneController private constructor(private val context: Context) {
         _state.update { it.copy(sessionId = sessionId, status = PhoneTaskState.Status.Working, reason = null) }
         return try {
             val before = s.last
-            // m2.9.2: the kernel marks sessions under the user-enabled no-approval mode; nothing then stops for the user.
-            val bypass = if (body.optBoolean("no_approval", false)) NoApprovalBypass { why, pkg -> consent.audit("no-approval pass reason=$why pkg=${pkg ?: "?"}") } else null
-            val runner = StepRunner(GuardedPort(s, sessionId, callStart), { fp -> consumeGrant(sessionId, fp) }, noApproval = bypass, stopRequested = { stops[sessionId] })
+            val runner = StepRunner(GuardedPort(s, sessionId, callStart), { fp -> consumeGrant(sessionId, fp) }, stopRequested = { stops[sessionId] })
             val r = runner.run(steps, body.optString("app_label").takeIf { it.isNotBlank() })
             for (x in r.results) x.timing?.let { t ->
                 val kind = steps[x.index].kind.name
@@ -706,10 +703,10 @@ class PhoneController private constructor(private val context: Context) {
         val sdk = Build.VERSION.SDK_INT
         val a11y = PhoneAccessibilityService.instance.value != null
         val shell = services.shell.value
-        return JSONObject().put("ok", true).put("sdk", sdk).put("supported", sdk >= BuiltinShellManager.MIN_SDK)
+        return JSONObject().put("ok", true).put("sdk", sdk).put("supported", sdk >= PhoneServices.MIN_SDK)
             .put("own_focus", sdk >= 34).put("accessibility", a11y).put("helper", shell != null).put("channel", services.channel.value.name)
-            .put("builtin", services.builtin.engine.status.value.toString()).put("ocr", ocr?.ready == true)
-            .put("ready", sdk >= BuiltinShellManager.MIN_SDK && a11y && shell != null)
+            .put("ocr", ocr?.ready == true)
+            .put("ready", sdk >= PhoneServices.MIN_SDK && a11y && shell != null)
             .put("task", _state.value.status.name)
             .put("agent_display", _display.value?.let { d -> JSONObject().put("orientation", d.orientation.key).put("width", d.width).put("height", d.height).put("mode", _orientationMode.value.key).put("coordinates", "0..999 of the current orientation") } ?: JSONObject().put("mode", _orientationMode.value.key))
             .put("step_timing", telemetry.summary())
@@ -721,8 +718,6 @@ class PhoneController private constructor(private val context: Context) {
         return status().put("locked", device.refresh()).put("display", agentDisplayId() ?: JSONObject.NULL)
             .put("main_screen_app", PhoneAccessibilityService.instance.value?.foreground?.value ?: JSONObject.NULL)
             .put("muted", JSONArray(PhoneLedger.mutedPackages(context)))
-            .put("setup_issues", JSONArray(services.setupIssues.value))
-            .put("helper_last_error", services.builtin.engine.lastError ?: JSONObject.NULL)
             .put("consent", JSONObject().put("confirmed", c.confirmed).put("accessibility", c.enableAccessibility).put("write_secure_settings", c.writeSecureSettings)
                 .put("battery", c.batteryExemption).put("auto_wireless_debugging", c.autoWirelessDebugging).put("mute", c.muteAgentApps).put("allow_self", c.allowSelf))
             .put("ocr_models", OcrModels.state(context).name)

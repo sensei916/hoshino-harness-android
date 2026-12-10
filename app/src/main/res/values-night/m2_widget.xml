@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="m2_widget_surface">#15211D</color>
+    <color name="m2_widget_text">#EDF4EF</color>
+    <color name="m2_widget_secondary_text">#B2C8BB</color>
+    <color name="m2_widget_primary">#A4E4CE</color>
+    <color name="m2_widget_on_primary">#102C22</color>
+    <color name="m2_widget_secondary">#34453C</color>
+    <color name="m2_widget_ripple">#608F9B92</color>
+</resources>

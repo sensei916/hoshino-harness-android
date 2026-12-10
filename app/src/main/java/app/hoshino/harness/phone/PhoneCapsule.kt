@@ -3,6 +3,7 @@ package app.hoshino.harness.phone
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -36,6 +37,10 @@ import app.hoshino.harness.core.HarnessEvent
 import app.hoshino.harness.core.Hoshino
 import app.hoshino.harness.core.ReasoningEffort
 import app.hoshino.harness.core.TurnOptions
+import app.hoshino.harness.appearance.AppearancePreferences
+import app.hoshino.harness.appearance.LiquidSurface
+import app.hoshino.harness.appearance.allowsLiquidSurface
+import app.hoshino.harness.appearance.nativeGlassMotion
 import dev.hoshino.bridge.phone.IHoshinoPhoneShell
 import dev.hoshino.bridge.phone.shell.ShellText
 import kotlinx.coroutines.CoroutineScope
@@ -128,6 +133,12 @@ object PhoneCapsule {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         private val wm = service.getSystemService(WindowManager::class.java)
         private val prefs = ctx.getSharedPreferences("phone_capsule", Context.MODE_PRIVATE)
+        private val appearancePrefs = ctx.getSharedPreferences(AppearancePreferences.STORE, Context.MODE_PRIVATE)
+        private fun drawsCapsuleGlass() = allowsLiquidSurface(AppearancePreferences.isGlass(appearancePrefs), LiquidSurface.FloatingCapsule)
+        private val glass = CapsuleGlass() // Nested buttons, input and overlay content remain ordinary View controls.
+        private val floatingGlass = CapsuleGlass(drawsCapsuleGlass()) {
+            nativeGlassMotion(appearancePrefs) && android.animation.ValueAnimator.areAnimatorsEnabled()
+        }
         private val controller = PhoneController.of(ctx)
         private val approvals = MutableStateFlow<List<Approval>>(emptyList())
         private val questions = MutableStateFlow<List<Question>>(emptyList())
@@ -159,7 +170,7 @@ object PhoneCapsule {
         private fun px(v: Int) = (v * dp).toInt()
         /** m2.21：卡片配色跟随 Hoshino 的主题设置（跟随系统 / 浅 / 深）与动效强度。 */
         private val st: CapsuleStyle = run {
-            val ui = ctx.getSharedPreferences("hoshino-ui", Context.MODE_PRIVATE)
+            val ui = appearancePrefs
             val night = (ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
             val dark = when (ui.getString("theme", "System")) { "Dark" -> true; "Light" -> false; else -> night }
             // 系统「移除动画」（动画时长缩放 = 0）时一律按「关闭」处理，与应用内一致。
@@ -172,12 +183,12 @@ object PhoneCapsule {
 
         // ---------- ball ----------
         // m2.25：悬浮球 = 自绘的圆（BallView），窗口 = 圆 + 四周空边，贴边/半隐藏只换窗口位置不换尺寸（见 BallView 注释的根因）。
-        private val ui = CapsuleWidgets(ctx, st)
+        private val ui = CapsuleWidgets(ctx, st, glass)
         private val ballD = px(BALL_DP)
         private val ballRoom = px(BALL_ROOM_DP)
         private val ballMargin = px(BALL_MARGIN_DP)
         private val ballWin = BallGeometry.windowSize(ballD, ballRoom)
-        private val dot = BallView(ctx, ballD, ballRoom, st.ball).apply { contentDescription = "Hoshino 悬浮球" }
+        private val dot = BallView(ctx, ballD, ballRoom, st.ball, floatingGlass).apply { contentDescription = "Hoshino 悬浮球" }
         private fun indicator(color: Int?) = dot.setStatus(color)
         private fun ballLeft() = prefs.getBoolean("left", false)
         private fun ballX(tucked: Boolean) = BallGeometry.windowX(ballLeft(), ctx.resources.displayMetrics.widthPixels, ballD, ballRoom, ballMargin, tucked)
@@ -240,7 +251,7 @@ object PhoneCapsule {
             addView(chipList, ViewGroup.LayoutParams(-2, -1))
         }
         /** 有字或有附件时才出现的发送键（只有键盘发送键时，光有附件没法发）。 */
-        private val sendButton = GlyphView(ctx, Glyph.Send, st.onAccent, st.accent).apply {
+        private val sendButton = GlyphView(ctx, Glyph.Send, st.onAccent, st.accent, glass).apply {
             contentDescription = "发送"; isClickable = true; isFocusable = true; visibility = View.GONE
             setOnClickListener { submit() }
         }
@@ -250,7 +261,7 @@ object PhoneCapsule {
         }
         private val minimizeButton = ui.iconButton("收起为悬浮球（也可下滑标题栏、点卡片外）", Glyph.Close, filled = false) { collapse() }
         private val logo = FrameLayout(ctx).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (st.dark) 0xFF2C2C2E.toInt() else 0xFF1D1D1F.toInt()) }
+            background = glass.background(if (st.dark) 0xFF2C2C2E.toInt() else 0xFF1D1D1F.toInt(), corner = 0f, oval = true)
             addView(ImageView(ctx).apply { setImageResource(app.hoshino.harness.R.drawable.ic_hoshino_mark_mono); imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE) },
                 FrameLayout.LayoutParams(px(16), px(16), Gravity.CENTER))
         }
@@ -385,7 +396,7 @@ object PhoneCapsule {
         /** 四角把手（只在拖角 / 捏合时显出来）。 */
         private val grips = CornerGrips(ctx, cardCorner, st.accent)
         /** 外形：球 ⇄ 卡片的形变、裁剪、阴影都在这一个轮廓上（[CapsuleShell]）。 */
-        private val shell = CapsuleShell(ctx, st).apply {
+        private val shell = CapsuleShell(ctx, st, floatingGlass).apply {
             addView(card, FrameLayout.LayoutParams(-1, -1, Gravity.TOP or Gravity.START))
             addView(grips, FrameLayout.LayoutParams(-1, -1, Gravity.TOP or Gravity.START))
         }
@@ -612,7 +623,13 @@ object PhoneCapsule {
         private val doubleTapTimeout = ViewConfiguration.getDoubleTapTimeout().toLong()
         private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
         /** m2.10：长按悬浮球说话（拖到改一改 / 取消），松开发给此刻对着的那件事。 */
-        private val capsuleVoice = CapsuleVoice(ctx, wm, scope, onSend = { deliver(it, voice = true) }, onEdit = { editSpoken(it) }, toast = { toast(it) })
+        private val capsuleVoice = CapsuleVoice(ctx, wm, scope, onSend = { deliver(it, voice = true) }, onEdit = { editSpoken(it) }, toast = { toast(it) }, glass = glass)
+        private val appearanceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            val selected = drawsCapsuleGlass()
+            floatingGlass.enabled = selected
+            dot.invalidate()
+            shell.invalidate()
+        }
 
         /** Which display the preview is bound to, and whether through Bitmaps (fallback) or the zero-copy relay. */
         private var bound: AgentDisplay? = null
@@ -625,6 +642,7 @@ object PhoneCapsule {
         private var lastBitmap: Bitmap? = null
 
         fun start() {
+            appearancePrefs.registerOnSharedPreferenceChangeListener(appearanceListener)
             installDrag()
             installPanelDrag()
             installPreviewTouch()
@@ -856,14 +874,14 @@ object PhoneCapsule {
             val box = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(px(12), px(10), px(12), px(12))
-                background = GradientDrawable().apply { cornerRadius = px(16).toFloat(); setColor(st.fill) }
+                background = glass.background(st.fill, px(16).toFloat())
                 addView(TextView(ctx).apply { this.text = text; setTextColor(st.ink); textSize = 14f; setLineSpacing(px(2).toFloat(), 1f) })
                 // 两个以内一行；三个以上分两行，按钮不被挤成半个字。
                 choices.chunked(2).forEachIndexed { r, chunk ->
                     val pills = chunk.mapIndexed { i, (label, act) ->
                         ui.pill(label, if (r == 0 && i == 0) CapsuleWidgets.Kind.Primary else CapsuleWidgets.Kind.Secondary) { act() }.apply {
                             // 次操作在浅底区块里用卡片色做底，和区块拉开一层。
-                            if (r != 0 || i != 0) background = GradientDrawable().apply { cornerRadius = px(CapsuleStyle.BUTTON_DP).toFloat(); setColor(st.card) }
+                            if (r != 0 || i != 0) background = glass.background(st.card, px(CapsuleStyle.BUTTON_DP).toFloat())
                         }
                     }
                     addView(ui.row(CapsuleStyle.GAP_DP, *pills.toTypedArray()), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(if (r == 0) 10 else 8) })
@@ -1636,14 +1654,14 @@ object PhoneCapsule {
                 val chip = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(px(6), 0, 0, 0)
-                    background = GradientDrawable().apply { cornerRadius = px(CHIP_DP).toFloat(); setColor(st.fill) }
+                    background = glass.background(st.fill, px(CHIP_DP).toFloat())
                     contentDescription = (if (image) "图片 " else "文件 ") + a.name
                     addView(thumb, LinearLayout.LayoutParams(px(28), px(28)))
                     addView(TextView(ctx).apply {
                         text = CapsuleAttachments.chipLabel(a.name); textSize = 13f; setTextColor(st.ink); maxLines = 1
                         setPadding(px(6), 0, 0, 0)
                     }, LinearLayout.LayoutParams(-2, -2))
-                    addView(GlyphView(ctx, Glyph.CloseSmall, st.ink3, 0).apply {
+                    addView(GlyphView(ctx, Glyph.CloseSmall, st.ink3, 0, glass, st.card).apply {
                         contentDescription = "移除 " + a.name; isClickable = true
                         setOnClickListener { pendingFiles.remove(a.id); runCatching { File(File(ctx.cacheDir, "imports"), a.id).delete() }; renderChips() }
                     }, LinearLayout.LayoutParams(px(CHIP_DP), px(CHIP_DP)))
@@ -1933,12 +1951,13 @@ object PhoneCapsule {
         private fun editText(hint: String) = EditText(ctx).apply {
             this.hint = hint; setTextColor(st.ink); setHintTextColor(st.ink3); textSize = 15f
             setPadding(px(16), 0, px(16), 0); gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply { cornerRadius = px(CapsuleStyle.TOUCH_DP).toFloat(); setColor(st.fill) }
+            background = glass.background(st.fill, px(CapsuleStyle.TOUCH_DP).toFloat())
             inputType = InputType.TYPE_CLASS_TEXT; isFocusable = true
         }
         private fun toast(text: String) { Toast.makeText(ctx, text, Toast.LENGTH_SHORT).show() }
 
         fun dispose() {
+            appearancePrefs.unregisterOnSharedPreferenceChangeListener(appearanceListener)
             tuckAnim?.cancel()
             capsuleVoice.abort()
             hideJob?.cancel()

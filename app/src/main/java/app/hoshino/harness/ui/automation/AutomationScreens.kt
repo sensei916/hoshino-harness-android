@@ -1,5 +1,6 @@
 package app.hoshino.harness.ui.automation
 
+import app.hoshino.harness.ui.appGlassOnly
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -83,7 +84,7 @@ fun SchedulesScreen(vm: ConfigViewModel, onBack: () -> Unit, onTriggers: (() -> 
             schedules.forEach { s ->
                 val open = expanded == s.id
                 Column(Modifier.fillMaxWidth().hairlineCard(c.surface, c.line)) {
-                    Column(Modifier.fillMaxWidth().clickable { expanded = if (open) null else s.id }.padding(14.dp)) {
+                    Column(Modifier.fillMaxWidth().appGlassOnly(app.hoshino.harness.ui.theme.HoshinoShapes.card).clickable { expanded = if (open) null else s.id }.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(s.title, style = t.bodyMedium, color = c.text, modifier = Modifier.weight(1f))
                             StatusDot(if (s.enabled) c.success else c.text3, size = 6.dp)

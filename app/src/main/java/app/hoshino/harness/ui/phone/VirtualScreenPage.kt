@@ -1,5 +1,7 @@
 package app.hoshino.harness.ui.phone
 
+import app.hoshino.harness.ui.appGlassOnly
+import app.hoshino.harness.ui.appChrome
 import android.view.KeyEvent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -237,7 +239,7 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
         val alert = handoff?.let { it.reason.ifBlank { "这一步需要你亲手完成" } + "\n" + if (it.movedToMain) "请在手机主屏操作。完成后回到这里继续。" else "直接在画面上操作，完成后点「处理好了，继续」。" } ?: state.reason?.takeIf { it.isNotBlank() }
         if (alert != null) {
             Text(alert, style = t.caption, color = c.warning,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(HoshinoShapes.small).background(c.warningSoft).padding(horizontal = 12.dp, vertical = 8.dp))
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).appChrome(HoshinoShapes.small, c.warningSoft).padding(horizontal = 12.dp, vertical = 8.dp))
             if (handoff?.acceptsInput == true) HButton("移到手机主屏", {
                 PhoneTakeover.of(context).choose(PhoneTakeover.Choice.Take)
             }, modifier = Modifier.padding(horizontal = 16.dp), compact = true, style = BtnStyle.Ghost)
@@ -263,17 +265,17 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
         }
         // 底部：一个主操作（接管 / 交还）+ 一个次操作；接管中次操作换成返回键和输入，两套高度一致，切换只淡入淡出。
         val taking = handoff?.acceptsInput ?: (manual != null)
-        run {
+        VirtualChromeGroup(Modifier.fillMaxWidth().padding(horizontal = 16.dp), HoshinoShapes.pip, verticalInset = 6.dp) {
             Row(
-                Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp),
+                Modifier.fillMaxWidth().height(64.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 HButton("停止", stopTask, style = BtnStyle.DangerSoft, icon = HIcons.Stop, enabled = canStop)
                 if (taking) {
                     IconBtn(HIcons.Back, "返回键", { if (takeover.ensure()) scope.launch { if (!controller.userKey(KeyEvent.KEYCODE_BACK)) toast(context, "没有送达虚拟屏") } },
-                        modifier = Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(c.fill))
-                    IconBtn(HIcons.Edit, "输入文字", { showInput = true }, modifier = Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(c.fill))
+                        modifier = Modifier.appChrome(androidx.compose.foundation.shape.CircleShape, c.fill))
+                    IconBtn(HIcons.Edit, "输入文字", { showInput = true }, modifier = Modifier.appChrome(androidx.compose.foundation.shape.CircleShape, c.fill))
                 }
                 HButton(
                     when { handoff != null -> "处理好了，继续"; manual == null -> "接管"; mode == AutoTakeoverModel.Mode.Auto -> "保持接管"; else -> "交还 AI" },
@@ -384,7 +386,7 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
             HTextField(query, { query = it }, Modifier.padding(horizontal = 16.dp), placeholder = "搜索", leading = HIcons.Search)
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                 items(apps.filter { query.isBlank() || it.label.contains(query, true) || it.packageName.contains(query, true) }, key = { it.packageName }) { app ->
-                    Text(app.label, style = t.body, color = c.text, modifier = Modifier.fillMaxWidth().clickable {
+                    Text(app.label, style = t.body, color = c.text, modifier = Modifier.fillMaxWidth().appGlassOnly(HoshinoShapes.small, c.surface).clickable {
                         showApps = false
                         if (recordApp && takeover.mode.value != AutoTakeoverModel.Mode.Sticky) takeover.button()
                         if (takeover.ensure()) scope.launch {
@@ -423,9 +425,13 @@ fun PhoneScreenBar(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     if (display == null && state.status == PhoneTaskState.Status.Idle) return
     var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val root = androidx.compose.ui.platform.LocalView.current
-    Row(
+    VirtualChromeGroup(
         modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
-            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .onGloballyPositioned { bounds = it.boundsInRoot() },
+        HoshinoShapes.small,
+    ) {
+      Row(
+        Modifier.fillMaxWidth()
             .clip(HoshinoShapes.small)
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "打开虚拟屏") { rememberOriginOf(bounds, root.width.toFloat(), root.height.toFloat()); onOpen() }
             .heightIn(min = 44.dp).padding(start = 8.dp),
@@ -437,6 +443,7 @@ fun PhoneScreenBar(onOpen: () -> Unit, modifier: Modifier = Modifier) {
         HIcon(HIcons.ChevronRight, size = 16.dp, tint = c.text3)
         if (display != null) IconBtn(if (pip) HIcons.EyeOff else HIcons.Eye, if (pip) "收起小窗" else "显示小窗", { PhonePipPrefs.set(context, !pip) }, tint = c.text2, iconSize = 18.dp)
         else Spacer(Modifier.width(8.dp))
+      }
     }
 }
 

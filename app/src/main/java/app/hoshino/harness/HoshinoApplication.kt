@@ -13,6 +13,7 @@ class HoshinoApplication : Application() {
         app.hoshino.harness.core.CrashRecorder.install(this)
         app.hoshino.harness.core.CrashRecorder.addExtra("最近悬浮层事件"){app.hoshino.harness.phone.OverlayLog.snapshot()}
         Hoshino.client=DshHarnessClient(this)
+        app.hoshino.harness.core.M2Widget.install(this)
         // m2.22：进程一起来就在后台拉起内核（不等 Activity 首帧和前台服务 onCreate），与界面初始化并行。
         val startup=getSharedPreferences("hoshino-startup",MODE_PRIVATE)
         if(app.hoshino.harness.core.KernelKeepAlive.prewarmOnProcessStart(app.hoshino.harness.core.KernelPrewarm.enabled(this),app.hoshino.harness.core.KernelKeepAlive.userStopped(this),app.hoshino.harness.core.KernelKeepAlive.option(this),startup.getBoolean("safe",false)))

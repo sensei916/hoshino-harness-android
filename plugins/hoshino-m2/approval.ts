@@ -16,9 +16,6 @@ export function policyFor(ctx:Context,config:Configuration,sessionId:string):{po
  const options=(ctx.mobilePolicy.options.get(from)??ctx.mobilePolicy.options.get(sessionId)) as Data|undefined;
  return {policy:scopePolicy(base,from,ctx.androidBridge.bootstrap.workspace,String(options?.mode??'standard')),from};
 }
-/** True when the user-enabled no-approval mode governs this session (subagents inherit it). */
-export function isNoApproval(ctx:Context,config:Configuration,sessionId:string):boolean{try{return policyFor(ctx,config,sessionId).policy.mode==='none';}catch{return false;}}
-
 export async function approval(ctx:Context,config:Configuration,action:Data,ask:()=>Promise<{approved:boolean;remember?:boolean}>){
  const sessionId=String(action.sessionId??'');const {policy,from}=policyFor(ctx,config,sessionId);
  let result=resolveApproval(policy,action);let approver:string=result.approver??result.decision;
@@ -39,7 +36,7 @@ export async function approval(ctx:Context,config:Configuration,action:Data,ask:
    result={decision:['allow','deny','ask'].includes(parsed.decision)?parsed.decision:'ask',reason:String(parsed.reason??'Approval model').slice(0,500)};approver='model';
   }catch{result={decision:policy.failure==='deny'?'deny':'ask',reason:'Approval model timed out or failed'};}
  }
- // Only an `ask` reaches the Android approval card; allow/deny (incl. no-approval mode) never show one.
+ // Only an `ask` reaches the Android approval card; ordinary, non-sensitive allow/deny decisions do not show one.
  const answer=result.decision==='ask'?await ask():{approved:result.decision==='allow',remember:false};
  await mkdir(join(config.root,'audit'),{recursive:true});
  await appendFile(join(config.root,'audit','approvals.jsonl'),JSON.stringify({at:new Date().toISOString(),sessionId,tool:action.tool,approver,mode:String(policy.mode??'manual'),...(from!==sessionId?{inheritedFrom:from}:{}),reason:result.reason,decision:answer.approved?'allow':'deny',...(riskOf(action)??{})})+'\n');

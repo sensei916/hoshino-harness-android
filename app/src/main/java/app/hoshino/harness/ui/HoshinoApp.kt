@@ -10,7 +10,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -73,6 +72,7 @@ import app.hoshino.harness.ui.settings.M2Screen
 import app.hoshino.harness.ui.components.PageScaffold
 import app.hoshino.harness.ui.diy.DiyNode
 import app.hoshino.harness.ui.theme.ThemeMode
+import app.hoshino.harness.ui.theme.hoshinoBackdrop
 import app.hoshino.harness.ui.tools.InspectorScreen
 import app.hoshino.harness.ui.tools.LspScreen
 import app.hoshino.harness.ui.tools.TerminalScreen
@@ -82,6 +82,7 @@ import app.hoshino.harness.ui.tools.ScreenshotScreen
 import app.hoshino.harness.ui.tools.FilesScreen
 import app.hoshino.harness.ui.tools.DesktopSessionsScreen
 import app.hoshino.harness.ui.tools.TaskExchangeScreen
+import app.hoshino.harness.ui.components.GlassMenuFlightHost
 import app.hoshino.harness.ui.components.toast
 
 /** 应用根：主题 + 导航。ChatViewModel / AppViewModel 为 Activity 级，跨页面共享。 */
@@ -102,7 +103,7 @@ fun HoshinoApp() {
     }
 
     HoshinoTheme(mode = prefs.themeMode, bodyScale = custom.bodyScale ?: prefs.bodyScale, codeScale = custom.codeScale ?: prefs.codeScale,
-        accent=custom.accent?.let{Color(android.graphics.Color.parseColor(it))},tokens=custom.raw.optJSONObject("themes")?.optJSONObject(custom.raw.optString("theme"))?:custom.raw.optJSONObject("tokens"), motion = prefs.motion) {
+        accent=custom.accent?.let{Color(android.graphics.Color.parseColor(it))},tokens=custom.raw.optJSONObject("themes")?.optJSONObject(custom.raw.optString("theme"))?:custom.raw.optJSONObject("tokens"), motion = prefs.motion, style = prefs.themeStyle) {
         val nav = rememberNavController()
         LaunchedEffect(nav) {
             M2Intents.pending.collect { task ->
@@ -118,10 +119,11 @@ fun HoshinoApp() {
         val dur = HoshinoMotion.ms(motion, HoshinoMotion.PAGE_MS)
         val ease = HoshinoMotion.Decelerate
 
+        GlassMenuFlightHost {
         NavHost(
             navController = nav,
             startDestination = Routes.CHAT,
-            modifier = Modifier.fillMaxSize().background(HoshinoTheme.colors.bg),
+            modifier = Modifier.fillMaxSize().hoshinoBackdrop(),
             // m2.22：推入推出改为统一弹簧（低弹跳、中高刚度），旧页 1/4 视差 + 压暗，返回反向；淡入淡出仍用 Apple 式减速曲线。
             enterTransition = { if (!motion.enabled) EnterTransition.None else slideInHorizontally(HoshinoMotion.pageSpring(motion)) { it } },
             // m2.25：进入虚拟屏页是「从小窗/状态条处放大」，底下的对话页只轻压暗、不滑走（同一时刻只有一种运动）。
@@ -207,6 +209,7 @@ fun HoshinoApp() {
             composable(Routes.DESKTOP) { DesktopSessionsScreen(back) }
             composable(Routes.TASK_EXCHANGE) { TaskExchangeScreen(back) }
             composable(Routes.LSP) { LspScreen(viewModel(), back) }
+        }
         }
     }
 }

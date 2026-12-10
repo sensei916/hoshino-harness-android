@@ -16,7 +16,7 @@ import { mismatch } from './language.js';
 import { judgeTurnIntent, humanMessages, type IntentVerdict } from './intent.js';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { backoffMs, retryNotice } from './retry.js';
+import { retryDelay, retryNotice } from './retry.js';
 import { ruleIntent, parseIntent, LOOKUP_TOOLS, INTENT_PROMPT, DISCUSS_DENIAL, DISCUSS_REMINDER, NUDGE, needsReadback, READBACK_TOOLS, SANDBOX_TOOLS, ADVICE, climb, signature, classify, isTransient, userReason, detail, type Intent } from './rules.js';
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -54,7 +54,7 @@ function humanText(events: any[]): string | null {
   return users.length ? users.at(-1)!.text : null;
 }
 
-type TurnState = { turn: number; nudges: Set<string>; intent?: Intent | null; intentKey?: string; intentBy?: IntentVerdict['by']; discussReminded?: boolean; noApprovalAudited?: boolean; failures: number; failureRung: number; warnings: number; lastSig?: string; sigRepeats: number; sandboxSig?: string; sandboxRepeats: number; sandboxRung: number; stopped?: string; sandboxMs: number; retries: number; retryWaitMs: number };
+type TurnState = { turn: number; nudges: Set<string>; intent?: Intent | null; intentKey?: string; intentBy?: IntentVerdict['by']; discussReminded?: boolean; failures: number; failureRung: number; warnings: number; lastSig?: string; sigRepeats: number; sandboxSig?: string; sandboxRepeats: number; sandboxRung: number; stopped?: string; sandboxMs: number; retries: number; retryWaitMs: number };
 
 export function apply(ctx: Context) {
   // M3.5 beta.2: every dsh seam this policy uses is registered through the unified kernel (same position, listed in kernel_status).
@@ -76,8 +76,6 @@ export function apply(ctx: Context) {
   const currentTurn = (agent: any) => { for (let seq = agent.session.seq - 1; seq >= 0; seq--) { const e = agent.session.eventAt(seq); if (e.type === 'turn/start') return e.data.turn as number; } return 0; };
   tap('agent/disposed', ({ agent }: any) => { states.delete(agent.id); });
 
-  /** True when the user-enabled no-approval mode governs this session (hoshino-m2 follows the parent chain). */
-  const noApproval = (id: string): boolean => { try { return (ctx as any).get?.('mobileM2')?.noApproval?.(id) === true; } catch { return false; } };
   /** RT10 audit: what the gate did, never the user's words. `<selfHome>/audit/intent.jsonl`. */
   const audit = (sessionId: string, tool: string, entry: Record<string, unknown>) => {
     const root = (ctx as any).get?.('mobileM2')?.config?.root as string | undefined;
@@ -111,11 +109,6 @@ export function apply(ctx: Context) {
     if (SANDBOX_TOOLS.has(exec.name) && s.sandboxRepeats >= settings.guard.sandboxLoopStop && s.sandboxSig === signature(exec.name, exec.arguments))
       return { kind: 'deny', reason: ADVICE.sandboxLoop, info: { name: 'HoshinoGuard', code: 'SANDBOX_LOOP' } };
     if (settings.intent.enabled && !LOOKUP_TOOLS.has(exec.name)) {
-      // m2.9.3: the user-enabled no-approval mode (inherited by subagents, same rule as the approval seam) skips the gate.
-      if (noApproval(agent.id)) {
-        if (!s.noApprovalAudited) { s.noApprovalAudited = true; audit(agent.id, exec.name, { action: 'skip-no-approval' }); }
-        return next();
-      }
       const events = turnEvents(agent.session);
       const humans = humanMessages(events);
       // Re-judged whenever a newer human message (an interjection) joined the turn; before m2.9.3 the first verdict of
@@ -215,6 +208,10 @@ export function apply(ctx: Context) {
     const mode = ctx.get('mobileM2') ? (() => { try { const o = (ctx as any).mobilePolicy?.options?.get(payload.agent.id); const modes = ctx.get('mobileM2')!.config.get('modes.json').modes ?? []; return modes.find((m: any) => m.id === o?.mode); } catch { return undefined; } })() : undefined;
     const max = typeof mode?.maxSteps === 'number' ? mode.maxSteps : undefined;
     const used = payload.step - 1;
+    const recent = turnEvents(payload.agent.session);
+    const lastCall = recent.filter(e => e.type === 'tool/call').at(-1);
+    if (lastCall && /^(write|edit|artifact|apply_patch|inspect_render|read_image|deliver_file)$/.test(lastCall.data.name)
+        && recent.some(e => e.type === 'tool/result' && e.data.message.toolCallId === lastCall.data.callId && !e.data.message.isError)) return decision;
     if (max !== undefined && max >= 10 && [0.5, 0.75].some(r => Math.floor(max * r) === used))
       return { ...decision, messages: [...decision.messages, notice('hoshino-turn-policy', `step check ${used}/${max}`, NUDGE.progress(used, max))] };
     return decision;
@@ -234,10 +231,15 @@ export function apply(ctx: Context) {
     const calls = content.filter(b => b.type === 'tool-call');
     if (calls.length) return;
     const steer = (kind: string, summary: string, body: string) => { s.nudges.add(kind); agent.steer(notice('hoshino-turn-policy', summary, body)); };
+    const finish = [...(last.data.stream ?? [])].reverse().map((r: any) => r?.chunk ?? r).find((c: any) => c?.type === 'finish');
+    if (finish?.reason?.kind === 'max-tokens' && !s.nudges.has('truncated')) {
+      if (!settings.turnPolicy.empty) return;
+      steer('truncated', 'reply truncated', NUDGE.truncated);
+      return;
+    }
     if (!answer) {
       if (!settings.turnPolicy.empty || s.nudges.has('empty')) return;
-      const finish = [...(last.data.stream ?? [])].reverse().map((r: any) => r?.chunk ?? r).find((c: any) => c?.type === 'finish');
-      steer('empty', finish?.reason?.kind === 'max-tokens' ? 'reply truncated' : 'empty reply', finish?.reason?.kind === 'max-tokens' ? NUDGE.truncated : NUDGE.empty);
+      steer('empty', 'empty reply', NUDGE.empty);
       return;
     }
     const human = humanText(events);
@@ -281,10 +283,8 @@ export function apply(ctx: Context) {
     const s = stateOf(agent, payload.turn);
     if (s.retries >= settings.retry.maxRetries || s.retryWaitMs >= settings.retry.maxWaitMs) return next();
     // m3.4: Retry-After 优先；否则指数退避 + ±20% 抖动（多端同时重试时错开）；步骤流里用人话倒计时。
-    const remaining = Math.min(settings.retry.maxWaitMs - s.retryWaitMs, 20_000);
-    const retryAfter = Number(failure.providerRetryAfterMs);
-    if (Number.isFinite(retryAfter) && retryAfter > remaining) return next();
-    const wait = Math.min(Number.isFinite(retryAfter) ? Math.max(0, retryAfter) : backoffMs(s.retries), remaining);
+    const wait = retryDelay(s.retries, settings.retry.maxWaitMs - s.retryWaitMs, failure.providerRetryAfterMs);
+    if (wait === undefined) return next();
     s.retries++; s.retryWaitMs += wait;
     notify(ctx.androidBridge, String(agent.id), 'retry', retryNotice(kind, Math.max(0, wait), s.retries, settings.retry.maxRetries), { attempt: s.retries, max: settings.retry.maxRetries, waitMs: Math.round(wait), failureKind: kind });
     try { await sleep(Math.max(0, wait), signal); } catch { return next(); }

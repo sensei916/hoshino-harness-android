@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
     fun enable(){scope.launch{busy=true;runCatching{client.setChatGptEnabled(true)}.onSuccess{if(!state.signedIn)login()}.onFailure{toast(context,client.describeFailure(it))};busy=false}}
     SectionLabel("ChatGPT 账号")
     GroupCard {
-        ListRow("用 ChatGPT 登录",subtitle=if(enabled)state.status else"默认关闭 · 使用你的 ChatGPT Plus / Pro 套餐额度",trailing={HSwitch(enabled,{value->if(value){if(preferences.getBoolean("consented-plan",false))enable()else explain=true}else scope.launch{runCatching{client.setChatGptEnabled(false)}}})})
+        ListRow("用 ChatGPT 登录",subtitle=if(enabled)state.status else"默认关闭 · 使用你的 ChatGPT Plus / Pro 套餐额度",trailing={HSettingsSwitch(enabled,{value->if(value){if(preferences.getBoolean("consented-plan",false))enable()else explain=true}else scope.launch{runCatching{client.setChatGptEnabled(false)}}})})
         if(enabled){
             if(state.needsRelogin)Text("ChatGPT 登录方式已更新为与 Mika 相同的官方「用 ChatGPT 登录」，旧的登录已清除，请重新登录一次。",style=HoshinoTheme.type.caption,color=HoshinoTheme.colors.danger,modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp))
             state.error?.takeIf{!state.signedIn&&!state.waiting}?.let{Text(it,style=HoshinoTheme.type.caption,color=HoshinoTheme.colors.danger,modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp))}

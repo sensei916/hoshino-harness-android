@@ -2,6 +2,9 @@ package app.hoshino.harness.ui.chat
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -9,6 +12,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -45,15 +50,18 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -61,8 +69,19 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.hoshino.harness.appearance.ActualLensTrack
+import app.hoshino.harness.appearance.ActualTrackTicks
+import app.hoshino.harness.appearance.ActualTrackTint
+import app.hoshino.harness.appearance.LiquidSurface
 import app.hoshino.harness.core.ReasoningEffort
 import app.hoshino.harness.core.ReasoningMap
+import app.hoshino.harness.ui.components.ThumbOptics
+import app.hoshino.harness.ui.components.drawLiquidThumb
+import app.hoshino.harness.ui.components.drawThumbTrack
+import app.hoshino.harness.ui.components.liquidThumbFollow
+import app.hoshino.harness.ui.components.liquidThumbPress
+import app.hoshino.harness.ui.components.rememberThumbOptics
+import app.hoshino.harness.ui.components.thumbSpectrum
 import app.hoshino.harness.ui.theme.HoshinoTheme
 import app.hoshino.harness.ui.theme.LocalMotion
 import kotlinx.coroutines.launch
@@ -77,13 +96,13 @@ import kotlin.math.sin
  * - 7 个刻度：关 / 低 / 中 / 高 / 超高 / Max / Ultra；拖动跨过刻度时轻触觉（CLOCK_TICK），松手弹簧吸附；点按直接跳档；
  *   接实体键盘时 ←/→ 调档（Claude Code 同款）。读屏按「滑块」朗读当前档与说明。
  * - 特效只在 draw / graphicsLayer 阶段做，不触发重组布局：
- *   Max = 已选轨道与档名上一道流光（shimmer，2.4s 一趟，仅在滑块可见且停在 Max 时跑）；
+ *   Max = 已选轨道与档名上一道流光（2.4s，玻璃主题切入时一次，原版停驻时循环）；
  *   Ultra = 进入时一次性彩色流动 + 脉冲环 + 12 颗粒子（约 1.1s），之后静态彩色渐变，零持续开销。
  * - 尊重系统「移除动画」和 App 动效强度（LocalMotion = 关闭 → 全部静态）。
  */
 object ReasoningSliderStyle {
     /** Ultra 彩色（取自 Radix 色板的 9 号色，饱和但不刺眼；参考 Claude Code ultrathink 的彩虹高亮）。 */
-    val rainbow = listOf(Color(0xFFE5484D), Color(0xFFF76B15), Color(0xFFFFC53D), Color(0xFF30A46C), Color(0xFF0090FF), Color(0xFF8E4EC6))
+    val rainbow = thumbSpectrum
     fun rainbowBrush(width: Float, shift: Float = 0f): Brush {
         val colors = rainbow + rainbow.first()
         // Repeated：流动时整条轨道始终是完整色谱，不会被钳成末端单色。
@@ -110,22 +129,54 @@ fun ReasoningSlider(
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
     val motion = LocalMotion.current
+    val opticalControl = enabled && HoshinoTheme.allowsLiquid(LiquidSurface.ReasoningThumb)
     val view = LocalView.current
     val stops = ReasoningMap.stops
     val n = stops.size
     val index = stops.indexOf(value).coerceAtLeast(0)
     val latest by rememberUpdatedState(value)
     val change by rememberUpdatedState(onChange)
-    val scope = rememberCoroutineScope()
-    // 拇指位置（0..n-1 的连续值）：拖动跟手，松手 / 点按 / 外部改值时弹簧吸附到整数刻度。
-    val pos = remember { Animatable(index.toFloat()) }
-    var dragging by remember { mutableStateOf(false) }
-    LaunchedEffect(index) { if (!dragging) { if (motion.enabled) pos.animateTo(index.toFloat(), androidx.compose.animation.core.spring(0.78f, 700f)) else pos.snapTo(index.toFloat()) } }
+    var fingerDown by remember { mutableStateOf(false) }
+    var fingerPosition by remember { mutableFloatStateOf(Float.NaN) }
+    val dragging = fingerPosition.isFinite()
+    val engaged = fingerDown || dragging
+    val optics = if (opticalControl) rememberThumbOptics(engaged) else ThumbOptics.Solid
+    val canSwell = optics != ThumbOptics.Solid
+    val press = animateFloatAsState(if (canSwell && engaged) 1f else 0f,
+        if (canSwell) liquidThumbPress(motion) else snap(), label = "reasoning-optical-press")
+    val pos = animateFloatAsState(
+        if (dragging) fingerPosition else index.toFloat(),
+        when {
+            !motion.enabled -> snap()
+            dragging && opticalControl -> liquidThumbFollow()
+            dragging -> snap()
+            else -> spring(dampingRatio = .78f, stiffness = 700f)
+        }, label = "reasoning-thumb-position",
+    )
+    // Original keeps its established gesture/track path; it does not create the local lens.
+    val stockPos = if (opticalControl) null else remember { Animatable(index.toFloat()) }
+    val stockScope = rememberCoroutineScope()
+    var stockDragging by remember { mutableStateOf(false) }
+    LaunchedEffect(index, stockPos) {
+        if (stockPos != null && !stockDragging) {
+            if (motion.enabled) stockPos.animateTo(index.toFloat(), spring(.78f, 700f))
+            else stockPos.snapTo(index.toFloat())
+        }
+    }
     fun tick() { if (enabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
     fun commit(i: Int) { val e = stops[i]; if (e != latest) { tick(); change(e) } }
 
     // ---- 特效时钟（只在需要时存在）----
-    val maxShimmer: State<Float> = if (value == ReasoningEffort.Max && motion.enabled && enabled) {
+    val maxShimmer: State<Float> = if (value == ReasoningEffort.Max && motion.enabled && enabled && canSwell) {
+        // One authored sweep on entering Max; the settled glass doesn't keep the display ticking.
+        val sweep = remember { Animatable(-1f) }
+        LaunchedEffect(sweep) {
+            sweep.snapTo(0f)
+            sweep.animateTo(1f, tween(2400, easing = LinearEasing))
+            sweep.snapTo(-1f)
+        }
+        sweep.asState()
+    } else if (value == ReasoningEffort.Max && motion.enabled && enabled) {
         rememberInfiniteTransition(label = "max-shimmer").animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart), label = "shimmer")
     } else remember { mutableFloatStateOf(-1f) }
     val ultraBurst = remember { Animatable(1f) }
@@ -137,7 +188,8 @@ fun ReasoningSlider(
         contentDescription = "推理等级"
         stateDescription = "${value.label}，${ReasoningMap.describe(value)}"
         progressBarRangeInfo = ProgressBarRangeInfo(index.toFloat(), 0f..(n - 1).toFloat(), n - 2)
-        setProgress { v -> val i = v.roundToInt().coerceIn(0, n - 1); commit(i); true }
+        if (enabled) setProgress { v -> val i = v.roundToInt().coerceIn(0, n - 1); commit(i); true }
+        else disabled()
     }) {
         // 当前档名（Max 流光 / Ultra 彩色）+ 一句说明
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
@@ -151,32 +203,75 @@ fun ReasoningSlider(
             val padPx = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
             Box(
                 Modifier.fillMaxWidth().height(36.dp)
-                    .focusable(enabled)
                     .onKeyEvent { e ->
                         if (!enabled || e.type != KeyEventType.KeyDown) false
                         else when (e.key) { Key.DirectionLeft -> { if (index > 0) commit(index - 1); true }; Key.DirectionRight -> { if (index < n - 1) commit(index + 1); true }; else -> false }
                     }
+                    .focusable(enabled)
+                    .then(if (opticalControl) Modifier.pointerInput(opticalControl) {
+                        // Passive observation; leave taps, drags, and parent scroll to the original owners.
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            fingerDown = true
+                            try {
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Final)
+                                    val p = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!p.pressed ||
+                                        (p.isConsumed && p.position != p.previousPosition && !fingerPosition.isFinite())) break
+                                } while (true)
+                            } finally { fingerDown = false }
+                        }
+                    } else Modifier)
                     .pointerInput(enabled, wPx) {
                         if (!enabled) return@pointerInput
                         detectTapGestures { o -> commit(nearestStop(o.x, n, wPx, padPx)) }
                     }
-                    .pointerInput(enabled, wPx) {
+                    .then(if (opticalControl) Modifier.pointerInput(enabled, wPx) {
                         if (!enabled) return@pointerInput
+                        fun fraction(x: Float) = ((x - padPx) / (wPx - 2 * padPx).coerceAtLeast(1f) * (n - 1))
+                            .coerceIn(0f, (n - 1).toFloat())
+                        var last = 0
+                        detectHorizontalDragGestures(
+                            onDragStart = { o ->
+                                val target = fraction(o.x)
+                                fingerPosition = target
+                                last = stops.indexOf(latest).coerceAtLeast(0)
+                            },
+                            onDragEnd = {
+                                if (fingerPosition.isFinite()) commit(fingerPosition.roundToInt().coerceIn(0, n - 1))
+                                fingerPosition = Float.NaN
+                            },
+                            onDragCancel = { fingerPosition = Float.NaN },
+                        ) { ev, _ ->
+                            ev.consume()
+                            val next = fraction(ev.position.x)
+                            fingerPosition = next
+                            val i = next.roundToInt()
+                            // Tick and update from the user's pointer, not from the spring's visual lag.
+                            if (i != last) { last = i; commit(i) }
+                        }
+                    } else Modifier.pointerInput(enabled, wPx) {
+                        if (!enabled) return@pointerInput
+                        val pos = stockPos ?: return@pointerInput
                         var last = index
                         detectHorizontalDragGestures(
-                            onDragStart = { o -> dragging = true; last = nearestStop(o.x, n, wPx, padPx); scope.launch { pos.snapTo(((o.x - padPx) / (wPx - 2 * padPx) * (n - 1)).coerceIn(0f, (n - 1).toFloat())) } },
-                            onDragEnd = { dragging = false; val i = pos.value.roundToInt().coerceIn(0, n - 1); commit(i); scope.launch { pos.animateTo(i.toFloat(), androidx.compose.animation.core.spring(0.78f, 700f)) } },
-                            onDragCancel = { dragging = false; scope.launch { pos.animateTo(stops.indexOf(latest).toFloat()) } },
+                            onDragStart = { o -> stockDragging = true; last = nearestStop(o.x, n, wPx, padPx); stockScope.launch { pos.snapTo(((o.x - padPx) / (wPx - 2 * padPx) * (n - 1)).coerceIn(0f, (n - 1).toFloat())) } },
+                            onDragEnd = { stockDragging = false; val i = pos.value.roundToInt().coerceIn(0, n - 1); commit(i); stockScope.launch { pos.animateTo(i.toFloat(), spring(.78f, 700f)) } },
+                            onDragCancel = { stockDragging = false; stockScope.launch { pos.animateTo(stops.indexOf(latest).toFloat()) } },
                         ) { ev, dx ->
                             ev.consume()
                             val next = (pos.value + dx / ((wPx - 2 * padPx) / (n - 1))).coerceIn(0f, (n - 1).toFloat())
-                            scope.launch { pos.snapTo(next) }
+                            stockScope.launch { pos.snapTo(next) }
                             val i = next.roundToInt()
                             // 拖过刻度：轻触觉 + 即时换档（档名与说明跟着变），与 Claude Code 方向键逐档的手感一致。
                             if (i != last) { last = i; commit(i) }
                         }
-                    }
-                    .drawBehind { drawTrack(pos.value, n, padPx, enabled, value, c, maxShimmer.value, ultraBurst.value) },
+                    })
+                    .drawBehind {
+                        drawTrack(stockPos?.value ?: pos.value, n, padPx, enabled, value, c, maxShimmer.value,
+                            ultraBurst.value, press.value, optics)
+                    },
             )
         }
         // 刻度名
@@ -226,32 +321,51 @@ private fun LevelName(value: ReasoningEffort, shimmer: State<Float>, burst: Floa
 
 private fun DrawScope.drawTrack(
     pos: Float, n: Int, pad: Float, enabled: Boolean, value: ReasoningEffort,
-    c: app.hoshino.harness.ui.theme.HoshinoColors, shimmer: Float, burst: Float,
+    c: app.hoshino.harness.ui.theme.HoshinoColors, shimmer: Float, burst: Float, press: Float, optics: ThumbOptics,
 ) {
     val cy = size.height / 2
     val h = 4.dp.toPx()
     val left = pad; val right = size.width - pad
     val thumbX = left + (right - left) * (pos / (n - 1))
-    // 底轨
-    drawRoundRect(c.fill, Offset(left, cy - h / 2), Size(right - left, h), CornerRadius(h / 2))
-    // 已选段：墨色；Ultra 彩色；Max 墨色 + 流光
-    val filled = Size((thumbX - left).coerceAtLeast(0f), h)
-    val ink = if (enabled) c.primary else c.text3
-    when {
-        value == ReasoningEffort.Ultra && enabled -> drawRoundRect(ReasoningSliderStyle.rainbowBrush(right - left, shift = (1f - burst) * 0.8f), Offset(left, cy - h / 2), filled, CornerRadius(h / 2))
-        else -> drawRoundRect(ink, Offset(left, cy - h / 2), filled, CornerRadius(h / 2))
-    }
-    if (value == ReasoningEffort.Max && shimmer >= 0f && enabled) {
-        val span = (right - left) * 0.45f
-        val x = left - span + shimmer * (filled.width + span * 2)
-        drawRoundRect(Brush.linearGradient(listOf(Color.Transparent, c.accent.copy(alpha = 0.9f), Color.White.copy(alpha = 0.9f), c.accent.copy(alpha = 0.9f), Color.Transparent), Offset(x, 0f), Offset(x + span, 0f)),
-            Offset(left, cy - h / 2), filled, CornerRadius(h / 2))
-    }
-    // 刻度点
-    for (i in 0 until n) {
-        val x = left + (right - left) * i / (n - 1)
-        val on = x <= thumbX + 0.5f
-        drawCircle(if (on) (if (value == ReasoningEffort.Ultra && enabled) Color.White.copy(alpha = 0.9f) else c.onPrimary.copy(alpha = 0.9f)) else c.text3.copy(alpha = 0.55f), radius = 1.6.dp.toPx(), center = Offset(x, cy))
+    if (right <= left) return
+    val field = if (optics != ThumbOptics.Solid) {
+        val ink = if (enabled) c.primary else c.text3
+        val fill = (thumbX - left).coerceAtLeast(0f)
+        val tickOn = (if (value == ReasoningEffort.Ultra && enabled) Color.White else c.onPrimary).copy(alpha = .9f)
+        val tickOff = c.text3.copy(alpha = .55f)
+        val tint = when {
+            value == ReasoningEffort.Ultra && enabled -> ActualTrackTint(kind = 1, shift = (1f - burst) * .8f)
+            value == ReasoningEffort.Max && enabled && shimmer >= 0f ->
+                ActualTrackTint(kind = 2, shimmer = shimmer, highlight = c.accent.copy(alpha = .9f).toArgb())
+            else -> ActualTrackTint()
+        }
+        ActualLensTrack(c.surface.toArgb(), c.fill.toArgb(), ink.toArgb(),
+            left, right - left, left, fill, cy, h, magnification = .33f,
+            ticks = ActualTrackTicks(n, left, right, 1.6.dp.toPx(), thumbX, tickOn.toArgb(), tickOff.toArgb()), tint = tint)
+    } else null
+    if (field != null) drawThumbTrack(field)
+    else {
+        // 底轨
+        drawRoundRect(c.fill, Offset(left, cy - h / 2), Size(right - left, h), CornerRadius(h / 2))
+        // 已选段：墨色；Ultra 彩色；Max 墨色 + 流光
+        val filled = Size((thumbX - left).coerceAtLeast(0f), h)
+        val ink = if (enabled) c.primary else c.text3
+        when {
+            value == ReasoningEffort.Ultra && enabled -> drawRoundRect(ReasoningSliderStyle.rainbowBrush(right - left, shift = (1f - burst) * 0.8f), Offset(left, cy - h / 2), filled, CornerRadius(h / 2))
+            else -> drawRoundRect(ink, Offset(left, cy - h / 2), filled, CornerRadius(h / 2))
+        }
+        if (value == ReasoningEffort.Max && shimmer >= 0f && enabled) {
+            val span = (right - left) * 0.45f
+            val x = left - span + shimmer * (filled.width + span * 2)
+            drawRoundRect(Brush.linearGradient(listOf(Color.Transparent, c.accent.copy(alpha = 0.9f), Color.White.copy(alpha = 0.9f), c.accent.copy(alpha = 0.9f), Color.Transparent), Offset(x, 0f), Offset(x + span, 0f)),
+                Offset(left, cy - h / 2), filled, CornerRadius(h / 2))
+        }
+        // 刻度点
+        for (i in 0 until n) {
+            val x = left + (right - left) * i / (n - 1)
+            val on = x <= thumbX + 0.5f
+            drawCircle(if (on) (if (value == ReasoningEffort.Ultra && enabled) Color.White.copy(alpha = 0.9f) else c.onPrimary.copy(alpha = 0.9f)) else c.text3.copy(alpha = 0.55f), radius = 1.6.dp.toPx(), center = Offset(x, cy))
+        }
     }
     // Ultra 进入：脉冲环 + 粒子（一次性，burst 0→1）
     if (value == ReasoningEffort.Ultra && enabled && burst < 1f) {
@@ -267,6 +381,7 @@ private fun DrawScope.drawTrack(
     }
     // 拇指：白底 + 发丝描边（m2.29 不加阴影）；Max 墨色细环、Ultra 彩色细环
     val r = 11.dp.toPx()
+    if (field != null && drawLiquidThumb(field, thumbX, cy, r * 2f, r * 2f, 62.dp.toPx(), 32.dp.toPx(), press, optics)) return
     drawCircle(c.surface, radius = r, center = Offset(thumbX, cy))
     when {
         value == ReasoningEffort.Ultra && enabled -> drawCircle(Brush.sweepGradient(ReasoningSliderStyle.rainbow + ReasoningSliderStyle.rainbow.first(), Offset(thumbX, cy)), radius = r - 0.75.dp.toPx(), center = Offset(thumbX, cy), style = Stroke(1.5.dp.toPx()))

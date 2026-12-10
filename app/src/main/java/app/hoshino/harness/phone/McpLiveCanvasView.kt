@@ -1,5 +1,6 @@
 package app.hoshino.harness.phone
 
+import app.hoshino.harness.appearance.NativeViewGlass
 import android.content.Context
 import android.graphics.Color
 import android.view.GestureDetector
@@ -51,6 +52,13 @@ internal class McpLiveCanvasView(context: Context, private val scope: CoroutineS
         addView(status, LayoutParams(-1, -2))
         addView(tools, LayoutParams(-1, -2))
         addView(entry, LayoutParams(-1, -2))
+        NativeViewGlass.from(context)?.let { theme ->
+            theme.panel(tools)
+            theme.control(control)
+            theme.control(drag)
+            theme.control(entry)
+            status.setTextColor(theme.secondaryText)
+        }
         control.setOnClickListener { toggle() }
         drag.setOnClickListener { dragMode = !dragMode; drag.text = if (dragMode) "拖拽" else "滚动" }
         entry.setOnTouchListener { _, event -> if (event.action == MotionEvent.ACTION_DOWN) focusWindow(true); false }

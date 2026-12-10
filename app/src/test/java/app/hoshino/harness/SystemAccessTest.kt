@@ -8,18 +8,11 @@ import org.junit.Test
 
 /** m2.8.1: full-access is no longer Shizuku-only; the built-in wireless-debugging helper counts as a system executor. */
 class SystemAccessTest {
-    @Test fun shizukuOrReadyBuiltinHelperAuthorizes() {
-        assertEquals(SystemAccessRoute.Shizuku, SystemAccess.route(shizukuReady = true, builtinPaired = false, builtinRunning = false))
-        assertEquals(SystemAccessRoute.Shizuku, SystemAccess.route(shizukuReady = true, builtinPaired = true, builtinRunning = true))
-        assertEquals(SystemAccessRoute.Builtin, SystemAccess.route(shizukuReady = false, builtinPaired = true, builtinRunning = true))
-        assertTrue(SystemAccess.authorized(SystemAccess.route(false, true, true)))
-    }
-
-    @Test fun helperMustBeBothPairedAndRunning() {
-        assertEquals(SystemAccessRoute.None, SystemAccess.route(false, builtinPaired = true, builtinRunning = false))
-        assertEquals(SystemAccessRoute.None, SystemAccess.route(false, builtinPaired = false, builtinRunning = true))
-        assertEquals(SystemAccessRoute.None, SystemAccess.route(false, false, false))
-        assertFalse(SystemAccess.authorized(SystemAccessRoute.None))
+    @Test fun withoutExternalConsentThereIsNoFallback() {
+        assertEquals(SystemAccessRoute.None, SystemAccess.route(false))
+        assertFalse(SystemAccess.authorized(SystemAccess.route(false)))
+        assertEquals(SystemAccessRoute.Shizuku, SystemAccess.route(true))
+        assertTrue(SystemAccess.authorized(SystemAccess.route(true)))
     }
 
     @Test fun kernelTierIsAuthoritativeOverAStaleLocalRow() {
@@ -36,17 +29,11 @@ class SystemAccessTest {
         assertFalse(SystemAccess.sessionAllowsSystemShell(null, null))
     }
 
-    @Test fun executorOrderPrefersShizukuThenFallsBackToBuiltin() {
-        assertEquals(listOf(SystemAccessRoute.Shizuku, SystemAccessRoute.Builtin), SystemAccess.executors(shizukuReady = true, builtinReady = true))
-        assertEquals(listOf(SystemAccessRoute.Builtin), SystemAccess.executors(shizukuReady = false, builtinReady = true))
-        assertEquals(listOf(SystemAccessRoute.Shizuku), SystemAccess.executors(shizukuReady = true, builtinReady = false))
-        assertTrue(SystemAccess.executors(false, false).isEmpty())
-    }
 
-    @Test fun userFacingTextNamesBothExecutorsAndTheSetupPage() {
-        assertTrue(SystemAccess.REQUIREMENT.contains("Shizuku") && SystemAccess.REQUIREMENT.contains("内置无线调试助手"))
-        assertTrue(SystemAccess.UNAVAILABLE.contains("设置 → 设置手机操作"))
-        assertTrue(SystemAccess.ENABLE_FIRST.contains("设置 → 设置手机操作"))
-        assertTrue(PermissionTier.FullAccess.description.contains("内置无线调试助手"))
+
+    @Test fun userFacingTextDoesNotRecommendRemovedComponent() {
+        assertTrue(SystemAccess.REQUIREMENT.contains("Shizuku"))
+        assertTrue(SystemAccess.UNAVAILABLE.contains("没有内置调试通道"))
+        assertFalse(PermissionTier.FullAccess.description.contains("内置无线调试助手"))
     }
 }

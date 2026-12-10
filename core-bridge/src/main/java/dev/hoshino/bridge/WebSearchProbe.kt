@@ -73,9 +73,11 @@ class WebSearchProbe(private val http: OkHttpClient = OkHttpClient.Builder().con
         ) else buildList {
             add(WebSearchMethods.RESPONSES to { responses(base, model, apiKey, headers, "web_search") })
             add(WebSearchMethods.RESPONSES_PREVIEW to { responses(base, model, apiKey, headers, "web_search_preview") })
+            if(type != "openai-responses") {
             add(WebSearchMethods.CHAT_OPTIONS to { chat(base, model, apiKey, headers) { put("web_search_options", JSONObject()) } })
             add(WebSearchMethods.CHAT_PLUGINS to { chat(base, model, apiKey, headers) { put("plugins", JSONArray().put(JSONObject().put("id", "web").put("max_results", 2))) } })
             for (variant in variants(model, listedModels)) add(WebSearchMethods.CHAT_VARIANT + variant to { chat(base, variant, apiKey, headers) {} })
+            }
         }
         var undecided = false
         for ((method, build) in plans) {

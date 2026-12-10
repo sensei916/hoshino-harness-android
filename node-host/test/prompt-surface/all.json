@@ -226,22 +226,6 @@
       }
     },
     {
-      "name": "file_fingerprint",
-      "description": "Return SHA-256 of the current text revision for apply_patch.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "file_path": {
-            "type": "string",
-            "description": "Existing regular UTF-8 file inside the workspace"
-          }
-        },
-        "required": [
-          "file_path"
-        ]
-      }
-    },
-    {
       "name": "apply_patch",
       "description": "Atomically replace one exact text region in an existing workspace file using a SHA-256 from file_fingerprint. Requires approval and rejects stale or ambiguous edits.",
       "parameters": {
@@ -302,6 +286,147 @@
       }
     },
     {
+      "name": "artifact",
+      "description": "Write a long file safely in chunks. begin(path, kind?) → draft_id; append(draft_id, seq, content) adds chunk seq 0,1,2… (a chunk already written is skipped, so a cut-off reply can simply continue); validate checks structure (HTML/SVG tags, JSON, Markdown fences, code brackets) and returns compact error codes; publish validates then atomically replaces the target (nothing is written when it fails); resume shows next seq, the tail and side effects already done; effect(draft_id, key, evidence) records a side effect so it is never repeated; list; discard.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "begin",
+              "append",
+              "validate",
+              "publish",
+              "resume",
+              "effect",
+              "list",
+              "discard"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "html",
+              "svg",
+              "json",
+              "markdown",
+              "code",
+              "text"
+            ]
+          },
+          "draft_id": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "number"
+          },
+          "content": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "force": {
+            "type": "boolean",
+            "description": "publish even with structure errors (only when the user asked for it)"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "inspect_render",
+      "description": "Render a workspace SVG or HTML offline and check clipping, overflow and blank areas. responsive=true checks 390×844 and 1280×800. Scripts and remote assets are disabled: this does not test animation playback. vision=true gives an image directly to an image-capable model, once per file content; deliver_preview=false avoids temporary chat cards.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "screenshot": {
+            "type": "boolean"
+          },
+          "vision": {
+            "type": "boolean"
+          },
+          "responsive": {
+            "type": "boolean"
+          },
+          "deliver_preview": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "read_image",
+      "description": "Read a PNG/JPEG/WebP/GIF file and return the image itself. Large images are downscaled automatically; do not install image libraries or create thumbnails to inspect an image.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "description": "Path to the image file, resolved by the filesystem backend."
+          }
+        },
+        "required": [
+          "file_path"
+        ]
+      }
+    },
+    {
+      "name": "deliver_file",
+      "description": "Deliver a generated workspace file as a native file card.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "file_fingerprint",
+      "description": "Return SHA-256 of the current text revision for apply_patch.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "description": "Existing regular UTF-8 file inside the workspace"
+          }
+        },
+        "required": [
+          "file_path"
+        ]
+      }
+    },
+    {
       "name": "web_search",
       "description": "Search free sources with automatic fallback; returns source URLs.",
       "parameters": {
@@ -330,24 +455,6 @@
           "url"
         ]
       }
-    },
-    {
-      "name": "deliver_file",
-      "description": "Deliver a generated workspace file as a native file card.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "path"
-        ]
-      }
     }
   ],
   "context": [
@@ -366,9 +473,9 @@
   ],
   "size": {
     "systemChars": 1881,
-    "toolsChars": 7627,
+    "toolsChars": 9799,
     "contextChars": 1298,
-    "tools": 14,
-    "estimatedTokens": 2702
+    "tools": 17,
+    "estimatedTokens": 3245
   }
 }

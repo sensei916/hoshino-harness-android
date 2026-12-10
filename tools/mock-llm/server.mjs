@@ -74,6 +74,12 @@ export function createMockLlm({toolFor, replyFor} = {}) {
  * (accepting `web_search_preview`); *no-hosted* refuses every hosted tool, so callers must fall back to their own tool.
  */
 async function responses(body, res) {
+  if (body.model === 'gpt-6.2-sol-cap-fixture' && body.max_output_tokens > 8192) {
+    res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:{
+      type:'invalid_request_error',param:'max_output_tokens',message:'max_output_tokens exceeds limit; maximum is 8192.'}}));
+    return;
+  }
+
   const hosted = (body.tools ?? []).map(t => t?.type).find(t => t === 'web_search' || t === 'web_search_preview');
   const refuse = hosted && (/no-hosted/.test(body.model) || (/preview-only/.test(body.model) && hosted === 'web_search'));
   if (refuse) { res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:{type:'invalid_request_error',code:'unsupported_tool',param:'tools',message:`Tool type ${hosted} is not supported for this model.`}})); return; }
@@ -82,6 +88,11 @@ async function responses(body, res) {
   let seq = 0; const send = async (type, value) => { res.write(`event: ${type}\ndata: ${JSON.stringify({type,sequence_number:seq++,...value})}\n\n`); await pause(5); };
   const id = 'resp_mock_search'; let index = 0; const output = [];
   await send('response.created',{response:{id,object:'response',status:'in_progress',output:[]}});
+  if (body.model === 'gpt-6.2-sol-cap-fixture') {
+    const item = {id:'rs_fixture_' + crypto.randomUUID(),type:'reasoning',summary:[{type:'summary_text',text:'Check the fixture.'}],encrypted_content:'opaque_fixture_only'};
+    await send('response.output_item.added',{output_index:index,item:{...item,summary:[],encrypted_content:undefined}});
+    await send('response.output_item.done',{output_index:index,item}); output.push(item); index++;
+  }
   if (hosted) {
     const call = {id:'ws_mock_1',type:'web_search_call',status:'completed',action:{type:'search',query:'hoshino mock query',sources:[{type:'url',url:'https://example.com/source-a'},{type:'url',url:'https://example.org/source-b'}]}};
     await send('response.output_item.added',{output_index:index,item:{...call,status:'in_progress',action:{type:'search'}}});

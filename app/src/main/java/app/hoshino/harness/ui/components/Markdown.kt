@@ -57,6 +57,7 @@ import app.hoshino.harness.ui.theme.HoshinoColors
 import app.hoshino.harness.ui.theme.HoshinoShapes
 import app.hoshino.harness.ui.theme.HoshinoTheme
 import app.hoshino.harness.ui.theme.MonoFamily
+import app.hoshino.harness.ui.theme.glassSurface
 
 private const val LINK_TAG = "conversation-link"
 
@@ -115,6 +116,7 @@ private fun inlineMarkdown(
 @Composable
 private fun MarkdownLine(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, previews: Boolean = false) {
     val colors = HoshinoTheme.colors
+    val glass = HoshinoTheme.ambientGlass
     val context = LocalContext.current
     val uri = LocalUriHandler.current
     val open: (String) -> Unit = remember(uri, context) {{ address ->
@@ -136,7 +138,8 @@ private fun MarkdownLine(text: String, style: TextStyle, color: Color, modifier:
             links.forEach { range ->
                 val link = range.link
                 Column(
-                    Modifier.clip(HoshinoShapes.small).background(colors.fill)
+                    (if (glass) Modifier.glassSurface(HoshinoShapes.small, colors.fill).heightIn(min = 48.dp)
+                     else Modifier.clip(HoshinoShapes.small).background(colors.fill))
                         .combinedClickable(onClick = { open(link.url) }, onLongClick = { detail = link }, onLongClickLabel = "查看链接地址")
                         .widthIn(max = 288.dp).padding(horizontal = 10.dp, vertical = 7.dp),
                 ) {
@@ -270,10 +273,16 @@ fun CodeBlock(code: String, lang: String = "", modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if(copied) { delay(1500);copied=false } }
-    Column(modifier.fillMaxWidth().clip(HoshinoShapes.card).background(c.surface2).border(1.dp, c.line, HoshinoShapes.card)) {
+    val glass = HoshinoTheme.ambientGlass
+    val chrome = if (glass) Modifier.glassSurface(HoshinoShapes.card, c.surface2)
+        else Modifier.clip(HoshinoShapes.card).background(c.surface2).border(1.dp, c.line, HoshinoShapes.card)
+    Column(modifier.fillMaxWidth().then(chrome)) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(lang.ifBlank { "code" }, style = HoshinoTheme.type.codeSmall, color = c.text3, modifier = Modifier.weight(1f))
-            Row(
+            if (glass) {
+                HButton(if (copied) "已复制" else "复制", onClick = { copyToClipboard(ctx, code); copied = true },
+                    style = BtnStyle.Secondary, icon = if (copied) HIcons.Check else HIcons.Copy, compact = true)
+            } else Row(
                 Modifier.clip(HoshinoShapes.small).clickable { copyToClipboard(ctx, code);copied=true }.padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

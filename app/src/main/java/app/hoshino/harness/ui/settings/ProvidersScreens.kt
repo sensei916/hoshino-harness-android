@@ -1,5 +1,6 @@
 package app.hoshino.harness.ui.settings
 
+import app.hoshino.harness.ui.appGlassOnly
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +31,7 @@ import app.hoshino.harness.core.ModelRouting
 import app.hoshino.harness.core.Provider
 import app.hoshino.harness.core.ProviderProtocol
 import app.hoshino.harness.core.ReasoningEffort
+import app.hoshino.harness.core.storedType
 import app.hoshino.harness.ui.ConfigViewModel
 import app.hoshino.harness.ui.chat.ModelPickerSheet
 import app.hoshino.harness.ui.components.BtnStyle
@@ -39,7 +41,7 @@ import app.hoshino.harness.ui.components.HButton
 import app.hoshino.harness.ui.components.HDialog
 import app.hoshino.harness.ui.components.HIcon
 import app.hoshino.harness.ui.components.HSheet
-import app.hoshino.harness.ui.components.HSwitch
+import app.hoshino.harness.ui.components.HSettingsSwitch
 import app.hoshino.harness.ui.components.HTextField
 import app.hoshino.harness.ui.components.Hairline
 import app.hoshino.harness.ui.components.IconBtn
@@ -87,7 +89,7 @@ fun ModelsScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (String) -
                         subtitle = "${p.protocol.label} · ${p.models.size} 个模型",
                         icon = HIcons.Cpu,
                         onClick = { onNavigate(Routes.provider(p.id)) },
-                        trailing = { HSwitch(p.enabled, { on -> vm.run { setProviderEnabled(p.id, on) } }) },
+                        trailing = { HSettingsSwitch(p.enabled, { on -> vm.run { setProviderEnabled(p.id, on) } }) },
                     )
                 }
             }
@@ -127,7 +129,12 @@ fun ModelsScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (String) -
                         cp.name,
                         subtitle = if (cp.baseUrl.isBlank()) "自定义 Base URL" else "${cp.protocol.label} · ${cp.baseUrl}",
                         showChevron = true,
-                        onClick = { catalog = false; onNavigate(Routes.newProvider(cp.id)) },
+                        onClick = {
+                            catalog = false
+                            val nativeId = dev.hoshino.bridge.GEMINI_ROUTE_ID
+                            val nativeExists = cp.protocol == ProviderProtocol.GeminiNative && providers.any { it.id == nativeId }
+                            onNavigate(if (nativeExists) Routes.provider(nativeId) else Routes.newProvider(cp.id))
+                        },
                     )
                 }
             }
@@ -176,7 +183,8 @@ fun ProviderEditScreen(vm: ConfigViewModel, providerId: String, onBack: () -> Un
     val initial: Provider = remember(providerId) {
         if (isNew) {
             val cp = vm.client.catalog.firstOrNull { it.id == providerId.removePrefix("new:") } ?: vm.client.catalog.last()
-            Provider("pv${System.currentTimeMillis()}", cp.name, cp.id, cp.protocol, cp.baseUrl, "", emptyList(), true, emptyList())
+            val id = if (cp.protocol == ProviderProtocol.GeminiNative) dev.hoshino.bridge.GEMINI_ROUTE_ID else "pv${System.currentTimeMillis()}"
+            Provider(id, cp.name, cp.id, cp.protocol, cp.baseUrl, "", emptyList(), true, emptyList())
         } else {
             vm.providers.value.firstOrNull { it.id == providerId }
                 ?: Provider(providerId, "未知供应商", "custom", ProviderProtocol.OpenAICompatible, "", "", emptyList(), true, emptyList())
@@ -195,6 +203,24 @@ fun ProviderEditScreen(vm: ConfigViewModel, providerId: String, onBack: () -> Un
     var editModel by remember { mutableStateOf<ModelInfo?>(null) }
     var editIsNew by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmOldDefaults by remember { mutableStateOf(false) }
+    val oldDefaults = models.filter { it.maxOutput == 4096 && it.contextLength == 128000 &&
+        !it.vision && !it.reasoning && it.reasoningLevels.isEmpty() && it.defaultEffort == ReasoningEffort.Off }.map { it.id }.toSet()
+    if (confirmOldDefaults) HDialog("让旧模型配置自动适配？",
+        onDismiss = { confirmOldDefaults = false }, confirmText = "改为自动", onConfirm = {
+            models = models.map { row ->
+                if (row.id !in oldDefaults) row else row.copy(maxOutput = 0, reasoningAuto = true, visionAuto = true,
+                    vision = app.hoshino.harness.core.inferredModelVision(row.id),
+                    reasoning = app.hoshino.harness.core.inferredModelReasoning(protocol.storedType(), row.id))
+            }
+            confirmOldDefaults = false
+        }) {
+        Text("有 ${oldDefaults.size} 个模型的设置和旧版默认值完全一致。只把这几项的 4096 上限以及默认关闭的推理和读图改为自动；如果 4096 是你刻意设置的，请取消。确认后点保存。", style = t.body, color = c.text)
+    }
+    var health by remember { mutableStateOf<String?>(null) }
+    if (health != null) app.hoshino.harness.ui.components.HDialog("模型体检", onDismiss = { health = null },
+        confirmText = "关闭", onConfirm = { health = null }) { Text(health.orEmpty(), style = t.body, color = c.text) }
+
 
     fun draft() = initial.copy(
         name = name.trim().ifBlank { "未命名" },
@@ -218,15 +244,44 @@ fun ProviderEditScreen(vm: ConfigViewModel, providerId: String, onBack: () -> Un
             HTextField(name, { name = it }, label = "名称")
             Column {
                 Text("协议", style = t.caption, color = c.text2)
+                if (protocol == ProviderProtocol.OpenAIResponses) Text("仅在供应商支持 Responses 时使用。不支持时可改回 OpenAI 兼容，不会自动换协议。", style = t.caption, color = c.text3)
                 Spacer(Modifier.height(6.dp))
-                Segmented(ProviderProtocol.entries, protocol, { it.label }, { protocol = it }, Modifier.fillMaxWidth())
+                if (protocol == ProviderProtocol.GeminiNative) {
+                    Text(protocol.label, style = t.body, color = c.text)
+                } else {
+                    Segmented(ProviderProtocol.entries.filter { it != ProviderProtocol.GeminiNative }, protocol,
+                        { it.label }, { protocol = it }, Modifier.fillMaxWidth())
+                }
             }
-            HTextField(baseUrl, { baseUrl = it }, label = "Base URL", placeholder = "https://api.example.com/v1", mono = true, keyboardType = KeyboardType.Uri)
+            HTextField(baseUrl, { baseUrl = it }, label = "Base URL", placeholder = if (protocol == ProviderProtocol.GeminiNative) dev.hoshino.bridge.GEMINI_NATIVE_URL else "https://api.example.com/v1", mono = true, keyboardType = KeyboardType.Uri)
+            if (oldDefaults.isNotEmpty() && initial.id != "openai-codex")
+                HButton("旧默认值改为自动（${oldDefaults.size}）", { confirmOldDefaults = true }, compact = true)
+            if (!isNew) HButton("查看最近一次模型请求", {
+                scope.launch {
+                    health = try {
+                        val result = vm.client.modelHealth(initial.id)
+                        val request = result.optJSONObject("request")
+                        val wire = result.optJSONObject("wire")
+                        val usage = result.optJSONObject("usage")
+                        if (request == null) "还没有这个供应商的请求记录。先正常发一条消息再回来查看。"
+                        else buildString {
+                            appendLine(request.optString("model"))
+                            appendLine("实际请求协议：" + (wire?.optString("protocol") ?: "未观测到"))
+                            appendLine("实际输出上限：" + if (wire?.has("maxOutput") == true && !wire.isNull("maxOutput")) wire.optString("maxOutput") else "未发送或未观测到")
+                            if (wire?.optBoolean("learned") == true) appendLine("已按服务商明确返回的上限调整。")
+                            appendLine("实际下发推理：" + if (wire?.isNull("effort") == false) wire.optString("effort") else "未发送或未观测到")
+                            val cached = usage?.optDouble("cacheHitRatio", Double.NaN) ?: Double.NaN
+                            append("本轮缓存命中：" + if (cached.isFinite()) "${(cached * 100).toInt()}%" else "服务商未报告")
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                      catch (_: Exception) { "当前还不能读取模型请求，请先连接内核。" }
+                }
+            }, compact = true)
             HTextField(apiKey, { apiKey = it }, label = "API Key", placeholder = if (initial.apiKey.isNotBlank()) "留空保留已保存的密钥" else "sk-…", mono = true, password = true, hint = "保存在 Android Keystore，仅本机")
             HTextField(headers, { headers = it }, label = "自定义 Header", placeholder = "X-Org-Id: my-org", mono = true, singleLine = false, minLines = 2, hint = "每行一个，格式 Name: Value")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("启用", style = t.body, color = c.text, modifier = Modifier.weight(1f))
-                HSwitch(enabled, { enabled = it })
+                HSettingsSwitch(enabled, { enabled = it })
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 HButton(if (testing) "测试中…" else "测试连接", {
@@ -267,7 +322,7 @@ fun ProviderEditScreen(vm: ConfigViewModel, providerId: String, onBack: () -> Un
             }, style = BtnStyle.Ghost, compact = true, enabled = !fetching, icon = HIcons.Refresh)
             HButton("手动添加", {
                 editIsNew = true
-                editModel = ModelInfo("", "", 128_000, 8_000, false, false, ReasoningEffort.Off)
+                editModel = ModelInfo("", "", 128_000, 0, false, false, ReasoningEffort.Off)
             }, style = BtnStyle.Ghost, compact = true, icon = HIcons.Plus)
         }
         if (models.isEmpty()) {
@@ -277,12 +332,12 @@ fun ProviderEditScreen(vm: ConfigViewModel, providerId: String, onBack: () -> Un
                 models.forEachIndexed { i, m ->
                     if (i > 0) Hairline()
                     Row(
-                        Modifier.fillMaxWidth().clickable { editIsNew = false; editModel = m }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().appGlassOnly(app.hoshino.harness.ui.theme.HoshinoShapes.card).clickable { editIsNew = false; editModel = m }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(m.displayName.ifBlank { m.id }, style = t.body, color = c.text)
-                            Text("${m.id} · ${formatTokens(m.contextLength)} 上下文 · 最大输出 ${formatTokens(m.maxOutput)}", style = t.codeSmall, color = c.text3)
+                            Text("${m.id} · ${formatTokens(m.contextLength)} 上下文 · 最大输出 ${if (m.maxOutput > 0) formatTokens(m.maxOutput) else "自动"}", style = t.codeSmall, color = c.text3)
                         }
                         if (m.vision) Tag("图片")
                         if (m.reasoning) {
@@ -307,6 +362,7 @@ fun ProviderEditScreen(vm: ConfigViewModel, providerId: String, onBack: () -> Un
         ModelEditSheet(
             model = m,
             isNew = editIsNew,
+            showHostedSearch = protocol != ProviderProtocol.GeminiNative,
             onProbe = { id -> vm.client.probeWebSearch(draft(), id) },
             onSave = { nm ->
                 models = if (editIsNew) models + nm else models.map { if (it.id == m.id) nm else it }
@@ -331,6 +387,7 @@ fun ProviderEditScreen(vm: ConfigViewModel, providerId: String, onBack: () -> Un
 private fun ModelEditSheet(
     model: ModelInfo,
     isNew: Boolean,
+    showHostedSearch: Boolean = true,
     onProbe: suspend (String) -> String,
     onSave: (ModelInfo) -> Unit,
     onDelete: () -> Unit,
@@ -341,9 +398,11 @@ private fun ModelEditSheet(
     var id by remember { mutableStateOf(model.id) }
     var display by remember { mutableStateOf(model.displayName) }
     var ctx by remember { mutableStateOf(model.contextLength.toString()) }
-    var maxOut by remember { mutableStateOf(model.maxOutput.toString()) }
-    var vision by remember { mutableStateOf(model.vision) }
-    var reasoning by remember { mutableStateOf(model.reasoning) }
+    var maxOut by remember { mutableStateOf(model.maxOutput.takeIf { it > 0 }?.toString().orEmpty()) }
+    var visionChoice by remember { mutableStateOf<Boolean?>(if (isNew || model.visionAuto) null else model.vision) }
+    val vision = visionChoice ?: app.hoshino.harness.core.inferredModelVision(id.trim())
+    var reasoningChoice by remember { mutableStateOf<Boolean?>(if (isNew || model.reasoningAuto) null else model.reasoning) }
+    val reasoning = reasoningChoice ?: app.hoshino.harness.core.inferredModelReasoning("", id.trim())
     var effort by remember { mutableStateOf(model.defaultEffort) }
     var searchMode by remember { mutableStateOf(dev.hoshino.bridge.WebSearchMode.of(model.webSearchMode)) }
     var searchMethod by remember { mutableStateOf(model.webSearchMethod) }
@@ -357,22 +416,22 @@ private fun ModelEditSheet(
             HTextField(display, { display = it }, label = "显示名", placeholder = "Claude Sonnet 4.5")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 HTextField(ctx, { ctx = it.filter(Char::isDigit) }, Modifier.weight(1f), label = "上下文长度", mono = true, keyboardType = KeyboardType.Number)
-                HTextField(maxOut, { maxOut = it.filter(Char::isDigit) }, Modifier.weight(1f), label = "最大输出", mono = true, keyboardType = KeyboardType.Number)
+                HTextField(maxOut, { maxOut = it.filter(Char::isDigit) }, Modifier.weight(1f), label = "最大输出", placeholder = "自动", mono = true, keyboardType = KeyboardType.Number)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("支持图片", style = t.body, color = c.text, modifier = Modifier.weight(1f))
-                HSwitch(vision, { vision = it })
+                HSettingsSwitch(vision, { visionChoice = it })
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("支持推理", style = t.body, color = c.text, modifier = Modifier.weight(1f))
-                HSwitch(reasoning, { reasoning = it; if (!it) effort = ReasoningEffort.Off })
+                HSettingsSwitch(reasoning, { reasoningChoice = it; if (!it) effort = ReasoningEffort.Off })
             }
             Column {
                 Text("默认推理等级", style = t.caption, color = c.text2)
                 Spacer(Modifier.height(6.dp))
                 Segmented(ReasoningEffort.modelDefaults, effort, { it.label }, { effort = it }, Modifier.fillMaxWidth(), enabled = reasoning)
             }
-            Column {
+            if (showHostedSearch) Column {
                 // Model-hosted web search: preferred over Hoshino's own search tool, which stays as the fallback.
                 Text("模型自带联网搜索", style = t.caption, color = c.text2)
                 Spacer(Modifier.height(6.dp))
@@ -391,6 +450,8 @@ private fun ModelEditSheet(
                 }
                 probeError?.let { Text(it, style = t.caption, color = c.danger) }
                 Text("自动：使用检测到的方式，不可用时用 Hoshino 内置搜索；强制开：总是尝试模型自带搜索；关：只用内置搜索。检测会向该模型发送几次很小的请求。", style = t.caption, color = c.text3)
+            } else {
+                Text("Gemini 原生协议目前使用 Hoshino 内置搜索。", style = t.caption, color = c.text3)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!isNew) HButton("删除", onDelete, Modifier.weight(1f), style = BtnStyle.Secondary)
@@ -402,6 +463,8 @@ private fun ModelEditSheet(
                                 id.trim(), display.trim().ifBlank { id.trim() },
                                 ctx.toIntOrNull() ?: 0, maxOut.toIntOrNull() ?: 0, vision, reasoning, effort,
                                 searchMode.key, if (id.trim() == probedId) searchMethod else "",
+                                if (id.trim() == model.id) model.reasoningLevels else emptyList(),
+                                reasoningAuto = reasoningChoice == null, visionAuto = visionChoice == null,
                             ),
                         )
                     },

@@ -54,11 +54,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.hoshino.harness.appearance.LiquidSurface
 import app.hoshino.harness.ui.components.HDialog
 import app.hoshino.harness.ui.components.HIcon
 import app.hoshino.harness.ui.components.hairlineCard
 import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoTheme
+import app.hoshino.harness.ui.theme.HoshinoShapes
+import app.hoshino.harness.ui.theme.chromeGlass
 import app.hoshino.harness.voice.VoiceCopy
 import app.hoshino.harness.voice.VoiceInput
 import dev.hoshino.bridge.voice.HoldToTalk
@@ -150,8 +153,10 @@ fun VoiceMicButton(controller: VoiceHoldController, onProblem: (String) -> Unit)
     Box(
         Modifier
             .size(40.dp)
-            .clip(CircleShape)
-            .background(if (active) c.accentSoft else c.surface)
+            .chatGlass(
+                CircleShape, if (active) c.accent.copy(alpha = 0.34f) else c.surface, emphasized = active,
+                original = Modifier.clip(CircleShape).background(if (active) c.accentSoft else c.surface),
+            )
             .semantics { contentDescription = VoiceCopy.HOLD_TO_TALK }
             .pointerInput(controller) {
                 awaitEachGesture {
@@ -204,9 +209,17 @@ fun VoiceFloat(controller: VoiceHoldController, running: Boolean) {
     val s = state
     if (s !is HoldToTalk.State.Listening && s !is HoldToTalk.State.Converting) return
     val cancel = s is HoldToTalk.State.Listening && s.cancelArmed
+    val glass = !cancel && HoshinoTheme.allowsLiquid(LiquidSurface.VoiceHoldChrome) && HoshinoTheme.motion.enabled
+    // No backdrop capture; the transcript remains fully opaque above one transmitting coat.
+    val rim = if (cancel) Modifier else Modifier.chromeGlass(
+        LiquidSurface.VoiceHoldChrome, HoshinoShapes.card, strength = .88f)
     Column(
         Modifier.fillMaxWidth().padding(bottom = 8.dp)
-            .hairlineCard(if (cancel) c.danger.copy(alpha = 0.08f) else c.surface, if (cancel) c.danger else c.line)
+            .hairlineCard(
+                if (cancel) c.danger.copy(alpha = 0.08f) else if (glass) app.hoshino.harness.ui.theme.scopedGlassFace(c) else c.surface,
+                if (cancel) c.danger else c.line,
+            )
+            .then(rim)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -216,12 +229,12 @@ fun VoiceFloat(controller: VoiceHoldController, running: Boolean) {
                     running -> "正在听 · 插话给当前任务"
                     else -> "正在听"
                 },
-                style = t.caption, color = if (cancel) c.danger else c.text2, modifier = Modifier.weight(1f),
+                style = t.caption, color = if (cancel) c.danger else if (glass) c.text else c.text2, modifier = Modifier.weight(1f),
             )
             if (s is HoldToTalk.State.Listening) {
                 Levels(s.level, if (cancel) c.danger else c.accent)
                 Spacer(Modifier.width(8.dp))
-                Text(VoiceCopy.elapsed(s.elapsedMs), style = t.caption, color = c.text3)
+                Text(VoiceCopy.elapsed(s.elapsedMs), style = t.caption, color = if (glass) c.text else c.text3)
             }
         }
         Spacer(Modifier.height(6.dp))

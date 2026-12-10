@@ -85,6 +85,7 @@ fun PresetsScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (String) 
 fun PresetEditScreen(vm: ConfigViewModel, presetId: String, onBack: () -> Unit) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
+    val currentPresets by vm.presets.collectAsStateWithLifecycle()
     val providers by vm.providers.collectAsStateWithLifecycle()
     CollectToasts(vm)
     val initial = remember(presetId) {
@@ -162,7 +163,7 @@ fun PresetEditScreen(vm: ConfigViewModel, presetId: String, onBack: () -> Unit) 
             Modifier.fillMaxWidth().padding(horizontal = 16.dp), enabled = !readOnly,
         )
         Text("完全访问需要在会话中手动确认，并具备 Shizuku 或 内置无线调试助手，不能设为预设默认值。", style = t.caption, color = c.text3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        if (!readOnly && vm.presets.value.any { it.id == initial.id }) {
+        if (!readOnly && currentPresets.any { it.id == initial.id }) {
             Spacer(Modifier.height(16.dp))
             HButton("删除预设", { confirmDelete = true }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), style = BtnStyle.Secondary, icon = HIcons.Trash)
         }

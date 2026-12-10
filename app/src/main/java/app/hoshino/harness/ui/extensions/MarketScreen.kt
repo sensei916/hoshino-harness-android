@@ -1,5 +1,11 @@
 package app.hoshino.harness.ui.extensions
 
+import app.hoshino.harness.ui.appGlassOnly
+import app.hoshino.harness.ui.appChrome
+import app.hoshino.harness.appearance.LiquidSurface
+import app.hoshino.harness.ui.components.LocalGlassMenuInputReady
+import app.hoshino.harness.ui.components.publicMarketMenuFrost
+import app.hoshino.harness.ui.theme.chromeGlass
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -33,8 +39,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.hoshino.harness.ui.components.GlassFlightDropdown
+import app.hoshino.harness.ui.components.GlassFlightStaticLabel
+import app.hoshino.harness.ui.components.HDropdownMenuItem as DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -179,33 +186,54 @@ fun ColumnScope.MarketDiscoverContent(
     val t = HoshinoTheme.type
     var sourceMenu by remember { mutableStateOf(false) }
     val current = sources.firstOrNull { it.url == sourceUrl }
+    val glassMenu = HoshinoTheme.allowsLiquid(LiquidSurface.MarketSourceMenu) && HoshinoTheme.motion.enabled
     MarketSearchField(query, onQuery, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp), placeholder = "搜索插件、作者、关键词")
     if (page?.categories?.isNotEmpty() == true) MarketChips(page.categories, category, onCategory, Modifier.padding(bottom = 4.dp))
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) {
-            Row(Modifier.clip(HoshinoShapes.small).clickable { sourceMenu = true }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (page != null) "${"%,d".format(page.total)} 个 · ${current?.title ?: page.title}" else current?.title ?: "插件市场",
-                    style = t.caption, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(Modifier.width(2.dp))
-                HIcon(HIcons.ChevronDown, size = 14.dp, tint = c.text3)
-            }
-            DropdownMenu(expanded = sourceMenu, onDismissRequest = { sourceMenu = false }) {
-                sources.forEach { s ->
-                    DropdownMenuItem(
-                        text = { Column { Text(s.title, style = t.body, color = c.text); Text(s.count?.let { "$it 个插件" } ?: s.error?.let { "读取失败" } ?: hostOf(s.url), style = t.footnote, color = if (s.error != null) c.danger else c.text3) } },
-                        trailingIcon = { if (s.url == sourceUrl) HIcon(HIcons.Check, size = 16.dp, tint = c.text) },
-                        onClick = { sourceMenu = false; onSource(s.url) },
+        GlassFlightDropdown(
+            expanded = sourceMenu,
+            onDismissRequest = { sourceMenu = false },
+            modifier = Modifier.weight(1f),
+            surface = LiquidSurface.MarketSourceMenu,
+            anchor = {
+                Row(Modifier.clip(HoshinoShapes.small)
+                    .chromeGlass(LiquidSurface.MarketSourceMenu, HoshinoShapes.small, strength = .7f)
+                    .clickable { sourceMenu = true }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (page != null) "${"%,d".format(page.total)} 个 · ${current?.title ?: page.title}" else current?.title ?: "插件市场",
+                        style = t.caption, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                     )
+                    Spacer(Modifier.width(2.dp))
+                    HIcon(HIcons.ChevronDown, size = 14.dp, tint = c.text3)
                 }
-                DropdownMenuItem(text = { Text("索引源与下载…", style = t.body, color = c.text) }, leadingIcon = { HIcon(HIcons.Settings, size = 18.dp) }, onClick = { sourceMenu = false; onManageSources() })
+            },
+        ) {
+            sources.forEach { s ->
+                DropdownMenuItem(
+                    enabled = LocalGlassMenuInputReady.current,
+                    // Index names/errors may be private: no retained closing ink.
+                    text = { Column {
+                        Text(s.title, style = t.body, color = c.text)
+                        Text(s.count?.let { "$it 个插件" } ?: s.error?.let { "读取失败" } ?: hostOf(s.url),
+                            style = t.footnote, color = if (glassMenu) c.text else if (s.error != null) c.danger else c.text3)
+                    } },
+                    trailingIcon = { if (s.url == sourceUrl) HIcon(HIcons.Check, size = 16.dp, tint = c.text) },
+                    onClick = { sourceMenu = false; onSource(s.url) },
+                )
             }
+            DropdownMenuItem(
+                enabled = LocalGlassMenuInputReady.current,
+                text = { GlassFlightStaticLabel("索引源与下载…", t.body, c.text) },
+                leadingIcon = { HIcon(HIcons.Settings, size = 18.dp) },
+                onClick = { sourceMenu = false; onManageSources() },
+            )
         }
         MarketTextTabs(MarketSort.entries.map { it.id to it.label }, sort, onSort)
     }
     if (page?.stale == true) MarketNotice("离线 · 显示 ${page.fetchedAt?.let { MarketText.ago(it / 1000) } ?: "之前"}的缓存", "重试", onRetry)
-    Box(Modifier.fillMaxWidth().weight(1f)) {
+    Box(Modifier.fillMaxWidth().weight(1f)
+        .publicMarketMenuFrost(visible = glassMenu && sourceMenu && current?.builtin == true &&
+            !showWeb && rows.isNotEmpty() && error == null)) {
         when {
             rows.isEmpty() && loading -> Column(Modifier.fillMaxSize().padding(top = 4.dp)) { repeat(7) { MarketSkeletonRow() } }
             rows.isEmpty() && error != null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { MarketErrorState(error, onRetry, onManageSources) }
@@ -298,7 +326,7 @@ fun MarketDetailContent(
                     val running = task != null && task.phase !in setOf(MarketTask.Phase.Done, MarketTask.Phase.Failed)
                     if (!card.compatible && card.status == "available" && !running) {
                         // 不兼容：不藏死，给一个克制的灰色「仍要安装」（会再确认一次）。
-                        Box(Modifier.width(120.dp).height(36.dp).clip(HoshinoShapes.pill).background(c.fill).clickable { onForce(null) }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.width(120.dp).height(36.dp).appChrome(HoshinoShapes.pill, c.fill).clickable { onForce(null) }, contentAlignment = Alignment.Center) {
                             Text("仍要安装", style = t.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = c.text2)
                         }
                     } else MarketActionButton(card, task, { onInstall(null) }, wide = true)
@@ -307,7 +335,7 @@ fun MarketDetailContent(
             // 失败原因（逐源）
             if (task?.phase == MarketTask.Phase.Failed) {
                 val (title, more) = MarketText.splitError(task.error)
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.fill).padding(14.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().appChrome(RoundedCornerShape(14.dp), c.fill).padding(14.dp)) {
                     Text("安装失败：$title", style = t.bodyMedium, color = c.danger)
                     if (more != null) Text(more, style = t.codeSmall, color = c.text2, modifier = Modifier.padding(top = 6.dp))
                     Text("点「获取」重试；网络问题可换索引源或在 设置 › 网络与代理 填代理。", style = t.footnote, color = c.text3, modifier = Modifier.padding(top = 6.dp))
@@ -370,7 +398,7 @@ fun MarketDetailContent(
                     detail?.repository?.takeIf { it.startsWith("https://") || it.startsWith("git+https://") }?.let { r -> MarketLink("源代码 ↗", { runCatching { uri.openUri(r.removePrefix("git+").removeSuffix(".git")) } }) }
                 }
                 if (detail?.keywords?.isNotEmpty() == true) FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    detail.keywords.take(10).forEach { k -> Text(k, style = t.footnote, color = c.text2, modifier = Modifier.clip(HoshinoShapes.pill).background(c.fill).padding(horizontal = 10.dp, vertical = 4.dp)) }
+                    detail.keywords.take(10).forEach { k -> Text(k, style = t.footnote, color = c.text2, modifier = Modifier.appChrome(HoshinoShapes.pill, c.fill).padding(horizontal = 10.dp, vertical = 4.dp)) }
                 }
             }
         }
@@ -394,7 +422,7 @@ private fun Modifier.alphaFor(visible: Boolean): Modifier = this.then(Modifier.g
     }
 }
 @Composable private fun SmallTag(text: String) {
-    Text(text, style = HoshinoTheme.type.footnote, color = HoshinoTheme.colors.text2, modifier = Modifier.padding(start = 6.dp).clip(HoshinoShapes.pill).background(HoshinoTheme.colors.fill).padding(horizontal = 7.dp, vertical = 1.dp))
+    Text(text, style = HoshinoTheme.type.footnote, color = HoshinoTheme.colors.text2, modifier = Modifier.padding(start = 6.dp).appChrome(HoshinoShapes.pill, HoshinoTheme.colors.fill).padding(horizontal = 7.dp, vertical = 1.dp))
 }
 @Composable private fun PermLine(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String) {
     Row(verticalAlignment = Alignment.Top) {
@@ -405,7 +433,7 @@ private fun Modifier.alphaFor(visible: Boolean): Modifier = this.then(Modifier.g
 }
 @Composable private fun MarketNoticeBlock(title: String, body: String) {
     val c = HoshinoTheme.colors
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.fill).padding(14.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().appChrome(RoundedCornerShape(14.dp), c.fill).padding(14.dp)) {
         Text(title, style = HoshinoTheme.type.bodyMedium, color = c.text)
         Text(body, style = HoshinoTheme.type.caption, color = c.text2, modifier = Modifier.padding(top = 2.dp))
     }
@@ -462,12 +490,12 @@ fun ColumnScope.MarketInstalledContent(
     val updates = market.orEmpty().filter { it.update }
     LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 40.dp)) {
         if (updates.isNotEmpty()) item(key = "updates") {
-            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.fill).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp).fillMaxWidth().appChrome(RoundedCornerShape(16.dp), c.fill).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("${updates.size} 个插件可更新", style = t.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = c.text)
                     Text(updates.take(3).joinToString("、") { it.title } + if (updates.size > 3) " 等" else "", style = t.caption, color = c.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Box(Modifier.height(32.dp).clip(HoshinoShapes.pill).background(c.accent).clickable(onClick = onUpdateAll).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.height(32.dp).appChrome(HoshinoShapes.pill, c.accent, emphasized = true).clickable(onClick = onUpdateAll).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                     Text("全部更新", style = t.caption.copy(fontWeight = FontWeight.SemiBold), color = c.onAccent)
                 }
             }
@@ -475,12 +503,12 @@ fun ColumnScope.MarketInstalledContent(
         if (market == null) item(key = "loading") { repeat(3) { MarketSkeletonRow() } }
         else if (market.isEmpty() && others.isEmpty()) item(key = "empty") {
             Column(Modifier.fillMaxWidth().padding(top = 56.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(56.dp).clip(RoundedCornerShape(28.dp)).background(c.fill), contentAlignment = Alignment.Center) { HIcon(HIcons.Plug, size = 24.dp, tint = c.text2) }
+                Box(Modifier.size(56.dp).appChrome(RoundedCornerShape(28.dp), c.fill), contentAlignment = Alignment.Center) { HIcon(HIcons.Plug, size = 24.dp, tint = c.text2) }
                 Spacer(Modifier.height(12.dp))
                 Text("还没有安装插件", style = t.title, color = c.text)
                 Text("在「发现」里找找，或直接让 AI 帮你装。", style = t.caption, color = c.text3, modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(14.dp))
-                Box(Modifier.height(38.dp).clip(HoshinoShapes.pill).background(c.text).clickable(onClick = onDiscover).padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.height(38.dp).appChrome(HoshinoShapes.pill, c.text, emphasized = true).clickable(onClick = onDiscover).padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
                     Text("去发现", style = t.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = c.bg)
                 }
             }
@@ -544,13 +572,26 @@ private fun InstalledRow(
         val running = task != null && task.phase !in setOf(MarketTask.Phase.Done, MarketTask.Phase.Failed)
         if (running) { MarketRing(task?.fraction); Spacer(Modifier.width(8.dp)) }
         if (onToggle != null) HSwitch(enabled, onToggle)
-        Box {
-            IconBtn(HIcons.More, "更多", { menu = true }, tint = c.text3)
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                if (update) DropdownMenuItem(text = { Text("更新", style = t.body, color = c.text) }, leadingIcon = { HIcon(HIcons.Download, size = 18.dp) }, onClick = { menu = false; onUpdate() })
-                if (onConfig != null) DropdownMenuItem(text = { Text("配置文件", style = t.body, color = c.text) }, leadingIcon = { HIcon(HIcons.File, size = 18.dp) }, onClick = { menu = false; onConfig() })
-                DropdownMenuItem(text = { Text("卸载", style = t.body, color = c.danger) }, leadingIcon = { HIcon(HIcons.Trash, size = 18.dp, tint = c.danger) }, onClick = { menu = false; onRemove() })
-            }
+        GlassFlightDropdown(
+            expanded = menu,
+            onDismissRequest = { menu = false },
+            anchor = { IconBtn(HIcons.More, "更多", { menu = true }, tint = c.text3) },
+        ) {
+            if (update) DropdownMenuItem(
+                text = { GlassFlightStaticLabel("更新", t.body, c.text) },
+                leadingIcon = { HIcon(HIcons.Download, size = 18.dp) },
+                onClick = { menu = false; onUpdate() },
+            )
+            if (onConfig != null) DropdownMenuItem(
+                text = { GlassFlightStaticLabel("配置文件", t.body, c.text) },
+                leadingIcon = { HIcon(HIcons.File, size = 18.dp) },
+                onClick = { menu = false; onConfig() },
+            )
+            DropdownMenuItem(
+                text = { GlassFlightStaticLabel("卸载", t.body, c.danger) },
+                leadingIcon = { HIcon(HIcons.Trash, size = 18.dp, tint = c.danger) },
+                onClick = { menu = false; onRemove() },
+            )
         }
     }
 }
@@ -619,7 +660,7 @@ fun MarketSourcesContent(
         Spacer(Modifier.height(6.dp))
         (listOf("auto" to "自动（测速选最快）") + MarketUrls.REGISTRIES.map { it.id to it.title }).forEachIndexed { i, (id, label) ->
             if (i > 0) MarketDivider(start = 20.dp)
-            Row(Modifier.fillMaxWidth().clickable { onSettings(settings.copy(registry = id)) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().appGlassOnly(HoshinoShapes.card).clickable { onSettings(settings.copy(registry = id)) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, style = t.body, color = c.text, modifier = Modifier.weight(1f))
                 if (settings.registry == id) HIcon(HIcons.Check, size = 18.dp, tint = c.accent)
             }

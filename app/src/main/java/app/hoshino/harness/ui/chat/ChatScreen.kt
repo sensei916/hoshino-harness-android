@@ -28,6 +28,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -53,8 +54,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.hoshino.harness.ui.components.HDropdownMenu
+import app.hoshino.harness.ui.components.HDropdownMenuItem as DropdownMenuItem
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
@@ -113,6 +114,7 @@ import app.hoshino.harness.ui.permission.TierSheet
 import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoShapes
 import app.hoshino.harness.ui.theme.HoshinoTheme
+import app.hoshino.harness.ui.theme.hoshinoBackdrop
 import app.hoshino.harness.core.Hoshino
 import kotlinx.coroutines.launch
 import app.hoshino.harness.ui.diy.DiySlot
@@ -174,7 +176,6 @@ fun ChatScreen(
     val approval by vm.approval.collectAsStateWithLifecycle()
     val summarizingSessions by app.hoshino.harness.core.Steering.summarizing.collectAsStateWithLifecycle()
     var showApproval by remember { mutableStateOf(false) }
-    var riskFor by remember { mutableStateOf<Pair<app.hoshino.harness.core.ApprovalMode, app.hoshino.harness.core.ApprovalScope>?>(null) }
     LaunchedEffect(Unit) { vm.exports.collect { e -> runCatching { e.shareFile?.let { f -> app.hoshino.harness.core.AppMedia(ctx).shareFile(f, e.format.mime) } } } }
     var openTask by remember { mutableStateOf<SubTask?>(null) }
 
@@ -195,7 +196,13 @@ fun ChatScreen(
     }
     LaunchedEffect(Unit) { vm.messages.collect { if (vm.isFullError(it)) errorText = it else toast(ctx, it) } }
     errorText?.let { text ->
-        androidx.compose.material3.AlertDialog(
+        if (HoshinoTheme.ambientGlass) HDialog(
+            title = "请求未完成", onDismiss = { errorText = null },
+            confirmText = "重试", onConfirm = { errorText = null; vm.retryLast() },
+            confirmEnabled = vm.canRetry(), dismissText = "关闭",
+        ) {
+            androidx.compose.foundation.text.selection.SelectionContainer { Text(text, color = HoshinoTheme.colors.text2) }
+        } else androidx.compose.material3.AlertDialog(
             onDismissRequest = { errorText = null },
             title = { Text("请求未完成") },
             text = { androidx.compose.foundation.text.selection.SelectionContainer { Text(text) } },
@@ -206,7 +213,12 @@ fun ChatScreen(
 
     val receiptExplanation by vm.receiptExplanation.collectAsStateWithLifecycle()
     receiptExplanation?.let { text ->
-        androidx.compose.material3.AlertDialog(
+        if (HoshinoTheme.ambientGlass) HDialog(
+            title = "执行回执说明", onDismiss = vm::closeReceiptExplanation,
+            confirmText = "关闭", onConfirm = vm::closeReceiptExplanation, dismissText = "",
+        ) {
+            androidx.compose.foundation.text.selection.SelectionContainer { Text(text, color = HoshinoTheme.colors.text2) }
+        } else androidx.compose.material3.AlertDialog(
             onDismissRequest = vm::closeReceiptExplanation,
             title = { Text("执行回执说明") },
             text = { androidx.compose.foundation.text.selection.SelectionContainer { Text(text) } },
@@ -227,10 +239,8 @@ fun ChatScreen(
 
     fun pickTier(t: PermissionTier) {
         showTier = false
-        // m2.9.2: in a no-approval session switching to full access asks nothing (system access must still be authorized).
         if (t == PermissionTier.FullAccess && tier != PermissionTier.FullAccess) {
-            if (!app.hoshino.harness.core.ApprovalModeRules.fullAccessNeedsRiskDialog(approval)) { if (SystemAccess.authorized(systemAccess)) vm.setTier(PermissionTier.FullAccess) else showShizuku = true }
-            else showRisk = true
+            showRisk = true
         } else vm.setTier(t)
     }
 
@@ -308,9 +318,19 @@ fun ChatScreen(
         },
     ) {
         // m2.21：聊天页浅色下纯白（Mika forChat），侧栏是 #F5F5F7，层次分明。
-        Column(Modifier.fillMaxSize().background(if (c.isDark) c.bg else c.surface).statusBarsPadding()) {
+        Column(
+            Modifier.fillMaxSize()
+                .then(if (HoshinoTheme.style == app.hoshino.harness.ui.theme.ThemeStyle.Glass) Modifier.hoshinoBackdrop() else Modifier.background(if (c.isDark) c.bg else c.surface))
+                .statusBarsPadding(),
+        ) {
             // ---------------- 顶栏
-            DiySlot("topbar",onNavigate={navigate(it)},onPrompt={input=TextFieldValue(it)}) { Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            DiySlot("topbar",onNavigate={navigate(it)},onPrompt={input=TextFieldValue(it)}) { Row(
+                Modifier.fillMaxWidth().height(56.dp)
+                    .then(if (HoshinoTheme.ambientGlass) Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        .chatGlass(HoshinoShapes.card, c.surface) else Modifier)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 IconBtn(HIcons.Menu, stringResource(R.string.cd_sidebar), { if (wideScreen) sidePinned = !sidePinned else scope.launch { drawer.open() } })
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(current?.title ?: stringResource(R.string.new_session), style = HoshinoTheme.type.bodyMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -332,7 +352,7 @@ fun ChatScreen(
                 Box {
                     var views by remember { mutableStateOf(false) }
                     IconBtn(HIcons.Phone, stringResource(R.string.screen_views), { views = true })
-                    DropdownMenu(expanded = views, onDismissRequest = { views = false }) {
+                    HDropdownMenu(expanded = views, onDismissRequest = { views = false }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.android_view)) }, onClick = {
                             views = false
                             navigate(Routes.VIRTUAL_SCREEN)
@@ -347,7 +367,7 @@ fun ChatScreen(
                 Box {
                     var menu by remember { mutableStateOf(false) }
                     IconBtn(HIcons.More, stringResource(R.string.cd_more), { menu = true })
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    HDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         val s = current
                         val entries = listOf(
                             MenuEntry("复制整个会话为 Markdown",HIcons.Copy) {app.hoshino.harness.ui.components.copyToClipboard(ctx,sessionState.value.items.joinToString("\n\n"){it.markdownText()})},
@@ -556,18 +576,12 @@ fun ChatScreen(
             hasSession = currentId != null,
             onPick = { mode, scope ->
                 showApproval = false
-                if (vm.needsRiskConfirmation(mode)) riskFor = mode to scope else vm.setApprovalMode(mode, scope)
+                vm.setApprovalMode(mode, scope)
             },
             onDismiss = { showApproval = false },
         )
     }
-    riskFor?.let { (mode, scope) ->
-        NoApprovalRiskDialog(
-            scope = scope,
-            onConfirm = { vm.acknowledgeNoApproval(app.hoshino.harness.core.ApprovalModeRules.NO_APPROVAL_ACK_FOREVER); vm.setApprovalMode(mode, scope); riskFor = null },
-            onDismiss = { riskFor = null },
-        )
-    }
+
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -595,7 +609,14 @@ private fun Hero(
         Spacer(Modifier.height(40.dp))
         Box(Modifier.size(88.dp).appear(0), contentAlignment = Alignment.Center) {
             // m2.29：去掉呼吸光晕与阴影（不做华丽渐变）：白卡细描边托住标志。
-            Box(Modifier.size(68.dp).clip(RoundedCornerShape(20.dp)).background(c.surface).border(androidx.compose.ui.unit.Dp.Hairline, c.edge, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
+            val markShape = RoundedCornerShape(20.dp)
+            Box(
+                Modifier.size(68.dp).chatGlass(
+                    markShape, c.accent.copy(alpha = 0.20f), emphasized = true,
+                    original = Modifier.clip(markShape).background(c.surface).border(androidx.compose.ui.unit.Dp.Hairline, c.edge, markShape),
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
                 HoshinoMark(44.dp)
             }
         }
@@ -617,7 +638,7 @@ private fun Hero(
                 trailing = HIcons.ChevronDown,
                 onClick = { open = true },
             )
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            HDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 workspaces.forEach { (id, name) ->
                     DropdownMenuItem(
                         text = { Text(name, style = HoshinoTheme.type.body, color = c.text) },
@@ -769,19 +790,27 @@ fun MessageList(state: app.hoshino.harness.core.SessionState, actions: MessageAc
             }
         }
 
-        // 轮次导航刻度（≥3 轮时显示）；+1 是底部占位行。
-        val userIdx = remember(rows) { rows.mapIndexedNotNull { i, r -> if (r is ChatRow.UserRow) i + 1 else null } }
-        if (userIdx.size >= 3) {
-            Column(
-                Modifier.align(Alignment.CenterEnd).padding(end = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                userIdx.asReversed().forEach { idx ->
-                    Box(
-                        Modifier.size(width = 20.dp, height = 12.dp).clickable { scope.launch { listState.animateScrollToItem(idx) } },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(Modifier.size(width = 10.dp, height = 2.dp).clip(HoshinoShapes.pill).background(c.text3))
+        // Bound composition to the viewport and keep the oldest/newest jump even in very long chats.
+        BoxWithConstraints(Modifier.align(Alignment.CenterEnd).padding(end = 2.dp)) {
+            val capacity = if (maxHeight.value.isFinite()) {
+                ((maxHeight.value + 2f) / 14f).toInt().coerceIn(0, MAX_TURN_JUMPS)
+            } else MAX_TURN_JUMPS
+            val jumps = remember(rows, capacity) { turnJumps(rows, capacity) }
+            if (jumps.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    jumps.forEach { jump ->
+                        key(jump.turnNumber) {
+                            Box(
+                                Modifier.size(width = 20.dp, height = 12.dp)
+                                    .chatGlass(HoshinoShapes.pill, c.surface)
+                                    .clickable(onClickLabel = "跳到第 ${jump.turnNumber} 轮") {
+                                        scope.launch { listState.animateScrollToItem(jump.listIndex) }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(Modifier.size(width = 10.dp, height = 2.dp).clip(HoshinoShapes.pill).background(c.text3))
+                            }
+                        }
                     }
                 }
             }
@@ -829,7 +858,7 @@ private fun AdaptiveDrawer(
 ) {
     if (permanent) {
         Row(Modifier.fillMaxSize()) {
-            Box(Modifier.width(320.dp).fillMaxHeight().background(sheetColor)) { side() }
+            Box(Modifier.width(320.dp).fillMaxHeight().then(if (HoshinoTheme.ambientGlass) Modifier.hoshinoBackdrop() else Modifier.background(sheetColor))) { side() }
             app.hoshino.harness.ui.components.VHairline()
             Box(Modifier.weight(1f).fillMaxHeight()) { content() }
         }
@@ -837,8 +866,8 @@ private fun AdaptiveDrawer(
         drawerState = drawer,
         drawerContent = {
             ModalDrawerSheet(
-                drawerShape = RectangleShape,
-                drawerContainerColor = sheetColor,
+                drawerShape = if (HoshinoTheme.ambientGlass) RoundedCornerShape(topEnd = 26.dp, bottomEnd = 26.dp) else RectangleShape,
+                drawerContainerColor = if (HoshinoTheme.ambientGlass) Color.Transparent else sheetColor,
                 drawerTonalElevation = 0.dp,
                 windowInsets = WindowInsets(0, 0, 0, 0),
             ) { side() }

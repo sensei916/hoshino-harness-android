@@ -2,7 +2,17 @@
 /** 第 n 次重试（0 起）的等待：1s·2^n，±20% 抖动，封顶 20s。 */
 export function backoffMs(attempt: number, random: () => number = Math.random): number {
   const base = Math.min(20_000, 1000 * 2 ** Math.max(0, attempt));
-  return Math.round(base * (0.8 + 0.4 * random()));
+  return Math.min(20_000, Math.round(base * (0.8 + 0.4 * random())));
+}
+/** Undefined means the provider's mandatory wait will not fit the local retry budget. */
+export function retryDelay(attempt: number, remainingMs: number, providerDelay?: number, random?: () => number): number | undefined {
+  const budget = Math.min(20_000, remainingMs);
+  if (!Number.isFinite(budget) || budget < 1) return;
+  if (typeof providerDelay === 'number' && Number.isFinite(providerDelay) && providerDelay > 0) {
+    const required = Math.ceil(providerDelay);
+    return required <= budget ? required : undefined;
+  }
+  return Math.min(backoffMs(attempt, random), budget);
 }
 const WHY: Record<string, string> = {
   rate_limited: '服务商现在访问太挤（限流）',

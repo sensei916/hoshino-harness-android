@@ -7,22 +7,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
 /**
- * What the user explicitly allowed in the "设置手机操作" wizard (mika-gap §2 PL3). Mika silently enables its
- * accessibility service, grants itself WRITE_SECURE_SETTINGS, exempts itself from battery optimisation and
- * turns wireless debugging back on by itself on every Wi-Fi. Hoshino does none of these until the user ticked
- * the item on the consent page; every item starts unticked, and "自动打开无线调试" also needs
- * WRITE_SECURE_SETTINGS. Nothing is ever changed before [confirmed] is true.
+ * The setup wizard records only choices explicitly made by the user.
+ * Hoshino no longer changes the wireless debugging switch; old stored consent cannot turn it back on.
  */
 data class PhoneConsentState(
     /** The user went through the consent page at least once (items below are meaningful only then). */
     val confirmed: Boolean = false,
     /** Helper writes enabled_accessibility_services to add Hoshino's service (skips the restricted-settings dance). */
     val enableAccessibility: Boolean = false,
-    /** pm grant WRITE_SECURE_SETTINGS (only needed for [autoWirelessDebugging]). */
+    /** Opt-in for the existing accessibility service recovery. */
     val writeSecureSettings: Boolean = false,
     /** cmd deviceidle whitelist +pkg: long tasks are not cut by Doze. */
     val batteryExemption: Boolean = false,
-    /** Turn wireless debugging back on (once per Wi-Fi, stops if the system refuses). Default off. */
+    /** Obsolete; kept false for compatibility with existing settings exports. */
     val autoWirelessDebugging: Boolean = false,
     /** Mute apps while they run on the agent display (PLAY_AUDIO app-op, restored afterwards). */
     val muteAgentApps: Boolean = false,
@@ -42,14 +39,12 @@ class PhoneConsent private constructor(private val context: Context) {
     fun allowsAccessibility() = _state.value.confirmed && _state.value.enableAccessibility
     fun allowsWriteSecureSettings() = _state.value.confirmed && _state.value.writeSecureSettings
     fun allowsBatteryExemption() = _state.value.confirmed && _state.value.batteryExemption
-    fun allowsAutoWirelessDebugging() = _state.value.confirmed && _state.value.writeSecureSettings && _state.value.autoWirelessDebugging
 
     private fun load() = PhoneConsentState(
         confirmed = prefs.getBoolean("confirmed", false),
         enableAccessibility = prefs.getBoolean("enableAccessibility", false),
         writeSecureSettings = prefs.getBoolean("writeSecureSettings", false),
         batteryExemption = prefs.getBoolean("batteryExemption", false),
-        autoWirelessDebugging = prefs.getBoolean("autoWirelessDebugging", false),
         muteAgentApps = prefs.getBoolean("muteAgentApps", false),
         allowSelf = prefs.getBoolean("allowSelf", false),
         capsuleAlways = prefs.getBoolean("capsuleAlways", false),
@@ -57,10 +52,10 @@ class PhoneConsent private constructor(private val context: Context) {
 
     @Synchronized
     fun save(s: PhoneConsentState) {
-        val v = if (!s.writeSecureSettings) s.copy(autoWirelessDebugging = false) else s
+        val v = s.copy(autoWirelessDebugging = false)
         prefs.edit().putBoolean("confirmed", v.confirmed).putBoolean("enableAccessibility", v.enableAccessibility)
             .putBoolean("writeSecureSettings", v.writeSecureSettings).putBoolean("batteryExemption", v.batteryExemption)
-            .putBoolean("autoWirelessDebugging", v.autoWirelessDebugging).putBoolean("muteAgentApps", v.muteAgentApps)
+            .remove("autoWirelessDebugging").putBoolean("muteAgentApps", v.muteAgentApps)
             .putBoolean("allowSelf", v.allowSelf).putBoolean("capsuleAlways", v.capsuleAlways).commit()
         _state.value = v
         audit("consent " + listOf("a11y" to v.enableAccessibility, "wss" to v.writeSecureSettings, "battery" to v.batteryExemption, "autoWifiDebug" to v.autoWirelessDebugging, "mute" to v.muteAgentApps, "self" to v.allowSelf).joinToString(",") { "${it.first}=${if (it.second) 1 else 0}" })

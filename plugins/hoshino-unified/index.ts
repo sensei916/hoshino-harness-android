@@ -9,7 +9,7 @@ import { join, relative, resolve, isAbsolute } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import type { Context } from '../../node-host/src/platform.js';
 import { kernel } from './kernel.js';
-import { Drafts, kindFor, opKeyOf, VIRTUAL_SCREEN_TOOL, atomicWrite, type ToolUse } from './core.js';
+import { artifactTarget, Drafts, kindFor, opKeyOf, VIRTUAL_SCREEN_TOOL, atomicWrite, type ToolUse } from './core.js';
 import { Worktrees } from './worktree.js';
 import { CodexAppServer, PROTOCOL } from './codex.js';
 import { downloadVerified } from './executor-setup.js';
@@ -152,13 +152,16 @@ export async function apply(ctx: Context) {
     description: 'Write a long file safely in chunks. begin(path, kind?) → draft_id; append(draft_id, seq, content) adds chunk seq 0,1,2… (a chunk already written is skipped, so a cut-off reply can simply continue); validate checks structure (HTML/SVG tags, JSON, Markdown fences, code brackets) and returns compact error codes; publish validates then atomically replaces the target (nothing is written when it fails); resume shows next seq, the tail and side effects already done; effect(draft_id, key, evidence) records a side effect so it is never repeated; list; discard.',
     parameters: { action: { type: 'string', enum: ['begin', 'append', 'validate', 'publish', 'resume', 'effect', 'list', 'discard'], required: true }, path: { type: 'string' }, kind: { type: 'string', enum: ['html', 'svg', 'json', 'markdown', 'code', 'text'] }, draft_id: { type: 'string' }, seq: { type: 'number' }, content: { type: 'string' }, key: { type: 'string' }, evidence: { type: 'string' }, force: { type: 'boolean', description: 'publish even with structure errors (only when the user asked for it)' } },
     output: text,
-    async execute(args: any) {
+    async execute(args: any, exec) {
       const id = String(args.draft_id ?? '');
+      const isolated = kernel.switches.get('isolationGuard') ? worktrees.forSession(String(exec.agent?.id ?? '')) : undefined;
+      const target = async (path: string) => artifactTarget(isolated?.path ?? workspace,
+        isAbsolute(path) ? path : resolve(workspace, path));
       switch (args.action) {
-        case 'begin': { const target = inWorkspace(String(args.path ?? '')); const m = await drafts.begin(relative(workspace, target), kindFor(target, args.kind)); return JSON.stringify({ draft_id: m.id, target: m.target, kind: m.kind, next_seq: 0 }); }
+        case 'begin': { const path = await target(String(args.path ?? '')); const m = await drafts.begin(relative(workspace, path), kindFor(path, args.kind)); return JSON.stringify({ draft_id: m.id, target: m.target, kind: m.kind, next_seq: 0 }); }
         case 'append': { if (typeof args.content !== 'string' || !Number.isInteger(args.seq)) throw new Error('append needs seq (integer) and content'); const r = await drafts.append(id, args.seq, args.content); return JSON.stringify({ draft_id: id, seq: args.seq, skipped: r.skipped, ...(r.skipped && !r.sameContent ? { warning: 'This seq was already written with different content; the original is kept.' } : {}), next_seq: r.meta.chunks.length }); }
         case 'validate': return JSON.stringify({ draft_id: id, issues: await drafts.validate(id) });
-        case 'publish': { const m = await drafts.meta(id); const r = await drafts.publish(id, inWorkspace(m.target), args.force === true); return JSON.stringify(r.meta.published && !r.already ? { published: m.target, sha256: r.meta.published.sha256, issues: r.issues } : r.already ? { published: m.target, already: true } : { published: false, issues: r.issues, hint: 'Fix with more chunks or discard; the target file was not touched.' }); }
+        case 'publish': { const m = await drafts.meta(id); const r = await drafts.publish(id, await target(m.target), args.force === true); return JSON.stringify(r.meta.published && !r.already ? { published: m.target, sha256: r.meta.published.sha256, issues: r.issues } : r.already ? { published: m.target, already: true } : { published: false, issues: r.issues, hint: 'Fix with more chunks or discard; the target file was not touched.' }); }
         case 'resume': return JSON.stringify(await drafts.resume(id));
         case 'effect': { const r = await drafts.effect(id, String(args.key ?? ''), String(args.evidence ?? '')); return JSON.stringify({ draft_id: id, key: args.key, duplicate: r.duplicate, effects_done: r.meta.effects.map(e => e.key) }); }
         case 'list': return JSON.stringify((await drafts.list()).slice(0, 30).map(m => ({ draft_id: m.id, target: m.target, kind: m.kind, chunks: m.chunks.length, published: !!m.published })));

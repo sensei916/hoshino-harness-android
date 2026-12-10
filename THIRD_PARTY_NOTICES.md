@@ -215,3 +215,9 @@ Copyright 2026 wangzan101
   - `capsule/CapsuleVoice.kt` → `app/.../phone/CapsuleVoice.kt`（普通 View 绘制）
   - 测试：`app/src/test/java/com/wangzan101/mika/voice/{HoldToTalkTest,SegmentsTest,RestartsTest}.kt` → `core-bridge/src/test/java/dev/hoshino/bridge/voice/` 同名文件
 - 离线转写只预留接口（`SpeechChoice.Offline`），本批不引入任何模型或引擎；将来若实现只用开源模型（如 sherpa-onnx + SenseVoice）。
+
+## Liquid Glass UI
+
+- Project: https://github.com/bilalgursen/liquid-glass · pinned source snapshot documented in `vendor/liquid-glass/SOURCE.md`.
+- MIT: Copyright (c) 2026 Bilal Abdullah Gürşen. Upstream includes reference credit for Glisse (MIT, Copyright (c) 2026 Kelvin Zhang) and Glass HQ (MIT, Copyright (c) 2026 Glass HQ). See `licenses/liquid-glass-LICENSE`, `licenses/liquid-glass-Glisse-LICENSE` `licenses/liquid-glass-Glass-HQ-LICENSE`, and `licenses/liquid-glass-studio-LICENSE` (upstream optional cohesion source).
+- The original published component source is kept separately from the app's native renderer. Hoshino uses native ports in its glass material and motion; it does not embed the upstream site's React interface or require WebView for its UI.

@@ -89,16 +89,27 @@ object AgentMedia {
                 runCatching { cm.setTorchMode(id, on) }.fold({ JSONObject().put("ok", true).put("torch", on).put("note", "手电筒会在相机被占用时自动熄灭") }, { fail("手电筒失败：" + (it.message ?: "")) })
             }
             "vibrate" -> {
+                if (ctx.checkSelfPermission(android.Manifest.permission.VIBRATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    return@withContext fail("应用未获系统振动权限")
+                }
                 val v = if (Build.VERSION.SDK_INT >= 31) (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
                     else @Suppress("DEPRECATION") ctx.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
                 if (!v.hasVibrator()) return@withContext fail("这台手机没有振动马达")
                 val arr = body.optJSONArray("pattern")?.let { a -> (0 until a.length()).map { a.optLong(it) } }
                 val pat = MediaSpec.vibratePattern(if (body.has("ms")) body.getLong("ms") else null, arr)
-                v.vibrate(VibrationEffect.createWaveform(pat, -1))
+                if (!vibrateIfPermitted(ctx, v, pat)) return@withContext fail("应用未获系统振动权限")
                 JSONObject().put("ok", true).put("total_ms", pat.sum())
             }
             else -> speak(ctx, body)
         }
+    }
+
+    // The app does not request new privileges. The call is guarded at this boundary
+    // because lint otherwise treats the missing manifest declaration as unconditional.
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun vibrateIfPermitted(ctx: Context, vibrator: Vibrator, pattern: LongArray): Boolean {
+        if (ctx.checkSelfPermission(android.Manifest.permission.VIBRATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
+        return runCatching { vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1)) }.isSuccess
     }
 
     private suspend fun speak(ctx: Context, body: JSONObject): JSONObject {

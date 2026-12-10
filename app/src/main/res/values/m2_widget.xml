@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="m2_widget_brand" translatable="false">HOSHINO</string>
+    <string name="m2_widget_description">查看任务和待审批数量；打开应用核对详情后再允许。</string>
+    <string name="m2_widget_private">打开应用查看状态</string>
+    <string name="m2_widget_unknown">等待同步状态</string>
+    <string name="m2_widget_counts">待审 %1$d · 运行 %2$d</string>
+    <string name="m2_widget_pending">待审 %1$d</string>
+    <string name="m2_widget_running">运行中 %1$d</string>
+    <string name="m2_widget_idle">当前没有运行中的任务</string>
+    <string name="m2_widget_connecting">正在连接内核</string>
+    <string name="m2_widget_offline">内核未连接</string>
+    <string name="m2_widget_first">查看首项审批</string>
+    <string name="m2_widget_review">查看审批</string>
+    <string name="m2_widget_open">打开应用</string>
+    <string name="m2_widget_new">新建任务</string>
+    <string name="m2_widget_deny">拒绝此项</string>
+    <color name="m2_widget_surface">#F8F9F6</color>
+    <color name="m2_widget_text">#16251F</color>
+    <color name="m2_widget_secondary_text">#415A50</color>
+    <color name="m2_widget_primary">#165346</color>
+    <color name="m2_widget_on_primary">#FFFFFF</color>
+    <color name="m2_widget_secondary">#E3EAE3</color>
+    <color name="m2_widget_ripple">#408F9B92</color>
+</resources>

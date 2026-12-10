@@ -1,5 +1,6 @@
 package app.hoshino.harness.assistant
 
+import app.hoshino.harness.appearance.NativeViewGlass
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -74,7 +75,14 @@ private class ScreenAssistantSession(context: Context) : VoiceInteractionSession
             addView(screenButton)
             backgroundButton = Button(context).apply { text = "用后台虚拟屏继续"; setOnClickListener { deliver(includeImage = preview.image != null, background = true) } }
             addView(backgroundButton)
-            addView(Button(context).apply { text = "打开对话"; setOnClickListener { deliver(includeImage = false, background = false) } })
+            val openChat = Button(context).apply { text = "打开对话"; setOnClickListener { deliver(includeImage = false, background = false) } }
+            addView(openChat)
+            NativeViewGlass.from(context)?.let { theme ->
+                theme.panel(this)
+                heading.setTextColor(theme.body)
+                details.setTextColor(theme.secondaryText)
+                listOf(screenButton, backgroundButton, openChat).forEach(theme::control)
+            }
             renderHint()
         }
     }

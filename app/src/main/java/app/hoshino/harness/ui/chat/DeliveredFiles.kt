@@ -24,6 +24,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.hoshino.harness.core.*
 import app.hoshino.harness.ui.components.*
 import app.hoshino.harness.ui.theme.HoshinoTheme
+import app.hoshino.harness.ui.theme.hoshinoBackdrop
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -39,6 +40,7 @@ fun DeliveredFiles(files: List<DeliveredFile>) {
         key(row.id) {
             var preview by remember(row.id) { mutableStateOf(false) }
             var fullscreen by remember(row.id) { mutableStateOf(false) }
+            var offlinePreview by remember(row.id) { mutableStateOf(false) }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).hairlineCard(HoshinoTheme.colors.surface, HoshinoTheme.colors.line).padding(12.dp)) {
                 Text(row.name, style = HoshinoTheme.type.bodyMedium, color = HoshinoTheme.colors.text)
                 Text("${row.bytes / 1024} KB · ${row.name.substringAfterLast('.', "文件").uppercase()}", style = HoshinoTheme.type.caption, color = HoshinoTheme.colors.text3)
@@ -50,10 +52,19 @@ fun DeliveredFiles(files: List<DeliveredFile>) {
                 }
             }
             if (preview && client != null) HSheet(onDismiss = { preview = false }, title = row.name) {
-                if (FullscreenPreview.supports(row.name)) HButton("全屏查看", { preview = false; fullscreen = true }, compact = true)
+                if (FullscreenPreview.supports(row.name)) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (OfflinePreviewDocument.supports(row.name)) {
+                        HButton("离线播放", { preview = false; offlinePreview = true }, compact = true)
+                    }
+                    HButton("全屏查看", { preview = false; fullscreen = true }, compact = true)
+                }
                 FilePreview(client, row)
             }
             if (fullscreen && client != null) FullscreenFilePreview(client, row) { fullscreen = false }
+            if (offlinePreview && client != null) {
+                val file = remember(row.path) { runCatching { client.m2.workspaceFile(row.path) }.getOrNull() }
+                OfflineArtifactPreview(file) { offlinePreview = false }
+            }
         }
     }
 }
@@ -79,9 +90,43 @@ private fun FilePreview(client: DshHarnessClient, row: DeliveredFile) {
         }
         "mp4", "webm" -> AndroidView(factory = { android.widget.VideoView(it).apply { setVideoURI(AppMedia(context).uri(file)); setMediaController(android.widget.MediaController(it).also { c -> c.setAnchorView(this) }); start() } }, modifier = Modifier.fillMaxWidth().height(300.dp))
         "mp3", "wav", "m4a", "flac" -> {
-            var player by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
-            DisposableEffect(Unit) { onDispose { player?.release() } }
-            HButton("播放 / 暂停", { if (player == null) player = android.media.MediaPlayer.create(context, AppMedia(context).uri(file)); player?.let { if (it.isPlaying) it.pause() else it.start() } })
+            var player by remember(file.path) { mutableStateOf<android.media.MediaPlayer?>(null) }
+            var sessionId by remember(file.path) { mutableStateOf<Int?>(null) }
+            val tuning = remember(context) { app.hoshino.harness.audio.TuningMaster.of(context) }
+            DisposableEffect(file.path) { onDispose {
+                sessionId?.let(tuning::unregisterOwned)
+                player?.let { runCatching { it.release() } }
+            } }
+            HButton("播放 / 暂停", {
+                runCatching {
+                    if (player == null) player = android.media.MediaPlayer.create(context, AppMedia(context).uri(file))?.also { media ->
+                        val ownedId = media.audioSessionId
+                        sessionId = ownedId
+                        media.setOnCompletionListener { tuning.unregisterOwned(ownedId) }
+                        runCatching {
+                            media.addOnRoutingChangedListener({ route ->
+                                runCatching { tuning.ownedRouteChanged(ownedId, route.routedDevice?.type) }
+                            }, android.os.Handler(android.os.Looper.getMainLooper()))
+                        }
+                    }
+                    player?.let { media ->
+                        val ownedId = sessionId
+                        if (media.isPlaying) {
+                            media.pause()
+                            ownedId?.let(tuning::unregisterOwned)
+                        } else {
+                            ownedId?.let { runCatching { tuning.registerOwned(it) } }
+                            media.start()
+                            ownedId?.let { runCatching { tuning.ownedRouteChanged(it, media.routedDevice?.type) } }
+                        }
+                    }
+                }.onFailure {
+                    sessionId?.let(tuning::unregisterOwned)
+                    player?.let { runCatching { it.release() } }
+                    player = null
+                    sessionId = null
+                }
+            })
         }
         else -> {
             val text by produceState<String?>(null, file.path) { value = withContext(Dispatchers.IO) { PreviewDecoder.text(file) } }
@@ -180,7 +225,7 @@ private fun FullscreenFilePreview(client: DshHarnessClient, row: DeliveredFile, 
                 }
                 else -> {
                     val text by produceState<String?>(null, file.path) { value = withContext(Dispatchers.IO) { PreviewDecoder.text(file) } }
-                    Box(Modifier.fillMaxSize().background(HoshinoTheme.colors.surface).statusBarsPadding().padding(top = 48.dp)) {
+                    Box(Modifier.fillMaxSize().then(if (HoshinoTheme.ambientGlass) Modifier.hoshinoBackdrop() else Modifier.background(HoshinoTheme.colors.surface)).statusBarsPadding().padding(top = 48.dp)) {
                         text?.let { SelectionContainer { Text(it, style = HoshinoTheme.type.code, color = HoshinoTheme.colors.text, modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) } }
                             ?: ShimmerText("正在读取…", HoshinoTheme.type.caption)
                     }

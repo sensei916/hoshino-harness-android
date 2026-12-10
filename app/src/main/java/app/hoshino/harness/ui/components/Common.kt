@@ -1,5 +1,10 @@
 package app.hoshino.harness.ui.components
 
+import app.hoshino.harness.appearance.LiquidSurface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -7,11 +12,15 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import app.hoshino.harness.ui.theme.HoshinoMotion
@@ -27,6 +36,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +64,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -65,9 +78,11 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +92,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -96,7 +113,11 @@ import androidx.compose.ui.unit.dp
 import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoShapes
 import app.hoshino.harness.ui.theme.HoshinoTheme
+import app.hoshino.harness.ui.theme.glassSurface
+import app.hoshino.harness.ui.theme.hoshinoBackdrop
+import app.hoshino.harness.ui.theme.relayGlassWindowLight
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------- 品牌
 
@@ -168,19 +189,29 @@ fun VHairline(modifier: Modifier = Modifier, color: Color = HoshinoTheme.colors.
 }
 
 /** 卡片：surface + 1px 发丝线 + 圆角（m2.21：18 圆角，细线更淡）。 */
+@Composable
 fun Modifier.hairlineCard(
     bg: Color,
     line: Color,
     shape: androidx.compose.ui.graphics.Shape = HoshinoShapes.card,
-): Modifier = this.clip(shape).background(bg).border(androidx.compose.ui.unit.Dp.Hairline, line, shape)
+): Modifier {
+    if (!HoshinoTheme.ambientGlass) return clip(shape).background(bg).border(Dp.Hairline, line, shape)
+    val c = HoshinoTheme.colors
+    // Keep caller-supplied warning, danger and selection outlines instead of replacing them with neutral chrome.
+    val glass = glassSurface(shape, bg, emphasized = line == c.accent)
+    return if (line == c.line || line == c.edge) glass else glass.border(1.dp, line, shape)
+}
 
 /**
  * 卡片底（Mika cardSurface）：浅色下白底 + 极淡双层阴影 + 细描边；深色下只有描边。
  * 阴影只画一次（graphicsLayer 的 shadow），不随滚动重组。
  */
-fun Modifier.cardSurface(c: app.hoshino.harness.ui.theme.HoshinoColors, shape: androidx.compose.ui.graphics.Shape = HoshinoShapes.card, elevated: Boolean = true): Modifier =
-    (if (elevated && c.shadow.alpha > 0f) this.shadow(6.dp, shape, clip = false, ambientColor = c.shadow.copy(alpha = 0.06f), spotColor = c.shadow.copy(alpha = 0.06f)) else this)
-        .clip(shape).background(c.surface).border(androidx.compose.ui.unit.Dp.Hairline, c.edge, shape)
+@Composable
+fun Modifier.cardSurface(c: app.hoshino.harness.ui.theme.HoshinoColors, shape: androidx.compose.ui.graphics.Shape = HoshinoShapes.card, elevated: Boolean = true): Modifier {
+    if (HoshinoTheme.ambientGlass) return glassSurface(shape, c.surface, emphasized = elevated)
+    return (if (elevated && c.shadow.alpha > 0f) this.shadow(6.dp, shape, clip = false, ambientColor = c.shadow.copy(alpha = 0.06f), spotColor = c.shadow.copy(alpha = 0.06f)) else this)
+        .clip(shape).background(c.surface).border(Dp.Hairline, c.edge, shape)
+}
 
 @Composable
 fun HCard(
@@ -190,12 +221,18 @@ fun HCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = HoshinoTheme.colors
+    val glass = HoshinoTheme.ambientGlass
     val interaction = remember { MutableInteractionSource() }
+    val focused = if (glass && onClick != null) interaction.collectIsFocusedAsState().value else false
     Column(
         modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.pressScale(interaction) else Modifier)
-            .cardSurface(c)
+            .then(when {
+                glass && onClick != null -> Modifier.liquidControlSurface(HoshinoShapes.card, interaction, c.surface, field = true)
+                onClick != null -> Modifier.pressScale(interaction).cardSurface(c)
+                else -> Modifier.cardSurface(c)
+            })
+            .then(if (focused) Modifier.border(1.5.dp, c.accent, HoshinoShapes.card) else Modifier)
             .then(if (onClick != null) Modifier.clickable(interaction, LocalIndication.current, onClick = onClick) else Modifier)
             .padding(contentPadding),
         content = content,
@@ -218,15 +255,24 @@ fun IconBtn(
     enabled: Boolean = true,
     iconSize: Dp = 20.dp,
 ) {
+    val c = HoshinoTheme.colors
+    val glass = HoshinoTheme.ambientGlass
     val interaction = remember { MutableInteractionSource() }
+    val focused = if (glass && enabled) interaction.collectIsFocusedAsState().value else false
     Box(
         modifier
-            .size(44.dp)
-            .pressScale(interaction, 0.88f)
+            .size(if (glass) 48.dp else 44.dp)
+            .then(if (glass) Modifier else Modifier.pressScale(interaction, 0.88f))
             .clip(CircleShape)
             .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
+        if (glass) {
+            // Inset visual lens, larger native clickable bounds; adjacent controls don't fuse.
+            Box(Modifier.size(38.dp).liquidControlSurface(CircleShape, interaction, if (enabled) c.fill else c.surface, enabled = enabled, pull = true)
+                .then(if (focused) Modifier.border(1.5.dp, c.accent, CircleShape) else Modifier))
+
+        }
         Icon(icon, contentDescription, Modifier.size(iconSize), tint = if (enabled) tint else tint.copy(alpha = 0.35f))
     }
 }
@@ -254,19 +300,39 @@ fun HButton(
         BtnStyle.Danger -> c.danger to c.onAccent
         BtnStyle.DangerSoft -> c.dangerSoft to c.danger
     }
+    val glass = HoshinoTheme.ambientGlass
+    val solid = style == BtnStyle.Primary || style == BtnStyle.Accent || style == BtnStyle.Danger
+    val solidBase = if (glass && style == BtnStyle.Danger) glassDangerBase(bg, c.isDark) else bg
+    val tint = when {
+        !glass -> if (enabled) fg else fg.copy(alpha = 0.5f)
+        !enabled -> c.text2.copy(alpha = 0.72f)
+        solid -> glassOnSolid(solidBase)
+        style == BtnStyle.DangerSoft -> glassDangerBase(fg, c.isDark)
+        else -> fg
+    }
     val interaction = remember { MutableInteractionSource() }
+    val focused = if (glass && enabled) interaction.collectIsFocusedAsState().value else false
     Row(
         modifier
-            .heightIn(min = if (compact) 36.dp else 48.dp)
-            .pressScale(interaction)
-            .clip(HoshinoShapes.pill)
-            .background(if (enabled) bg else bg.copy(alpha = bg.alpha * 0.4f))
+            .heightIn(min = if (glass || !compact) 48.dp else 36.dp)
+            .then(if (glass) Modifier else Modifier.pressScale(interaction))
+            .then(if (glass) {
+                val layer = when {
+                    !enabled -> c.fill
+                    solid -> solidBase
+                    style == BtnStyle.DangerSoft -> c.dangerSoft
+                    else -> c.surface
+                }
+                // Solid accents keep a stable, contrast-safe base through the reflective overlay.
+                (if (enabled && solid) Modifier.background(solidBase, HoshinoShapes.pill) else Modifier)
+                    .liquidControlSurface(HoshinoShapes.pill, interaction, layer, emphasized = enabled && solid, enabled = enabled, pull = true)
+            } else Modifier.clip(HoshinoShapes.pill).background(if (enabled) bg else bg.copy(alpha = bg.alpha * 0.4f)))
+            .then(if (focused) Modifier.border(1.5.dp, if (solid) tint else c.accent, HoshinoShapes.pill) else Modifier)
             .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = if (compact) 16.dp else 22.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        val tint = if (enabled) fg else fg.copy(alpha = 0.5f)
         if (icon != null) {
             Icon(icon, null, Modifier.size(if (compact) 15.dp else 17.dp), tint = tint)
             Spacer(Modifier.width(6.dp))
@@ -279,6 +345,13 @@ fun HButton(
         )
     }
 }
+
+/** Choose the legible pole of the actual tint, including user accent overrides. */
+private fun glassOnSolid(tint: Color): Color = if (tint.luminance() > 0.179f) Color.Black else Color.White
+
+/** Danger red sits near the legibility crossover. Give its glossy bevel more contrast headroom. */
+private fun glassDangerBase(tint: Color, dark: Boolean): Color =
+    lerp(tint, if (dark) Color.White else Color.Black, 0.19f)
 
 /** 胶囊（快捷入口、筛选、选择器）：浅填充底，选中为淡强调底；无描边。 */
 @Composable
@@ -295,12 +368,18 @@ fun Pill(
     val fg = color ?: if (selected) c.accent else c.text2
     val interaction = remember { MutableInteractionSource() }
     val bg by animateColorAsState(if (selected) c.accentSoft else c.fill, HoshinoMotion.tween(HoshinoTheme.motion), label = "pill")
+    val glass = HoshinoTheme.ambientGlass
+    val focused = if (glass && onClick != null) interaction.collectIsFocusedAsState().value else false
     Row(
         modifier
-            .heightIn(min = 34.dp)
-            .then(if (onClick != null) Modifier.pressScale(interaction) else Modifier)
-            .clip(HoshinoShapes.pill)
-            .background(bg)
+            .heightIn(min = if (glass && onClick != null) 48.dp else 34.dp)
+            .then(if (!glass && onClick != null) Modifier.pressScale(interaction) else Modifier)
+            .then(when {
+                glass && onClick != null -> Modifier.liquidControlSurface(HoshinoShapes.pill, interaction, bg, emphasized = selected)
+                glass -> Modifier.glassSurface(HoshinoShapes.pill, bg, emphasized = selected)
+                else -> Modifier.clip(HoshinoShapes.pill).background(bg)
+            })
+            .then(if (focused) Modifier.border(1.5.dp, c.accent, HoshinoShapes.pill) else Modifier)
             .then(if (onClick != null) Modifier.clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -322,7 +401,8 @@ fun Pill(
 fun Tag(text: String, color: Color = HoshinoTheme.colors.text2, bg: Color = HoshinoTheme.colors.fill, modifier: Modifier = Modifier) {
     Text(
         text,
-        modifier.clip(HoshinoShapes.pill).background(bg).padding(horizontal = 8.dp, vertical = 2.dp),
+        (if (HoshinoTheme.ambientGlass) modifier.glassSurface(HoshinoShapes.pill, bg)
+        else modifier.clip(HoshinoShapes.pill).background(bg)).padding(horizontal = 8.dp, vertical = 2.dp),
         style = HoshinoTheme.type.footnote.copy(fontWeight = FontWeight.Medium),
         color = color,
         maxLines = 1,
@@ -336,13 +416,24 @@ fun StatusDot(color: Color, modifier: Modifier = Modifier, size: Dp = 7.dp) {
 
 /** iOS 式开关：强调色轨道、白色圆钮、关时浅灰轨道无描边。 */
 @Composable
-fun HSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
+fun HSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) =
+    renderSwitch(checked, onCheckedChange, enabled, settingsThumb = false)
+
+@Composable
+internal fun HSettingsSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) =
+    renderSwitch(checked, onCheckedChange, enabled, settingsThumb = true)
+
+@Composable
+private fun renderSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean, settingsThumb: Boolean) {
     val c = HoshinoTheme.colors
+    if (settingsThumb && HoshinoTheme.allowsLiquid(LiquidSurface.SettingsThumb)) {
+        LiquidSwitch(checked, onCheckedChange, enabled)
+        return
+    }
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         enabled = enabled,
-        thumbContent = null,
         colors = SwitchDefaults.colors(
             checkedThumbColor = Color.White,
             checkedTrackColor = c.accent,
@@ -360,33 +451,58 @@ fun HSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boole
 @Composable
 fun HCheckbox(checked: Boolean, onCheckedChange: (Boolean) -> Unit, danger: Boolean = false) {
     val c = HoshinoTheme.colors
-    Checkbox(
+    val tint = if (danger) c.danger else c.accent
+    if (HoshinoTheme.ambientGlass) {
+        val lensTint = if (danger) glassDangerBase(tint, c.isDark) else tint
+        // Decorative inset only: Material owns the entire checkbox hit target, role and toggle state.
+        Box(contentAlignment = Alignment.Center) {
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
+            Box(Modifier.size(22.dp)
+                .then(if (checked) Modifier.background(lensTint, shape) else Modifier)
+                .glassSurface(shape, if (checked) lensTint else c.surface, emphasized = checked))
+            Checkbox(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = CheckboxDefaults.colors(
+                    checkedColor = Color.Transparent,
+                    uncheckedColor = c.text2,
+                    checkmarkColor = glassOnSolid(lensTint),
+                ),
+            )
+        }
+    } else Checkbox(
         checked = checked,
         onCheckedChange = onCheckedChange,
         colors = CheckboxDefaults.colors(
-            checkedColor = if (danger) c.danger else c.accent,
+            checkedColor = tint,
             uncheckedColor = c.text3,
             checkmarkColor = c.onAccent,
         ),
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HSlider(value: Float, onValueChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>, steps: Int = 0) {
+fun HSlider(value: Float, onValueChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>, steps: Int = 0) =
+    renderSlider(value, onValueChange, range, steps, settingsThumb = false)
+
+@Composable
+internal fun HSettingsSlider(value: Float, onValueChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>, steps: Int = 0) =
+    renderSlider(value, onValueChange, range, steps, settingsThumb = true)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun renderSlider(value: Float, onValueChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>, steps: Int, settingsThumb: Boolean) {
     val c = HoshinoTheme.colors
-    Slider(
-        value = value,
-        onValueChange = onValueChange,
-        valueRange = range,
-        steps = steps,
-        colors = SliderDefaults.colors(
-            thumbColor = c.text,
-            activeTrackColor = c.accent,
-            inactiveTrackColor = c.surface2,
-            activeTickColor = c.onAccent,
-            inactiveTickColor = c.text3,
-        ),
+    val colors = SliderDefaults.colors(
+        thumbColor = c.text,
+        activeTrackColor = c.accent,
+        inactiveTrackColor = c.surface2,
+        activeTickColor = c.onAccent,
+        inactiveTickColor = c.text3,
     )
+    if (settingsThumb && HoshinoTheme.allowsLiquid(LiquidSurface.SettingsThumb)) LiquidRangeSlider(value, onValueChange, range, steps)
+    else Slider(value = value, onValueChange = onValueChange, valueRange = range, steps = steps, colors = colors)
 }
 
 /** 细进度条 */
@@ -427,33 +543,48 @@ fun <T> Segmented(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    liquidSelection: Boolean = false,
+    glassTrackTone: Color? = null,
 ) {
     val c = HoshinoTheme.colors
     val motion = HoshinoTheme.motion
     val index = options.indexOf(selected).coerceAtLeast(0)
+    val glass = liquidSelection && HoshinoTheme.allowsLiquid(LiquidSurface.ThemeSelection)
     BoxWithConstraints(
-        modifier
-            .clip(RoundedSmall)
-            .background(c.fill)
-            .padding(3.dp),
+        (if (glass) modifier.selectableGroup().clip(HoshinoShapes.pill).background(glassTrackTone ?: c.fill)
+        else modifier.clip(RoundedSmall).background(c.fill)).padding(3.dp),
     ) {
         val n = options.size.coerceAtLeast(1)
         val w = maxWidth / n
-        val x by animateDpAsState(w * index, HoshinoMotion.spring(motion, stiffness = Spring.StiffnessMedium), label = "seg")
-        if (options.isNotEmpty()) Box(
-            Modifier.matchParentSize().wrapContentWidth(Alignment.Start).offset(x = x).width(w)
-                .shadow(if (c.isDark) 0.dp else 1.5.dp, RoundedThumb, clip = false, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
-                .clip(RoundedThumb).background(if (c.isDark) c.surface2 else c.surface),
-        )
-        Row {
-            options.forEach { o ->
+        val tabSources = if (glass) remember(n) { List(n) { MutableInteractionSource() } } else emptyList()
+        val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
+        val touch = if (glass) rememberLiquidTabTouch(tabSources, index, w.value, enabled) else null
+        val travel = if (glass) rememberLiquidTabFlight((w * index).value, w.value, enabled = enabled, followState = touch?.follow) else null
+        if (options.isNotEmpty()) {
+            if (glass) {
+                Box(Modifier.matchParentSize().selectiveTabRim(n, index, isLtr, enabled, glassTrackTone) { travel?.value })
+            } else {
+                val x by animateDpAsState(w * index, HoshinoMotion.spring(motion, stiffness = Spring.StiffnessMedium), label = "seg")
+                Box(
+                    Modifier.matchParentSize().wrapContentWidth(Alignment.Start).offset(x = x).width(w)
+                        .shadow(if (c.isDark) 0.dp else 1.5.dp, RoundedThumb, clip = false, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
+                        .clip(RoundedThumb).background(if (c.isDark) c.surface2 else c.surface),
+                )
+            }
+        }
+        Row(touch?.modifier ?: Modifier) {
+            options.forEachIndexed { i, o ->
                 val sel = o == selected
                 Box(
                     Modifier
                         .weight(1f)
-                        .heightIn(min = 34.dp)
-                        .clip(RoundedThumb)
-                        .clickable(enabled = enabled, role = Role.Tab) { onSelect(o) }
+                        .heightIn(min = if (glass) 48.dp else 34.dp)
+                        .clip(if (glass) HoshinoShapes.pill else RoundedThumb)
+                        .then(if (glass) Modifier.selectable(
+                            selected = sel, enabled = enabled, role = Role.Tab,
+                            interactionSource = tabSources[i], indication = LocalIndication.current,
+                        ) { onSelect(o) }
+                              else Modifier.clickable(enabled = enabled, role = Role.Tab) { onSelect(o) })
                         .padding(horizontal = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -493,6 +624,10 @@ fun HTextField(
 ) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
+    val glass = HoshinoTheme.ambientGlass
+    // Upstream GlassInput is a pill at its single-line height; the original
+    // and multiline editor keep their existing corner and caret geometry.
+    val fieldShape = if (glass && singleLine) HoshinoShapes.pill else HoshinoShapes.small
     var reveal by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth()) {
         if (label != null) {
@@ -502,24 +637,27 @@ fun HTextField(
         val focus = remember { MutableInteractionSource() }
         val focused by focus.collectIsFocusedAsState()
         val ring by animateColorAsState(if (focused) c.accent.copy(alpha = 0.7f) else Color.Transparent, HoshinoMotion.tween(HoshinoTheme.motion), label = "field-ring")
+        val placeholderText: @Composable () -> Unit = {
+            Text(placeholder, style = if (mono) t.code else t.body, color = if (glass) c.text2 else c.text3,
+                maxLines = if (singleLine) 1 else 4, overflow = TextOverflow.Ellipsis)
+        }
         Row(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .clip(HoshinoShapes.small)
-                .background(c.fill)
-                .border(1.5.dp, ring, HoshinoShapes.small)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .then(if (glass) Modifier.liquidControlSurface(fieldShape, focus, c.fill, emphasized = focused, field = true)
+                    else Modifier.clip(HoshinoShapes.small).background(c.fill))
+                .border(1.5.dp, ring, fieldShape)
+                .padding(horizontal = 14.dp, vertical = if (glass) 0.dp else 12.dp),
             verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
         ) {
             if (leading != null) {
-                HIcon(leading, size = 18.dp, tint = c.text3)
+                HIcon(leading, modifier = if (glass && !singleLine) Modifier.padding(top = 12.dp) else Modifier,
+                    size = 18.dp, tint = c.text3)
                 Spacer(Modifier.width(8.dp))
             }
             Box(Modifier.weight(1f)) {
-                if (value.isEmpty()) {
-                    Text(placeholder, style = if (mono) t.code else t.body, color = c.text3, maxLines = if (singleLine) 1 else 4, overflow = TextOverflow.Ellipsis)
-                }
+                if (!glass && value.isEmpty()) placeholderText()
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
@@ -530,12 +668,32 @@ fun HTextField(
                     visualTransformation = if (password && !reveal) PasswordVisualTransformation() else VisualTransformation.None,
                     keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType),
                     interactionSource = focus,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().then(
+                        if (glass && label != null) Modifier.semantics { contentDescription = label } else Modifier,
+                    ),
+                    decorationBox = { innerTextField ->
+                        if (glass) {
+                            // Keep the whole field pad inside BasicTextField's native focus and gesture target.
+                            Box(
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 12.dp),
+                                contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+                            ) {
+                                if (value.isEmpty()) placeholderText()
+                                innerTextField()
+                            }
+                        } else innerTextField()
+                    },
                 )
             }
             if (password) {
                 Spacer(Modifier.width(8.dp))
-                Box(Modifier.size(24.dp).clip(CircleShape).clickable { reveal = !reveal }, contentAlignment = Alignment.Center) {
+                if (glass) IconBtn(
+                    if (reveal) HIcons.EyeOff else HIcons.Eye,
+                    if (reveal) "隐藏密码" else "显示密码",
+                    onClick = { reveal = !reveal },
+                    tint = c.text2,
+                    iconSize = 18.dp,
+                ) else Box(Modifier.size(24.dp).clip(CircleShape).clickable { reveal = !reveal }, contentAlignment = Alignment.Center) {
                     HIcon(if (reveal) HIcons.EyeOff else HIcons.Eye, size = 18.dp, tint = c.text3)
                 }
             }
@@ -571,7 +729,9 @@ fun tileTint(@Suppress("UNUSED_PARAMETER") key: String): Color = Color.Unspecifi
 @Composable
 fun IconTile(icon: ImageVector, tint: Color, modifier: Modifier = Modifier, size: Dp = 30.dp) {
     val c = HoshinoTheme.colors
-    Box(modifier.size(size).clip(HoshinoShapes.tile).background(c.fill), contentAlignment = Alignment.Center) {
+    val surface = if (HoshinoTheme.ambientGlass) Modifier.glassSurface(HoshinoShapes.tile, c.fill)
+        else Modifier.clip(HoshinoShapes.tile).background(c.fill)
+    Box(modifier.size(size).then(surface), contentAlignment = Alignment.Center) {
         Icon(icon, null, Modifier.size(size * 0.6f), tint = if (tint == Color.Unspecified) c.accent else tint)
     }
 }
@@ -591,15 +751,15 @@ fun ListRow(
 ) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
+    val interactive = onClick != null || onLongClick != null
+    val rowActions = if (!interactive) Modifier else if (HoshinoTheme.ambientGlass) {
+        Modifier.glassClickableRow(onClick = onClick ?: {}, onLongClick = onLongClick)
+    } else Modifier.longPressClickable(onClick = onClick ?: {}, onLongClick = onLongClick)
     Row(
         modifier
             .fillMaxWidth()
             .heightIn(min = 54.dp)
-            .then(
-                if (onClick != null || onLongClick != null) {
-                    Modifier.longPressClickable(onClick = onClick ?: {}, onLongClick = onLongClick)
-                } else Modifier,
-            )
+            .then(rowActions)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -660,8 +820,13 @@ fun PageScaffold(
     val collapsePx = with(density) { 44.dp.toPx() }
     // 不可滚动的页面没有大标题，顶栏直接显示小标题。
     val progress: () -> Float = if (scrollable) { { (scroll.value / collapsePx).coerceIn(0f, 1f) } } else { { 1f } }
-    Column(modifier.fillMaxSize().background(c.bg).statusBarsPadding()) {
-        Box(Modifier.fillMaxWidth().height(52.dp)) {
+    Column(modifier.fillMaxSize().hoshinoBackdrop().statusBarsPadding()) {
+        Box(
+            Modifier.fillMaxWidth().height(52.dp).then(
+                if (HoshinoTheme.ambientGlass) Modifier.glassSurface(HoshinoShapes.sheet, c.surface)
+                else Modifier,
+            ),
+        ) {
             Row(Modifier.fillMaxSize().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn(HIcons.Back, "返回", onBack)
                 Spacer(Modifier.weight(1f))
@@ -706,8 +871,8 @@ fun EmptyState(title: String, modifier: Modifier = Modifier, subtitle: String? =
             } else null
             Box(
                 Modifier.size(76.dp).graphicsLayer { translationY = (float?.value ?: 0f) * 3.dp.toPx() }
-                    .clip(CircleShape)
-                    .background(c.fill),
+                    .then(if (HoshinoTheme.ambientGlass) Modifier.glassSurface(CircleShape, c.fill)
+                        else Modifier.clip(CircleShape).background(c.fill)),
                 contentAlignment = Alignment.Center,
             ) {
                 HIcon(icon, size = 32.dp, tint = c.accent)
@@ -728,32 +893,58 @@ fun EmptyState(title: String, modifier: Modifier = Modifier, subtitle: String? =
 fun HSheet(
     onDismiss: () -> Unit,
     title: String? = null,
+    topChrome: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = HoshinoTheme.colors
+    val glass = HoshinoTheme.ambientGlass
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
         shape = HoshinoShapes.sheet,
-        containerColor = c.surface,
+        containerColor = if (glass) Color.Transparent else c.surface,
         contentColor = c.text,
         tonalElevation = 0.dp,
         scrimColor = Color.Black.copy(alpha = if (c.isDark) 0.6f else 0.32f),
-        dragHandle = {
-            Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 38.dp, height = 5.dp).clip(HoshinoShapes.pill).background(c.text3.copy(alpha = 0.45f)))
-        },
+        dragHandle = if (glass) null else topChrome ?: { HSheetHandle() },
     ) {
-        // m2.22：面板内容在弹层上滑时再淡入上移一小段（错峰感），只动 graphicsLayer。
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp).appear(distance = 10.dp)) {
+        val body: @Composable ColumnScope.() -> Unit = {
             if (title != null) {
                 Text(title, style = HoshinoTheme.type.headline, color = c.text, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).semantics { heading() })
             }
             content()
         }
+        // Draw the glass in the translated sheet content, not outside Material's anchored drag modifier.
+        if (glass) {
+            Column(Modifier.fillMaxWidth()
+                .relayGlassWindowLight()
+                .glassSurface(HoshinoShapes.sheet, c.surface, emphasized = true)
+                .navigationBarsPadding().padding(bottom = 12.dp),
+            ) {
+                Box(Modifier.align(Alignment.CenterHorizontally).semantics {
+                    dismiss("关闭底部面板") {
+                        scope.launch { state.hide() }.invokeOnCompletion { if (!state.isVisible) onDismiss() }
+                        true
+                    }
+                }) { HSheetHandle() }
+                Column(Modifier.fillMaxWidth().appear(distance = 10.dp), content = body)
+            }
+        } else {
+            // m2.22：面板内容在弹层上滑时再淡入上移一小段（错峰感），只动 graphicsLayer。
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp).appear(distance = 10.dp), content = body)
+        }
     }
 }
 
+@Composable
+private fun HSheetHandle() {
+    val c = HoshinoTheme.colors
+    Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 38.dp, height = 5.dp).clip(HoshinoShapes.pill).background(c.text3.copy(alpha = 0.45f)))
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HDialog(
     title: String,
@@ -766,6 +957,38 @@ fun HDialog(
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     val c = HoshinoTheme.colors
+    if (HoshinoTheme.ambientGlass) {
+        BasicAlertDialog(onDismissRequest = onDismiss) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 440.dp)
+                    .fillMaxWidth()
+                    .relayGlassWindowLight()
+                    .liquidDialogEnter()
+                    .glassSurface(HoshinoShapes.large, c.surface, emphasized = true)
+                    .padding(24.dp),
+            ) {
+                Text(title, style = HoshinoTheme.type.headline, color = if (danger) c.danger else c.text,
+                    modifier = Modifier.semantics { heading() })
+                Spacer(Modifier.height(12.dp))
+                CompositionLocalProvider(LocalContentColor provides c.text) {
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+                }
+                Spacer(Modifier.height(16.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (dismissText.isNotEmpty()) HButton(dismissText, onDismiss, style = BtnStyle.Ghost, compact = true)
+                    HButton(confirmText, onConfirm, style = if (danger) BtnStyle.Danger else BtnStyle.Primary,
+                        enabled = confirmEnabled, compact = true)
+                }
+            }
+        }
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = c.surface,

@@ -18,7 +18,7 @@ import app.hoshino.harness.core.DshHarnessClient
 import app.hoshino.harness.core.Hoshino
 import app.hoshino.harness.ui.components.GroupCard
 import app.hoshino.harness.ui.components.HButton
-import app.hoshino.harness.ui.components.HSwitch
+import app.hoshino.harness.ui.components.HSettingsSwitch
 import app.hoshino.harness.ui.components.HTextField
 import app.hoshino.harness.ui.components.ListRow
 import app.hoshino.harness.ui.components.PageScaffold
@@ -73,7 +73,7 @@ internal fun ExternalExecutorScreen(back: () -> Unit) {
     PageScaffold("外部执行器", back, subtitle = "可选：把任务交给你自己电脑或本机上运行的执行器") {
         GroupCard {
             ListRow("启用", subtitle = "默认关闭。打开后 AI 才能把任务交给外部执行器，执行器里的命令和改文件仍会先问你。", trailing = {
-                HSwitch(status?.optBoolean("enabled") == true, { on -> run { call("enable", JSONObject().put("enabled", on)); refresh() } }, enabled = !busy && status != null)
+                HSettingsSwitch(status?.optBoolean("enabled") == true, { on -> run { call("enable", JSONObject().put("enabled", on)); refresh() } }, enabled = !busy && status != null)
             })
             ListRow("协议版本", value = status?.optString("protocol")?.ifBlank { null } ?: "—")
             ListRow("连接状态", value = ExecutorForm.connectionLabel(status))

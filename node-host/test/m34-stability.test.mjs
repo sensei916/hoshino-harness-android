@@ -135,13 +135,19 @@ test('错误分类：瞬态可重试 vs 确定性立即停', () => {
   assert.equal(core.classifyError({ status: 400, message: "Unsupported parameter: 'temperature' is not supported with this model." }).kind, 'param_unsupported');
   // RT16（turn-policy）同口径：确定性错误不重试
   for (const s of [401, 402, 404]) assert.equal(rules.isTransient(rules.classify({ status: s, message: s === 402 ? 'insufficient_quota' : '' })), false, String(s));
+  assert.equal(rules.classify({ status: 402, code: 'SERVER', message: 'Plan is inactive' }), 'quota');
   for (const s of [429, 502, 503]) assert.equal(rules.isTransient(rules.classify({ status: s })), true, String(s));
 });
 test('指数退避带抖动且封顶；人话倒计时', () => {
   assert.equal(retry.backoffMs(0, () => 0.5), 1000);
   assert.equal(retry.backoffMs(2, () => 0), 3200);
   assert.equal(retry.backoffMs(2, () => 1), 4800);
-  assert.ok(retry.backoffMs(10, () => 1) <= 24000);
+  assert.equal(retry.backoffMs(10, () => 1), 20000);
+  assert.equal(retry.retryDelay(0, 10000, 2310.3), 2311);
+  assert.equal(retry.retryDelay(0, 1000, 1001), undefined);
+  assert.equal(retry.retryDelay(0, 30000, 20001), undefined);
+  assert.equal(retry.retryDelay(0, 30000, null, () => 0.5), 1000);
+  assert.equal(retry.retryDelay(0, 0), undefined);
   assert.equal(retry.retryNotice('server', 3000, 2, 3), '模型服务暂时繁忙，3 秒后自动重试（2/3）');
 });
 test('诊断脱敏擦除 Key / Bearer / Cookie / 邮箱 / 手机号', () => {

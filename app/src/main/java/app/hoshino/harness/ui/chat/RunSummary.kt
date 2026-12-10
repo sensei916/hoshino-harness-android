@@ -66,7 +66,7 @@ private fun RunSummaryRow(m: RunMetrics, modifier: Modifier) {
         modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 2.dp)
-            .clip(HoshinoShapes.small)
+            .chatGlass(HoshinoShapes.small, emphasized = open, original = Modifier.clip(HoshinoShapes.small))
             .clickable { open = !open }
             .semantics { contentDescription = "运行小结：$outcome，$line" }
             .padding(horizontal = 8.dp, vertical = 6.dp),

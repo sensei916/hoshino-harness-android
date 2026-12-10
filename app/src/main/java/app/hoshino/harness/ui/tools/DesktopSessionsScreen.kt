@@ -54,6 +54,7 @@ internal fun DesktopSessionsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val colors = HoshinoTheme.colors
     val type = HoshinoTheme.type
+    var showPairedView by remember { mutableStateOf(false) }
     val connection = desktop
     DisposableEffect(connection) { onDispose { connection?.close() } }
 
@@ -74,9 +75,16 @@ internal fun DesktopSessionsScreen(onBack: () -> Unit) {
         }
     }
 
+    if (showPairedView && connection == null) {
+        DesktopRemotePanel(onBack = { showPairedView = false })
+        return
+    }
     if (connection == null) {
         SecureKeyScope()
-        PageScaffold("电脑上的 DSH", onBack) {
+        PageScaffold("电脑上的 DSH", onBack, actions = {
+            HButton("已配对画面", { token = ""; problem = null; showPairedView = true },
+                style = BtnStyle.Ghost, compact = true, enabled = !busy)
+        }) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("连接你自己的 DSH Web 主机。选择主机的 HTTPS 地址，或先用 SSH 转发到手机的 127.0.0.1。令牌取自电脑端启动时打印的地址。", style = type.body, color = colors.text2)
                 HTextField(origin, { origin = it.take(512) }, Modifier.fillMaxWidth(), label = "主机地址", placeholder = "https://dsh.example")

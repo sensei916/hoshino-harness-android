@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_accessibility_description">Lets Hoshino read and operate apps in phone tasks you authorize. It operates only on its own background display, not on the main screen you are using. It reads the main screen only when you double-tap the floating capsule. The service also displays that capsule. Payments, passwords, and verification codes stay in your hands.</string>
+</resources>

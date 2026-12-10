@@ -113,10 +113,13 @@ export function apply(ctx: Context): void {
   tap('tools/pre-execute', async (exec, next) => {
     const sessionId=exec.agent?.id ?? '';
     const policy=options.get(sessionId);
-    // Tier first: approval modes (even no-approval) never widen read-only / workspace / full-access boundaries.
+    // Tier first: approval modes (including automatic) never widen read-only / workspace / full-access boundaries.
     const gate=tierGate(policy?.tier,policy?.planMode,exec.name);
     if(gate.kind==='deny')return gate;
     const args=exec.arguments as Record<string,unknown>;
+    // Native callback binds one-use human approval to the validated audio change and checks
+    // the playback/permission revision again before applying it. No generic duplicate prompt.
+    if (['audio_master_set_volume_curve','audio_master_apply_eq','audio_master_set_dynamics','audio_master_switch_profile','audio_master_rollback'].includes(exec.name)) return next();
     // m2.9: app operations only on the background agent display. Refused before the approval prompt.
     if(exec.name==='system_shell') {
       const shell=await systemShellScreenGuard(ctx,String(args.command ?? ''),sessionId,exec.signal);
@@ -163,7 +166,8 @@ export function apply(ctx: Context): void {
     const mcp=ctx.get('hoshinoMcp') as {trusted(tool:string):boolean}|undefined;
     // m2.32: subagent_batch only delegates (the user picked Ultra); every tool its subagents run still goes through this gate.
     if(!reads.has(exec.name) && exec.name!=='subagent_batch' && !(exec.name.startsWith('mcp__') && mcp?.trusted(exec.name))) {
-      const onceOnly=['apply_patch','browser_session','clipboard_read','clipboard_write','app_screenshot','share_text','share_file','phone_tweak_destructive','mcp_add','mcp_remove','m3_workflow_schedule','mcp_resource_workflow','phone_package_control','phone_component_control','phone_tuning_profile','phone_firewall','preference_save','tracker_create','tracker_record'].includes(exec.name);
+      const workflowDraft=exec.name==='phone_intent'&&ctx.get('hoshinoWorkflows')?.currentStep(exec.agent?.id,exec.name,exec.callId);
+      const onceOnly=!!workflowDraft || (exec.name === 'artifact' && args.action === 'publish') ||['system_shell','shell','bash','exec','self_build','self_update','plugin_install','plugin_market_install','plugin_market_update','plugin_market_uninstall','apply_patch','browser_session','clipboard_read','clipboard_write','app_screenshot','share_text','share_file','phone_tweak_destructive','mcp_add','mcp_remove','m3_workflow_schedule','mcp_resource_workflow','phone_package_control','phone_component_control','phone_tuning_profile','phone_firewall','preference_save','tracker_create','tracker_record'].includes(exec.name);
       // phone_* tools share one "allow for this session" decision; irreversible phone steps still ask once per step (android-phone).
       const key=`${sessionId}:${exec.name.startsWith('phone_') ? 'phone_*' : exec.name}`;
       if(onceOnly || !remembered.has(key)) {

@@ -1,6 +1,8 @@
 package app.hoshino.harness.ui.theme
 
 import android.app.Activity
+import app.hoshino.harness.appearance.LiquidSurface
+import app.hoshino.harness.appearance.allowsLiquidSurface
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -28,10 +30,10 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 /**
- * m2.29 全局主题（按 docs/m2.27-overlay-rewrite.md 第五节定稿令牌）：浅色页面与卡片都是白，卡片靠 8% 黑细描边分层；
+ * m2.29 原版主题（按 docs/m2.27-overlay-rewrite.md 第五节定稿令牌）：浅色页面与卡片都是白，卡片靠 8% 黑细描边分层；
  * 唯一主操作用墨色 [HoshinoColors.primary]；蓝色 [HoshinoColors.accent] 只作点缀（图标、链接、选中态、发送键、进度）；
  * 填充 [HoshinoColors.fill] 为实色（浅 #F2F2F7 / 深 #2C2C2E：次按钮、输入框、用户气泡、代码底）。深色对应近黑。
- * 不做毛玻璃、星空紫、华丽渐变、彩色阴影。
+ * 原版保持平面色；可选玻璃材质在 Glass.kt 中实现。
  *
  * 旧注释（m2.21）：：配色参考 Mika（Colors.kt：近白页面 + 纯白卡片 + 三级墨色 + 淡强调底）与 apple.com
  * （#F5F5F7 页面、#1D1D1F 正文、#6E6E73 次要、#0071E3 链接蓝）。插件 UI 也应通过 HoshinoTheme.colors 取色。
@@ -185,6 +187,13 @@ object HoshinoTheme {
         @Composable @ReadOnlyComposable get() = LocalHoshinoColors.current
     val type: HoshinoType
         @Composable @ReadOnlyComposable get() = LocalHoshinoType.current
+    val style: ThemeStyle
+        @Composable @ReadOnlyComposable get() = LocalThemeStyle.current
+    internal val ambientGlass: Boolean
+        @Composable @ReadOnlyComposable get() = allowsLiquid(LiquidSurface.AmbientChrome)
+    @Composable @ReadOnlyComposable
+    internal fun allowsLiquid(surface: LiquidSurface): Boolean =
+        allowsLiquidSurface(style == ThemeStyle.Glass, surface)
     val motion: MotionLevel
         @Composable @ReadOnlyComposable get() = LocalMotion.current
 }
@@ -197,6 +206,7 @@ fun HoshinoTheme(
     accent: Color? = null,
     tokens: org.json.JSONObject? = null,
     motion: MotionLevel = MotionLevel.Standard,
+    style: ThemeStyle = ThemeStyle.Original,
     content: @Composable () -> Unit,
 ) {
     val dark = when (mode) {
@@ -209,10 +219,11 @@ fun HoshinoTheme(
         dark -> DarkHoshinoColors
         else -> LightHoshinoColors
     }
-    val original = if(accent==null)base else base.copy(accent=accent,accentSoft=accent.copy(alpha=if(dark)0.12f else 0.08f),onAccent=if(accent.luminance()>0.5f)Color.Black else Color.White)
+    val palette = if (style == ThemeStyle.Glass) glassPalette(base) else base
+    val original = if(accent==null)palette else palette.copy(accent=accent,accentSoft=accent.copy(alpha=if(dark)0.12f else 0.08f),onAccent=if(accent.luminance()>0.5f)Color.Black else Color.White)
     val colors=tokens?.optJSONObject("colors")
     fun color(key:String,fallback:Color)=runCatching{Color(android.graphics.Color.parseColor(colors?.optString(key)))}.getOrDefault(fallback)
-    val c=original.copy(bg=color("bg",original.bg),surface=color("surface",original.surface),surface2=color("surface2",original.surface2),line=color("line",original.line),text=color("text",original.text),text2=color("text2",original.text2),text3=color("text3",original.text3),accent=color("accent",original.accent),accentSoft=color("accentSoft",original.accentSoft),onAccent=color("onAccent",original.onAccent),success=color("success",original.success),warning=color("warning",original.warning),danger=color("danger",original.danger),primary=color("primary",original.primary),onPrimary=color("onPrimary",original.onPrimary),fill=color("fill",original.fill))
+    val c=original.copy(bg=if (style == ThemeStyle.Glass) palette.bg else color("bg",original.bg),surface=color("surface",original.surface),surface2=color("surface2",original.surface2),line=color("line",original.line),text=color("text",original.text),text2=color("text2",original.text2),text3=color("text3",original.text3),accent=color("accent",original.accent),accentSoft=color("accentSoft",original.accentSoft),onAccent=color("onAccent",original.onAccent),success=color("success",original.success),warning=color("warning",original.warning),danger=color("danger",original.danger),primary=color("primary",original.primary),onPrimary=color("onPrimary",original.onPrimary),fill=color("fill",original.fill))
     val type = hoshinoType((tokens?.optDouble("bodyScale",bodyScale.toDouble())?.toFloat()?:bodyScale).coerceIn(0.8f,1.5f),(tokens?.optDouble("codeScale",codeScale.toDouble())?.toFloat()?:codeScale).coerceIn(0.8f,1.5f))
 
     val scheme = if (dark) {
@@ -268,6 +279,7 @@ fun HoshinoTheme(
         LocalHoshinoColors provides c,
         LocalHoshinoType provides type,
         LocalMotion provides motionLevel,
+        LocalThemeStyle provides style,
     ) {
         MaterialTheme(
             colorScheme = scheme,

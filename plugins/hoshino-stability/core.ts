@@ -90,7 +90,7 @@ const callsOf = (m: Msg) => m.role === 'assistant' ? m.content.filter((b: any) =
  * 修复发给模型的消息序列（只改请求视图，不改会话日志）。
  * @param exclude 要从请求里排除的消息 id（删除 / 撤回 / 编辑 / 重试截断的那部分）。
  */
-export function guardTranscript<T extends Msg>(input: readonly T[], exclude: ReadonlySet<string> = new Set(), opts: { mergeSameRole?: boolean } = {}): { messages: T[]; report: GuardReport } {
+export function guardTranscript<T extends Msg>(input: readonly T[], exclude: ReadonlySet<string> = new Set(), opts: { mergeSameRole?: boolean; preserveUserTextBoundary?: boolean } = {}): { messages: T[]; report: GuardReport } {
   const report = emptyReport();
   // 1) 排除 + 剥离空块/坏块
   const cleaned: T[] = [];
@@ -147,7 +147,12 @@ export function guardTranscript<T extends Msg>(input: readonly T[], exclude: Rea
     for (const m of out) {
       const prev = merged[merged.length - 1];
       if (prev && prev.role === m.role && (m.role === 'user' || (m.role === 'assistant' && !callsOf(prev).length && !callsOf(m).length && !m.content.some((b: any) => b?.type === 'reasoning') && !prev.content.some((b: any) => b?.type === 'reasoning')))) {
-        merged[merged.length - 1] = { ...prev, content: [...prev.content, ...m.content] } as T; report.merged++; continue;
+        // The native Gemini adapter flattens text-only blocks with no delimiter.
+        // Keep the two original payloads intact and separate, especially user input from runtime context.
+        const gap = opts.preserveUserTextBoundary && m.role === 'user' &&
+          prev.content.at(-1)?.type === 'text' && m.content[0]?.type === 'text'
+          ? [{ type: 'text', text: '\n\n' }] : [];
+        merged[merged.length - 1] = { ...prev, content: [...prev.content, ...gap, ...m.content] } as T; report.merged++; continue;
       }
       merged.push(m);
     }
@@ -365,6 +370,8 @@ export function classifyError(f: { code?: string; status?: number; message?: str
   if (s === 401 || code === 'AUTH' || code === 'INVALID_CREDENTIAL') return { cls: 'config', kind: 'auth' };
   if (s === 402 || code === 'QUOTA' || /insufficient_quota|余额|balance/.test(msg)) return { cls: 'config', kind: 'quota' };
   if (s === 403) return { cls: 'config', kind: 'forbidden' };
+  if ((s === 404 || s === 405 || s === 501) && /\/responses/.test(msg) && /endpoint|route|cannot post|not implemented|unsupported/.test(msg))
+    return { cls: 'config', kind: 'protocol_unsupported' };
   if (s === 404 || /model.{0,20}(not found|does not exist)/.test(msg)) return { cls: 'config', kind: 'model_not_found' };
   if (s === 429 || code === 'RATE_LIMIT') return { cls: 'transient', kind: 'rate_limited' };
   if (s === 408 || code === 'TIMEOUT') return { cls: 'transient', kind: 'timeout' };
@@ -384,6 +391,7 @@ export const HUMAN: Record<string, { reason: string; action: string }> = {
   auth: { reason: 'API Key 无效或没有权限', action: 'settings' },
   quota: { reason: '模型账户余额或额度用完了', action: 'settings' },
   forbidden: { reason: '服务商拒绝访问（权限不足）', action: 'settings' },
+  protocol_unsupported: { reason: '当前供应商未提供 Responses 接口，请核对地址或在供应商设置切回 OpenAI 兼容', action: 'settings' },
   model_not_found: { reason: '模型名填错了，服务商那里没有这个模型', action: 'settings' },
   rate_limited: { reason: '服务商现在访问太挤，触发了限流', action: 'retry' },
   timeout: { reason: '模型服务响应超时', action: 'retry' },

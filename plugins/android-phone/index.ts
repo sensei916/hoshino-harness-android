@@ -4,7 +4,7 @@ import type { Context } from '../../node-host/src/platform.js';
 import type {} from '../android-policy/index.js';
 import {askPhoneExecutor,registerTextPhoneAdapter} from './model-adapter.js';
 import { READ_TOOLS, readArgs } from './read.js';
-import { checkSteps, parseStepScript, phoneError, phoneStatusText, render, runSteps, stepFor, withUnlockWait, PHONE_PROMPT, NO_APPROVAL_PHONE_PROMPT, type Data } from './steps.js';
+import { checkSteps, parseStepScript, phoneError, phoneStatusText, render, runSteps, stepFor, withUnlockWait, PHONE_PROMPT, type Data } from './steps.js';
 
 /**
  * Phone control tools (m2.8). Every tool is a thin client of the Android single execution entry
@@ -40,8 +40,6 @@ export function apply(ctx: Context): void {
   const call = withUnlockWait((method: string, body: Data, signal?: AbortSignal) => ctx.androidBridge.call<Data>(method, body, signal));
   const approve = (action: Data, signal?: AbortSignal) => ctx.androidBridge.call<{approved: boolean; remember?: boolean}>('approve', action, signal);
   const sid = (exec: {agent?: {id: string}}) => exec.agent?.id ?? '';
-  // m2.9.2: hoshino-m2 owns the approval policy; optional so this plugin still loads without it (then: never no-approval).
-  const noApproval = (id: string): boolean => { try { return (ctx as any).get?.('mobileM2')?.noApproval?.(id) === true; } catch { return false; } };
   const phone = async (action: string, args: Data, exec: {agent?: {id: string}; signal: AbortSignal}) => {
     const r = await call('phone', {action, sessionId: sid(exec), ...args}, exec.signal);
     if (r.ok === false && r.error && action !== 'handoff') throw new Error(phoneError(r));
@@ -72,7 +70,7 @@ export function apply(ctx: Context): void {
     ['phone_launch_app', 'open_app', 'Open an app by package or label in the virtual screen. Starts the screen on demand without Shizuku or full access. cold=true restarts the app when safe.', {app: {type: 'string', required: true}, cold: {type: 'boolean', description: 'Force-stop and start fresh (only when the app has no task outside the agent display)'}, ...expect}],
     ['phone_wait', 'wait', 'Wait until text appears/disappears, an app is in front, or the screen is quiet.', {expect: {...EXPECT_SCHEMA, required: true}}],
   ];
-  for (const [tool, action, description, parameters] of single) text(tool, description, parameters, async (a, exec) => render(await runSteps(call, approve, sid(exec), checkSteps([stepFor(action, a)]), undefined, exec.signal, noApproval(sid(exec)))));
+  for (const [tool, action, description, parameters] of single) text(tool, description, parameters, async (a, exec) => render(await runSteps(call, approve, sid(exec), checkSteps([stepFor(action, a)]), undefined, exec.signal)));
   text('phone_do_steps', 'Run up to 20 steps or a short script. Stops on failure or handoff. In dual mode, goal delegates planning to the selected model.',
     {steps: {type: 'array', items: STEP_SCHEMA}, script: {type:'string'}, goal: {type:'string'}, app_label: {type: 'string'}},
     async (a, exec) => {
@@ -88,7 +86,7 @@ export function apply(ctx: Context): void {
         if(view.ok===false||view.secure||view.needs_user||view.chooser)throw Error('当前画面需要用户处理');
         steps=checkSteps(await askPhoneExecutor(ctx,String(a.goal),render(view),selected.phoneExecutor,exec.signal));
       } else steps=supplied[0]==='steps' ? checkSteps(a.steps) : parseStepScript(String(a.script));
-      return render(await runSteps(call, approve, sid(exec), steps, given(a.app_label) ? String(a.app_label) : undefined, exec.signal, noApproval(sid(exec))));
+      return render(await runSteps(call, approve, sid(exec), steps, given(a.app_label) ? String(a.app_label) : undefined, exec.signal));
     });
 
   // WP-4 (B-1): query / extract / find / collect loop on the phone and return once (read.ts validates first).
@@ -133,7 +131,5 @@ export function apply(ctx: Context): void {
     },
   }));
 
-  // Registration order: the no-approval note first so 'hoshino-phone' stays the plugin's last (main) context; `order` decides placement.
-  ctx.systemPrompt.context({name: 'hoshino-phone-no-approval', order: 521, required: false, text: () => { const id = ctx.agents.currentInitiator()?.id; return id && noApproval(id) ? NO_APPROVAL_PHONE_PROMPT : ''; }});
   ctx.systemPrompt.context({name: 'hoshino-phone', order: 520, required: false, text: () => PHONE_PROMPT});
 }

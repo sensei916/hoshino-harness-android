@@ -1,5 +1,6 @@
 package app.hoshino.harness.ui.extensions
 
+import app.hoshino.harness.ui.appChrome
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,8 +16,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.hoshino.harness.ui.components.GlassFlightDropdown
+import app.hoshino.harness.ui.components.GlassFlightStaticLabel
+import app.hoshino.harness.ui.components.HDropdownMenuItem as DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -106,17 +108,33 @@ fun PluginsScreen(vm: ConfigViewModel, onBack: () -> Unit) {
     // m2.29：发现 / 已安装 两页；「已安装」里市场插件可更新/卸载，Git/本地 与内置组件分组（内置默认收起）。
     val updates by produceUpdates(vm)
     PageScaffold("插件", onBack, scrollable = false, actions = {
-        Box {
-            var menu by remember { mutableStateOf(false) }
-            IconBtn(HIcons.Plus, "安装插件", { menu = true })
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("从 Git 安装", style = t.body, color = c.text) }, leadingIcon = { HIcon(HIcons.Fork, size = 18.dp) }, onClick = { menu = false; gitDialog = true })
-                DropdownMenuItem(text = { Text("从本地 ZIP 导入", style = t.body, color = c.text) }, leadingIcon = { HIcon(HIcons.Archive, size = 18.dp) }, onClick = { menu = false; zipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) })
-                DropdownMenuItem(text = { Text("本地链接", style = t.body, color = c.text) }, leadingIcon = { HIcon(HIcons.Folder, size = 18.dp) }, onClick = { menu = false; localDialog = true })
-            }
+        var menu by remember { mutableStateOf(false) }
+        GlassFlightDropdown(
+            expanded = menu,
+            onDismissRequest = { menu = false },
+            anchor = { IconBtn(HIcons.Plus, "安装插件", { menu = true }) },
+        ) {
+            DropdownMenuItem(
+                text = { GlassFlightStaticLabel("从 Git 安装", t.body, c.text) },
+                leadingIcon = { HIcon(HIcons.Fork, size = 18.dp) },
+                onClick = { menu = false; gitDialog = true },
+            )
+            DropdownMenuItem(
+                text = { GlassFlightStaticLabel("从本地 ZIP 导入", t.body, c.text) },
+                leadingIcon = { HIcon(HIcons.Archive, size = 18.dp) },
+                onClick = {
+                    menu = false
+                    zipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                },
+            )
+            DropdownMenuItem(
+                text = { GlassFlightStaticLabel("本地链接", t.body, c.text) },
+                leadingIcon = { HIcon(HIcons.Folder, size = 18.dp) },
+                onClick = { menu = false; localDialog = true },
+            )
         }
     }) {
-        Segmented(listOf(0, 1), tab, { if (it == 0) "发现" else if (updates > 0) "已安装 · $updates" else "已安装" }, { tab = it }, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp).fillMaxWidth())
+        Segmented(listOf(0, 2, 1), tab, { when (it) { 0 -> "发现"; 2 -> "官方插件"; else -> if (updates > 0) "已安装 · $updates" else "已安装" } }, { tab = it }, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp).fillMaxWidth())
         AnimatedVisibility(restart) {
             Row(
                 Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).fillMaxWidth().hairlineCard(c.warning.copy(alpha = 0.08f), c.warning.copy(alpha = 0.4f)).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
@@ -129,7 +147,11 @@ fun PluginsScreen(vm: ConfigViewModel, onBack: () -> Unit) {
             }
         }
         if (installing) Text("正在安装…", style = t.caption, color = c.accent, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        if (tab == 0) PluginMarketTab(vm) else MarketInstalledTab(vm, onDiscover = { tab = 0 }, onConfig = { configFor = it })
+        when (tab) {
+            0 -> PluginMarketTab(vm)
+            2 -> TuningMasterPanel(vm, Modifier.weight(1f).fillMaxWidth())
+            else -> MarketInstalledTab(vm, onDiscover = { tab = 0 }, onConfig = { configFor = it })
+        }
     }
 
     if (gitDialog) {
@@ -227,7 +249,7 @@ fun SkillsScreen(vm: ConfigViewModel, onBack: () -> Unit) {
     }
     viewing?.let { s ->
         HSheet(onDismiss = { viewing = null }, title = "${s.name}/SKILL.md") {
-            Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(HoshinoShapes.card).background(c.surface2).padding(14.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().appChrome(HoshinoShapes.card, c.surface2).padding(14.dp)) {
                 MarkdownText(s.content)
             }
             Spacer(Modifier.height(12.dp))

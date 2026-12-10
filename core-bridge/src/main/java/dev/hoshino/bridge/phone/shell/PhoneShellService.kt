@@ -34,8 +34,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 /**
- * Privileged phone service. It runs with the shell uid either inside the built-in helper process
- * ([HelperMain], started once through wireless debugging) or as a Shizuku UserService. It owns the
+ * Privileged phone service. It runs only as an authorized, non-daemon Shizuku UserService. It owns the
  * agent virtual displays: when this process dies the displays and the apps on them go with it.
  *
  * Hidden framework interfaces are always called through reflection, with an equivalent shell command
@@ -441,7 +440,6 @@ class PhoneShellService(private val allowedUid: Int, private val hostName: Strin
         private const val TAG = "HoshinoPhoneShell"
         const val RESIZE_OK = 1
         const val RESIZE_ERROR = 3
-        const val HOST_BUILTIN = "builtin"
         const val HOST_SHIZUKU = "shizuku"
         private const val MAX_TASKS = 100
         private const val TAP_MS = 50L

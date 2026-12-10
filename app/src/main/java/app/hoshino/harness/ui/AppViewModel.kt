@@ -1,12 +1,15 @@
 package app.hoshino.harness.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import app.hoshino.harness.core.ApprovalPolicy
 import app.hoshino.harness.core.PermissionTier
+import app.hoshino.harness.ui.theme.MotionLevel
 import app.hoshino.harness.ui.theme.ThemeMode
+import app.hoshino.harness.ui.theme.ThemeStyle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,17 +24,27 @@ data class UiPrefs(
     val defaultTier: PermissionTier = PermissionTier.WorkspaceWrite,
     val approvalPolicy: ApprovalPolicy = ApprovalPolicy.Dangerous,
     /** m2.21 动效强度。 */
-    val motion: app.hoshino.harness.ui.theme.MotionLevel = app.hoshino.harness.ui.theme.MotionLevel.Standard,
+    val motion: MotionLevel = MotionLevel.Standard,
+    val themeStyle: ThemeStyle = ThemeStyle.Original,
 )
 
 class AppViewModel : ViewModel() {
     val customization=app.hoshino.harness.core.Hoshino.client.uiCustomization
     val customizationError=app.hoshino.harness.core.Hoshino.client.uiCustomizationError
-    private val disk=app.hoshino.harness.core.Hoshino.applicationContext?.getSharedPreferences("hoshino-ui",android.content.Context.MODE_PRIVATE)
-    private val _prefs = MutableStateFlow(runCatching{UiPrefs(themeMode=ThemeMode.valueOf(disk?.getString("theme","System")?:"System"),bodyScale=disk?.getFloat("bodyScale",1f)?:1f,codeScale=disk?.getFloat("codeScale",1f)?:1f,language=disk?.getString("language","简体中文")?:"简体中文",defaultTier=PermissionTier.valueOf(disk?.getString("tier","WorkspaceWrite")?:"WorkspaceWrite"),approvalPolicy=ApprovalPolicy.valueOf(disk?.getString("approval","Dangerous")?:"Dangerous"),motion=app.hoshino.harness.ui.theme.MotionLevel.parse(disk?.getString("motion","standard"))?:app.hoshino.harness.ui.theme.MotionLevel.Standard)}.getOrDefault(UiPrefs()))
+    private val disk = app.hoshino.harness.core.Hoshino.applicationContext
+        ?.getSharedPreferences(UiPrefsStorage.NAME, Context.MODE_PRIVATE)
+    private val _prefs = MutableStateFlow(UiPrefsStorage.decode(disk?.all.orEmpty()))
     val prefs: StateFlow<UiPrefs> = _prefs.asStateFlow()
-    init{viewModelScope.launch{_prefs.collect{p->disk?.edit()?.putString("theme",p.themeMode.name)?.putFloat("bodyScale",p.bodyScale)?.putFloat("codeScale",p.codeScale)?.putString("language",p.language)?.putString("tier",p.defaultTier.name)?.putString("approval",p.approvalPolicy.name)?.putString("motion",p.motion.key)?.apply()}}}
 
+    init {
+        viewModelScope.launch {
+            _prefs.collect { prefs -> disk?.let { UiPrefsStorage.save(prefs, it) } }
+        }
+    }
+
+    fun setThemeStyle(style: ThemeStyle) {
+        _prefs.update { it.copy(themeStyle = style) }
+    }
     fun setTheme(mode: ThemeMode) = _prefs.update { it.copy(themeMode = mode) }
     fun cycleTheme(currentlyDark: Boolean) =
         _prefs.update { it.copy(themeMode = if (currentlyDark) ThemeMode.Light else ThemeMode.Dark) }
@@ -45,5 +58,5 @@ class AppViewModel : ViewModel() {
     }
     fun setDefaultTier(t: PermissionTier) { if(t in app.hoshino.harness.core.Hoshino.client.supportedPermissionTiers)_prefs.update { it.copy(defaultTier = t) } }
     fun setApprovalPolicy(p: ApprovalPolicy) = _prefs.update { it.copy(approvalPolicy = p) }
-    fun setMotion(m: app.hoshino.harness.ui.theme.MotionLevel) = _prefs.update { it.copy(motion = m) }
+    fun setMotion(m: MotionLevel) = _prefs.update { it.copy(motion = m) }
 }

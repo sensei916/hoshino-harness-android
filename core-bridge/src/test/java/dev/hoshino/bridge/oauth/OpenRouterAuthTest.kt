@@ -1,7 +1,6 @@
 // Portions derived from Mika (https://github.com/wangzan101/mika), Copyright 2026 wangzan101, Apache-2.0. Modified by Hoshino Harness contributors.
 package dev.hoshino.bridge.oauth
 
-import dev.hoshino.bridge.phone.adb.OwnListeningPorts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking

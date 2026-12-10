@@ -1,5 +1,6 @@
 package app.hoshino.harness.ui.tools
 
+import app.hoshino.harness.ui.appGlassOnly
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -72,6 +73,7 @@ fun FilesScreen(onBack:()->Unit) {
     var revision by remember{mutableIntStateOf(0)};var selected by remember{mutableStateOf(setOf<String>())};var query by remember{mutableStateOf("")}
     var contentSearch by remember{mutableStateOf(false)};var editor by remember{mutableStateOf<String?>(null)};var creating by remember{mutableStateOf<String?>(null)}
     var action by remember{mutableStateOf<String?>(null)};var showTrash by remember{mutableStateOf(false)};var trash by remember{mutableStateOf<List<TrashEntry>>(emptyList())}
+    var sharing by remember { mutableStateOf(false) }; val sharingView by client.workspaceDav.state.collectAsState()
     var exportFile by remember{mutableStateOf<File?>(null)}
     fun run(block:suspend()->Unit){scope.launch{try{withContext(Dispatchers.IO){block()};revision++;selected=emptySet()}catch(e:Exception){toast(context,e.message ?: "文件操作失败")}}}
     val importer=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->run{for(uri in uris)WorkspaceDocuments.importFile(context,files,uri,directory)}}
@@ -89,6 +91,9 @@ fun FilesScreen(onBack:()->Unit) {
             HButton("导入文件",{importer.launch(arrayOf("*/*"))},compact=true);HButton("导入目录",{folder.launch(null)},compact=true)
             HButton("导出",{val file=selected.singleOrNull()?.let{files.resolve(it)};if(file?.isFile==true){exportFile=file;exporter.launch(file.name)}else toast(context,"请选择一个文件")},compact=true,enabled=selected.size==1)
         }
+        Row(Modifier.padding(horizontal=12.dp,vertical=6.dp)){
+            HButton(if(sharingView.port!=0)"管理本地挂载" else "用 MT 管理器挂载", {sharing=true},compact=true)
+        }
         HTextField(query,{query=it},Modifier.padding(12.dp),placeholder="按名称或内容搜索",leading=HIcons.Search)
         Row(Modifier.padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){Pill("名称",selected=!contentSearch,onClick={contentSearch=false});Pill("内容",selected=contentSearch,onClick={contentSearch=true})}
         if(selected.isNotEmpty()) {
@@ -102,6 +107,7 @@ fun FilesScreen(onBack:()->Unit) {
         if(rows.isEmpty())EmptyState("这里没有文件",subtitle="通过 SAF 导入，或让 Agent 在工作区创建文件",icon=HIcons.File)
         else GroupCard {rows.forEach {entry->ListRow(entry.name,subtitle=if(entry.directory)"文件夹" else "${entry.bytes/1024} KB",icon=if(entry.directory)HIcons.Folder else HIcons.File,onClick={if(entry.directory){directory=entry.path;selected=emptySet()}else editor=entry.path},trailing={HCheckbox(entry.path in selected,{on->selected=if(on)selected+entry.path else selected-entry.path})})}}
     }
+    if(sharing) WorkspaceDavSheet(client.workspaceDav,directory,{sharing=false})
     creating?.let{kind->TextInputDialog(if(kind=="file")"新建文件" else "新建目录",initial="",placeholder="名称",onDismiss={creating=null},onConfirm={name->creating=null;run{val path="$directory/$name";if(kind=="file")files.write(path,"","absent")else files.createDirectory(path)}})}
     action?.let{op->
         if(op=="delete")HDialog("移到回收站？",onDismiss={action=null},confirmText="删除",danger=true,onConfirm={action=null;val paths=selected.toList();run{paths.forEach{files.delete(it)}}}){Text("7 天内可从回收站恢复。",style=t.body,color=c.text2)}
@@ -141,7 +147,7 @@ fun FileEditor(files:WorkspaceFiles,path:String,onBack:()->Unit) {
         if(query.isNotEmpty())Text("匹配 ${Regex(Regex.escape(query)).findAll(text).count()} 处",color=c.text3,style=t.caption,modifier=Modifier.padding(12.dp))
         if(large)Row(Modifier.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)){HButton("上一页",{page=(page-500).coerceAtLeast(1)},enabled=page>1);HButton("下一页",{page+=500},enabled=!eof)}
         if(preview)MarkdownText(text,Modifier.padding(16.dp)) else {
-            Row(Modifier.padding(12.dp).horizontalScroll(rememberScrollState())) {
+            Row(Modifier.padding(12.dp).appGlassOnly(app.hoshino.harness.ui.theme.HoshinoShapes.card, c.surface).horizontalScroll(rememberScrollState())) {
                 Text(text.lines().indices.joinToString("\n"){(it+page).toString()},color=c.text3,style=t.code,modifier=Modifier.padding(end=12.dp))
                 if(large)SelectionContainer{Text(text,style=t.code,color=c.text)}
                 else BasicTextField(text,{change(it)},textStyle=t.code.copy(color=c.text),cursorBrush=SolidColor(c.accent),visualTransformation=VisualTransformation {value->val result=AnnotatedString.Builder(value);val pattern=Regex("\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'|\\b(?:fun|val|var|class|return|if|else|def|import|from|const|let|async|await|true|false|null|None)\\b|\\b[0-9]+\\b|//[^\\n]*|#[^\\n]*");for(match in pattern.findAll(value.text)){result.addStyle(SpanStyle(color=when{match.value.startsWith("\"")||match.value.startsWith("'")->c.success;match.value.first().isDigit()->c.warning;else->c.accent}),match.range.first,match.range.last+1)};TransformedText(result.toAnnotatedString(),OffsetMapping.Identity)})

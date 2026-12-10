@@ -56,6 +56,7 @@ interface HarnessClient {
     /** m3.4：把 [fromSeq, toSeq) 从模型上下文与界面里去掉（删除 / 撤回 / 编辑 / 重试共用；toSeq=null 到末尾）。 */
     suspend fun truncateHistory(sessionId: String, fromSeq: Int, toSeq: Int?, discardItemIds: List<String>): Unit = throw UnsupportedOperationException("当前内核不支持消息截断")
     /** m3.4：本机生成的脱敏诊断报告（JSON 文本）。 */
+    suspend fun modelHealth(provider: String): org.json.JSONObject = org.json.JSONObject()
     suspend fun stabilityDiagnostics(): String = throw UnsupportedOperationException("当前内核不支持诊断导出")
     /** m3.4：/mobile/stability 原样调用（status / settings / defaults / reset_breakers）。 */
     suspend fun stabilityControl(request: org.json.JSONObject): org.json.JSONObject = throw UnsupportedOperationException("当前内核不支持稳定性设置")

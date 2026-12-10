@@ -8,6 +8,10 @@
     <string name="background_system_optimized">系统仍可限制后台运行</string>
     <string name="background_settings_unavailable">此设备无法直接打开这个设置页</string>
     <string name="language_section">界面语言</string>
+    <string name="appearance_style">界面风格</string>
+    <string name="appearance_style_original">原版</string>
+    <string name="appearance_style_glass">玻璃主题</string>
+    <string name="appearance_style_hint">玻璃用于浮动菜单、工具栏、搜索框、选中片和滑钮。拖动时反光更明显，正文、固定卡片、列表和实时画面保持原样。</string>
     <string name="appearance_motion">动效强度</string>
     <string name="appearance_theme">主题</string>
     <string name="appearance_font_size">正文字号 · %1$d</string>

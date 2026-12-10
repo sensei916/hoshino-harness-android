@@ -58,7 +58,7 @@ fun M2Screen(onBack:()->Unit){
                 Text("支持全局、工作区、会话、模式覆盖；规则按顺序匹配。模型失败/超时默认询问。",style=HoshinoTheme.type.caption,color=HoshinoTheme.colors.text2)
                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("manual" to "手动","rules" to "规则","model" to "模型","auto" to "全自动").forEach{(id,label)->HButton(label,{val json=runCatching{JSONObject(content)}.getOrDefault(JSONObject());json.put("mode",id);content=json.toString(2)},compact=true)}}
                 val json=runCatching{JSONObject(content)}.getOrDefault(JSONObject())
-                Row{Text("高危动作仍问我",modifier=Modifier.weight(1f),color=HoshinoTheme.colors.text);HSwitch(json.optBoolean("highRiskAsk",true),{json.put("highRiskAsk",it);content=json.toString(2)})}
+                Text("高风险动作每次确认，付款和密码由你亲自处理。", color = HoshinoTheme.colors.text2)
             }
             if(section=="源码构建"){
                 Text("填写自己的 owner/repo 和已包含 m2.yml 的分支。Token 仅保存在 Android Keystore，构建签名由仓库 Secrets 提供。",style=HoshinoTheme.type.caption,color=HoshinoTheme.colors.text2)

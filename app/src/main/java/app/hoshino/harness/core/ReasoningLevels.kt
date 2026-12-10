@@ -29,14 +29,18 @@ object ReasoningMap {
 
     /** 这一档在这个模型上靠什么生效（给滑块下方的一句说明与 AI 工具用）。 */
     fun effect(level: ReasoningEffort, native: Boolean, protocol: ProviderProtocol?, levels: List<String> = emptyList()): String {
+        if (level == ReasoningEffort.Off && native && protocol == ProviderProtocol.GeminiNative) return "按该模型允许的最低思考设置运行"
         if (level == ReasoningEffort.Off) return if (native) "不发推理参数，直接作答" else "直接作答"
         val wire = wireEffort(level, native, levels)
+        val asked = if (level == ReasoningEffort.Ultra) "max" else level.key
+        val limit = if (wire != null && wire != asked) " · 当前接口档位映射到 $wire" else ""
         val base = when {
             !native -> "此模型无推理参数：用「深度思考」提示词分档生效"
             protocol == ProviderProtocol.Anthropic -> "Anthropic 思考：effort=$wire（自适应思考）或对应思考预算"
+            protocol == ProviderProtocol.GeminiNative -> "Gemini 原生思考：按模型转换等级或预算"
             else -> "reasoning_effort=$wire"
         }
-        return if (level == ReasoningEffort.Ultra) "$base · 另派子代理并行" else base
+        return if (level == ReasoningEffort.Ultra) "$base$limit · 另派子代理并行" else base + limit
     }
 
     /** 每档一句话说明（参考 Claude Code「Choose an effort level」表，改成手机场景）。 */
@@ -77,3 +81,35 @@ object ReasoningBus {
     val changes: SharedFlow<Change> get() = flow
     fun emit(change: Change) { flow.tryEmit(change) }
 }
+
+// Keep in step with the kernel family hints. An explicit provider value or the
+// switch in settings takes precedence; this does not turn effort on by itself.
+private val reasoningFamilies = listOf(
+    Regex("^(gpt-[56]|o[1-9])(?:[-.]|$)"),
+    Regex("^claude-(?:3-7|(?:sonnet|opus|haiku)-4|4)(?:[-.]|$)"),
+    Regex("^gemini-(?:2[.]5|3)(?:[-.]|$)"),
+    Regex("^deepseek-(?:r1|reasoner|v3[.-][2-9])(?:[-.:]|$)"),
+    Regex("^glm-(?:4[.-][5-9]|[5-9])(?:[-.:]|$)"),
+    Regex("^(?:qwen3|qwq)(?:[-.:]|$)"),
+)
+internal fun inferredModelReasoning(type: String, model: String): Boolean =
+    type == "anthropic" || reasoningFamilies.any { it.containsMatchIn(model.substringAfterLast('/').lowercase()) }
+
+internal fun availableReasoningLevels(model: String, advertised: List<String>, default: ReasoningEffort): List<String> {
+    if (advertised.isNotEmpty()) return advertised
+    val id = model.substringAfterLast('/').lowercase()
+    return buildList {
+        addAll(listOf("low", "medium", "high"))
+        if (Regex("^(?:gpt-6|gpt-5[.][1245])(?:[-.]|$)").containsMatchIn(id)) add("xhigh")
+        if (default == ReasoningEffort.Max || Regex("^gpt-6(?:[-.]|$)").containsMatchIn(id)) add("max")
+    }
+}
+
+private val visualFamilies = listOf(
+    Regex("^gpt-[56](?:[-.]|$)"),
+    Regex("^claude-(?:3|(?:sonnet|opus|haiku)-4|4)(?:[-.]|$)"),
+    Regex("^gemini-(?:2[.]5|3)(?:[-.]|$)"),
+    Regex("^qwen(?:2(?:[.]5)?|3)[-_.]?vl(?:[-.:]|$)"),
+)
+internal fun inferredModelVision(model: String): Boolean =
+    visualFamilies.any { it.containsMatchIn(model.substringAfterLast('/').lowercase()) }

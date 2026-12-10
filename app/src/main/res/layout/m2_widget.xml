@@ -1,4 +1,38 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="16dp" android:background="#FAFAF8">
-    <TextView android:id="@+id/m2_widget_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Hoshino Harness" android:textColor="#111214" android:textSize="16sp" />
-    <Button android:id="@+id/m2_widget_new" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="新建任务" />
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/m2_widget_root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_vertical"
+    android:paddingStart="12dp" android:paddingEnd="12dp"
+    android:paddingTop="5dp" android:paddingBottom="5dp"
+    android:background="@drawable/m2_widget_surface">
+    <TextView android:id="@+id/m2_widget_brand"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/m2_widget_brand" android:fontFamily="sans-serif-medium"
+        android:textColor="@color/m2_widget_secondary_text" android:textSize="11sp"
+        android:letterSpacing="0.10" android:singleLine="true" android:includeFontPadding="false" />
+    <TextView android:id="@+id/m2_widget_status"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="2dp" android:layout_marginBottom="3dp"
+        android:text="@string/m2_widget_unknown" android:textColor="@color/m2_widget_text"
+        android:textSize="15sp" android:fontFamily="sans-serif-medium"
+        android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <Button android:id="@+id/m2_widget_new"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:minWidth="0dp"
+            android:background="@drawable/m2_widget_primary" android:backgroundTint="@null" android:stateListAnimator="@null"
+            android:text="@string/m2_widget_open" android:textColor="@color/m2_widget_on_primary"
+            android:fontFamily="sans-serif-medium" android:textSize="14sp" android:textAllCaps="false"
+            android:singleLine="true" android:ellipsize="end" android:paddingStart="5dp" android:paddingEnd="5dp" />
+        <Button android:id="@+id/m2_widget_deny"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:layout_marginStart="6dp" android:minHeight="48dp" android:minWidth="0dp"
+            android:background="@drawable/m2_widget_secondary" android:backgroundTint="@null" android:stateListAnimator="@null"
+            android:text="@string/m2_widget_deny" android:textColor="@color/m2_widget_text"
+            android:fontFamily="sans-serif-medium" android:textSize="14sp" android:textAllCaps="false"
+            android:singleLine="true" android:ellipsize="end" android:paddingStart="5dp" android:paddingEnd="5dp"
+            android:visibility="gone" />
+    </LinearLayout>
 </LinearLayout>

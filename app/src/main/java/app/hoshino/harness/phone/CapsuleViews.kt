@@ -7,9 +7,10 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
+import android.view.MotionEvent
+import app.hoshino.harness.appearance.GlassViewLight
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -25,7 +26,10 @@ import android.widget.TextView
  * 圆、字、状态点同一次 onDraw 画完；吸边与贴边只换窗口位置，尺寸不变。
  */
 @SuppressLint("ViewConstructor")
-class BallView(context: Context, private val diameterPx: Int, private val roomPx: Int, fill: Int) : View(context) {
+class BallView(
+    context: Context, private val diameterPx: Int, private val roomPx: Int, fill: Int,
+    private val glass: CapsuleGlass? = null,
+) : View(context) {
     private val dp = context.resources.displayMetrics.density
     private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = fill
@@ -40,6 +44,15 @@ class BallView(context: Context, private val diameterPx: Int, private val roomPx
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     /** 0.75dp 白色 22% 的内描边：深色壁纸 / 深色 App 上球的边界靠它，浅色上几乎看不见。与圆同心、画在圆内，不出圆。 */
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.75f * dp }
+    // Observe without intercepting the existing child/button/drag/voice gesture.
+    private val optical = GlassViewLight(this) { glass?.lightingEnabled() == true }
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        optical.observe(event)
+        return super.dispatchTouchEvent(event)
+    }
+    override fun onDetachedFromWindow() { optical.reset(); super.onDetachedFromWindow() }
+    private val lens = CapsuleLens()
+    private val discBounds = RectF()
     private val baseFill = fill
     private var label = "H"
     /** m2.26：形变第一帧在同一位置画出同样的字，交接时看不出两样东西。 */
@@ -69,8 +82,13 @@ class BallView(context: Context, private val diameterPx: Int, private val roomPx
         disc.color = withAlpha(baseFill, a)
         disc.setShadowLayer(3f * dp, 0f, 1f * dp, withAlpha(0x33000000, a))
         canvas.drawCircle(cx, cy, r, disc)
-        rim.color = withAlpha(0x38FFFFFF, a)
-        canvas.drawCircle(cx, cy, r - rim.strokeWidth / 2f, rim)
+        if (glass?.lightingEnabled() == true) {
+            discBounds.set(cx - r, cy - r, cx + r, cy + r)
+            lens.draw(canvas, discBounds, r, baseFill, oval = true, alpha = (a * 255).toInt(), aim = optical.aim(canvas, discBounds), rimWidthPx = 6f * dp)
+        } else {
+            rim.color = withAlpha(0x38FFFFFF, a)
+            canvas.drawCircle(cx, cy, r - rim.strokeWidth / 2f, rim)
+        }
         text.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, labelSp, resources.displayMetrics)
         text.color = withAlpha(Color.WHITE, a)
         val fm = text.fontMetrics
@@ -126,7 +144,11 @@ class RingView(context: Context, private val cornerPx: Float, color: Int) : View
  * 高度和字号各不相同——「按钮杂乱」的根因）。统一：胶囊、44dp 高、15sp 中粗、左右 16dp 内边距；
  * 主操作实色强调，次操作浅填充，危险操作浅填充 + 红字，文字链接无底。
  */
-class CapsuleWidgets(private val ctx: Context, private val st: CapsuleStyle) {
+class CapsuleWidgets(
+    private val ctx: Context,
+    private val st: CapsuleStyle,
+    private val glass: CapsuleGlass = CapsuleGlass(),
+) {
     private val dp = ctx.resources.displayMetrics.density
     fun px(v: Int) = (v * dp + 0.5f).toInt()
 
@@ -143,8 +165,8 @@ class CapsuleWidgets(private val ctx: Context, private val st: CapsuleStyle) {
         isClickable = true; isFocusable = true
         setTextColor(when (kind) { Kind.Primary -> st.onPrimary; Kind.Danger -> st.danger; Kind.Secondary -> st.ink; Kind.Link -> st.accent })
         background = when (kind) {
-            Kind.Link -> null
-            else -> GradientDrawable().apply { cornerRadius = px(CapsuleStyle.BUTTON_DP).toFloat(); setColor(if (kind == Kind.Primary) st.primary else st.fill) }
+            Kind.Link -> glass.background(st.fill, px(CapsuleStyle.BUTTON_DP).toFloat(), glassOnly = true)
+            else -> glass.background(if (kind == Kind.Primary) st.primary else st.fill, px(CapsuleStyle.BUTTON_DP).toFloat())
         }
         setOnClickListener { onClick() }
     }
@@ -152,11 +174,11 @@ class CapsuleWidgets(private val ctx: Context, private val st: CapsuleStyle) {
     /** 主操作 ⇄ 次操作（例如 接管 ⇄ 交还）换样式而不换控件。 */
     fun restyle(v: TextView, kind: Kind) {
         v.setTextColor(when (kind) { Kind.Primary -> st.onPrimary; Kind.Danger -> st.danger; Kind.Secondary -> st.ink; Kind.Link -> st.accent })
-        (v.background as? GradientDrawable)?.setColor(if (kind == Kind.Primary) st.primary else st.fill)
+        CapsuleGlass.tint(v.background, if (kind == Kind.Primary) st.primary else st.fill)
     }
 
     /** 44dp 圆形图标按钮，图标是自己画的（不依赖字符字形，各机型粗细一致）。 */
-    fun iconButton(desc: String, glyph: Glyph, filled: Boolean, onClick: () -> Unit): View = GlyphView(ctx, glyph, st.ink2, if (filled) st.fill else 0).apply {
+    fun iconButton(desc: String, glyph: Glyph, filled: Boolean, onClick: () -> Unit): View = GlyphView(ctx, glyph, st.ink2, if (filled) st.fill else 0, glass, st.fill).apply {
         contentDescription = desc; isClickable = true; isFocusable = true
         setOnClickListener { onClick() }
     }
@@ -178,16 +200,34 @@ enum class Glyph { Close, More, Screen, Attach, Send, File, CloseSmall }
 
 /** 自绘小图标：✕、⋯、屏幕、添加图片或文件（照片 + 小加号）、发送（↑）、文件、小 ✕。线宽 1.75dp，20dp 见方，居中在 44dp 触控区里。 */
 @SuppressLint("ViewConstructor")
-class GlyphView(context: Context, private val glyph: Glyph, color: Int, private val bg: Int) : View(context) {
+class GlyphView(
+    context: Context, private val glyph: Glyph, color: Int, private val bg: Int,
+    private val glass: CapsuleGlass? = null, private val glassTint: Int = bg,
+) : View(context) {
     private val dp = context.resources.displayMetrics.density
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.75f * dp; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; this.color = color }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = bg }
+    private val discBounds = RectF()
+    // Observe without intercepting the existing child/button/drag/voice gesture.
+    private val optical = GlassViewLight(this) { glass?.lightingEnabled() == true }
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        optical.observe(event)
+        return super.dispatchTouchEvent(event)
+    }
+    override fun onDetachedFromWindow() { optical.reset(); super.onDetachedFromWindow() }
+    private val lens = if (glass != null) CapsuleLens() else null
     private val r = RectF()
     private val path = android.graphics.Path()
     override fun onDraw(canvas: Canvas) {
         val cx = width / 2f; val cy = height / 2f
-        if (bg != 0) canvas.drawCircle(cx, cy, minOf(width, height) / 2f, bgPaint)
+        val radius = minOf(width, height) / 2f
+        bgPaint.color = if (glass?.enabled == true) glassTint else bg
+        if (bgPaint.color != 0) canvas.drawCircle(cx, cy, radius, bgPaint)
+        if (glass?.enabled == true && glassTint != 0) {
+            discBounds.set(cx - radius, cy - radius, cx + radius, cy + radius)
+            lens?.draw(canvas, discBounds, radius, glassTint, oval = true, aim = optical.aim(canvas, discBounds))
+        }
         val s = 10f * dp // 半边长 → 20dp 图标
         when (glyph) {
             Glyph.Close -> { val k = s * 0.62f; canvas.drawLine(cx - k, cy - k, cx + k, cy + k, line); canvas.drawLine(cx - k, cy + k, cx + k, cy - k, line) }

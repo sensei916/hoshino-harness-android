@@ -26,7 +26,7 @@ test('WP9-B context & loop quality on the original kernel', { timeout: 600000 },
     if (req.headers.authorization !== 'Bearer ctx-callback-secret') { res.writeHead(401).end(); return; }
     let raw = ''; for await (const b of req) raw += b; const body = JSON.parse(raw || '{}');
     let result = {};
-    if (req.url === '/providers') result = [{ id: 'ctx', type: 'openai-compatible', baseURL: `http://127.0.0.1:${mockPort}/v1/chat/completions`, apiKey: 'KEY_CTX', models: ['ctx-model'], metadata: { models: [{ id: 'ctx-model', contextLength: 40000, maxOutput: 1024, reasoning: false }] } }];
+    if (req.url === '/providers') result = [{ id: 'ctx', type: 'openai-compatible', baseURL: `http://127.0.0.1:${mockPort}/v1/chat/completions`, apiKey: 'KEY_CTX', models: ['ctx-model','ctx-alt'], metadata: { models: ['ctx-model','ctx-alt'].map(id=>({ id, contextLength: 40000, maxOutput: 1024, reasoning: false })) } }];
     if (req.url === '/credential') result = { value: canary, source: 'test-memory' };
     if (req.url === '/approve') { approvals.push(body); result = { approved: true }; }
     if (req.url === '/context-notice') notices.push(body);
@@ -134,13 +134,15 @@ test('WP9-B context & loop quality on the original kernel', { timeout: 600000 },
   // ---- RT11: normal turns do not ask the model to rewrite; legacy recovery is explicitly opt-in.
   const startsBefore = mock.requests.filter(r => r.kind === 'main').length;
   const emptyDefault = await prompt('empty-fixture 说点什么');
-  assert.equal(emptyDefault.end.data.reason.error?.code, 'EMPTY_RESPONSE');
+  assert.equal(emptyDefault.end.data.reason.kind, 'completed');
+  assert.match(emptyDefault.answer, /模型结束了这一轮，但没有给出正文/);
   assert.equal(mock.requests.filter(r => r.kind === 'main').length, startsBefore + 1);
   const receiptBefore = mock.requests.length;
   const emptyAfterTool = await prompt('empty-after-tool-fixture 读取文件');
   assert.equal(emptyAfterTool.end.data.reason.kind, 'completed', JSON.stringify(emptyAfterTool.end));
-  assert.match(emptyAfterTool.answer, /1 个工具步骤返回成功/);
+  assert.match(emptyAfterTool.answer, /1 个工具步骤返回且未报错/);
   const receiptCalls = mock.requests.slice(receiptBefore).filter(r => r.human.includes('empty-after-tool-fixture'));
+  assert.match(emptyAfterTool.answer, /不代表整个任务已完成/);
   assert.equal(receiptCalls.length, 2, 'one model tool request and one empty response, with no repair call');
   await wait(() => notices.some(n => n.kind === 'completion' && n.ticket));
   await context({ action: 'settings', settings: { turnPolicy: { empty: true, language: true }, outcome: { model: true } } });
@@ -178,6 +180,32 @@ test('WP9-B context & loop quality on the original kernel', { timeout: 600000 },
   const outcomes = (await context({ action: 'status', sessionId })).outcomes;
   assert.ok(outcomes.some(o => o.outcome === 'not_possible' && o.subtype === 'route_failed' && o.by === 'rule'));
   assert.ok(outcomes.some(o => o.outcome === 'done' && o.by === 'model'), 'work turns were judged by the light model');
+
+  // ---- the actual DSH request seam: phase selection does not add model calls; fallback is by exact model.
+  const routing = async value => {
+    const req = await fetch(`${base}/mobile/control`, { method:'POST', headers:{Cookie:cookie,'Content-Type':'application/json'},
+      body:JSON.stringify({action:'m2',request:{operation:'config',name:'routing.json',value}}) });
+    assert.equal(req.status,200,await req.text());
+  };
+  const alt={providerId:'ctx',modelId:'ctx-alt'};
+  await context({ action:'settings', settings:{ compaction:{strategy:'rules'}, retry:{enabled:false} } });
+  await routing({ phases:{artifact:alt}, fallback:[alt] });
+  const phased=await prompt('phase-routing-fixture 完整代码项目，先读取文件');
+  assert.equal(phased.answer,'两步使用了同一条路由。');
+  assert.deepEqual(mock.requests.filter(r=>r.kind==='main'&&r.human.includes('phase-routing-fixture')).map(r=>r.body.model),['ctx-alt','ctx-alt']);
+  const tried = () => mock.requests.filter(r=>r.kind==='main'&&r.human.includes('fallback-routing-fixture')).map(r=>r.body.model);
+  const failure=await prompt('fallback-routing-fixture 你好');
+  assert.equal(failure.end.data.reason.kind,'error');
+  const primaryAttempts=tried();
+  assert.ok(primaryAttempts.length>=1&&primaryAttempts.every(model=>model==='ctx-model'),'no backup is sent before the user retries');
+  await wait(()=>notices.some(n=>n.kind==='stability'&&n.text.includes('备用模型')));
+  const backup=await prompt('fallback-routing-fixture 你好');
+  assert.equal(backup.answer,'备用模型已回答。');
+  assert.deepEqual(tried(),[...primaryAttempts,'ctx-alt']);
+  const configFailure=await prompt('fatal-fixture 确认配置错误不走备用');
+  assert.equal(configFailure.end.data.reason.kind,'error');
+  assert.equal(mock.requests.filter(r=>r.kind==='main'&&r.human.includes('fatal-fixture')).at(-1).body.model,'ctx-model');
+  assert.ok(!mock.requests.some(r=>r.kind==='main'&&r.human.includes('fatal-fixture')&&r.body.model==='ctx-alt'));
 
   // ---- no credential in logs or durable files; outcome records persisted
   assert.ok(!logs.includes(canary) && !logs.includes(info.token));

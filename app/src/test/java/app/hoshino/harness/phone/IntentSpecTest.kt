@@ -19,5 +19,20 @@ class IntentSpecTest {
         assertEquals("v", b("intent", """{"action":"a.B","extras":{"k":"v"}}""").getOrThrow().extras["k"]) }
     @Test fun shareUsesChooser() = assertTrue(b("share", """{"text":"hi"}""").getOrThrow().chooser)
     @Test fun missingParam() = assertTrue(b("sms", """{}""").isFailure)
+    @Test fun smsUsesComposerWithNumberAndBody() {
+        val s = b("sms", """{"number":"+12025550103","text":"Fictional workflow draft"}""").getOrThrow()
+        assertEquals("android.intent.action.SENDTO", s.action)
+        assertEquals("smsto:+12025550103", s.data)
+        assertEquals(mapOf("sms_body" to "Fictional workflow draft"), s.extras)
+    }
+    @Test fun emailUsesComposerWithAddressSubjectAndBody() {
+        val s = b("email", """{"to":"nobody@example.invalid","subject":"Fictional subject","text":"Fictional workflow draft"}""").getOrThrow()
+        assertEquals("android.intent.action.SENDTO", s.action)
+        assertEquals("mailto:nobody@example.invalid", s.data)
+        assertEquals(mapOf(
+            "android.intent.extra.SUBJECT" to "Fictional subject",
+            "android.intent.extra.TEXT" to "Fictional workflow draft",
+        ), s.extras)
+    }
     @Test fun copyHasClip() = assertEquals("abc", b("copy", """{"text":"abc"}""").getOrThrow().clipText)
 }

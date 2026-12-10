@@ -9,6 +9,32 @@
   ],
   "tools": [
     {
+      "name": "phone_app_configure_preview",
+      "description": "Read permission states for one owner-selected app/profile.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "packageName": {
+            "type": "string",
+            "description": "Exact package, max 255; dotted ASCII identifiers starting with letters."
+          },
+          "profile": {
+            "type": "string",
+            "enum": [
+              "mt_workspace",
+              "developer_tools",
+              "accessibility_helper"
+            ]
+          }
+        },
+        "required": [
+          "packageName",
+          "profile"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "phone_app_note_forget",
       "description": "Delete notes of an app: those containing `match`, or all of the app's notes if match is empty. Use when a note is outdated or the user asks to forget.",
       "parameters": {
@@ -294,6 +320,25 @@
         "required": [
           "op"
         ]
+      }
+    },
+    {
+      "name": "phone_device_security_audit",
+      "description": "Compare the reported patch with an offline Android bulletin.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "patch_status"
+            ]
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "additionalProperties": false
       }
     },
     {
@@ -1476,6 +1521,14 @@
       }
     },
     {
+      "name": "phone_workspace_share_status",
+      "description": "只读：查询机主手动开启的本地工作区挂载，不返回地址、路径或凭据。",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
       "name": "web_fetch",
       "description": "Fetch a page as text/Markdown without a service key.",
       "parameters": {
@@ -1539,9 +1592,9 @@
   ],
   "size": {
     "systemChars": 1213,
-    "toolsChars": 23561,
+    "toolsChars": 24398,
     "contextChars": 463,
-    "tools": 43,
-    "estimatedTokens": 6310
+    "tools": 46,
+    "estimatedTokens": 6519
   }
 }

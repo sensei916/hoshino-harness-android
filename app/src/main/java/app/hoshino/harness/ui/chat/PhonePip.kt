@@ -1,6 +1,14 @@
 // Portions derived from Mika (https://github.com/wangzan101/mika), Copyright 2026 wangzan101, Apache-2.0. Modified by Hoshino Harness contributors.
 package app.hoshino.harness.ui.chat
 
+import app.hoshino.harness.appearance.LiquidSurface
+import app.hoshino.harness.ui.theme.chromeGlass
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+
 import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.animation.core.RepeatMode
@@ -61,6 +69,7 @@ import app.hoshino.harness.ui.components.StatusDot
 import androidx.compose.ui.draw.shadow
 import app.hoshino.harness.ui.phone.ScreenGrip
 import app.hoshino.harness.ui.phone.VirtualScreenChrome
+import app.hoshino.harness.ui.phone.VirtualChromeGroup
 import app.hoshino.harness.ui.phone.takeoverRing
 import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoShapes
@@ -160,20 +169,27 @@ fun PhonePip(modifier: Modifier = Modifier, onExpand: () -> Unit = {}) {
         var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
         val rootView = androidx.compose.ui.platform.LocalView.current
         val expand = { app.hoshino.harness.ui.phone.rememberOriginOf(bounds, rootView.width.toFloat(), rootView.height.toFloat()); onExpand() }
-        Column(
+        Box(
             Modifier
                 .offset { win().let { IntOffset(it.x, it.y) } }
                 .size(with(density) { (size.w + 2 * insetPx).toDp() }, with(density) { (size.pictureH + chromePx + insetPx).toDp() })
                 .onGloballyPositioned { bounds = it.boundsInRoot() }
                 // 浮在对话上：比普通卡片高一层的柔和阴影（深色只用描边）。
-                .then(if (c.isDark) Modifier else Modifier.shadow(12.dp, HoshinoShapes.pip, clip = false, ambientColor = Color.Black.copy(alpha = 0.12f), spotColor = Color.Black.copy(alpha = 0.22f)))
-                .clip(HoshinoShapes.pip)
-                .background(c.surface)
-                .border(androidx.compose.ui.unit.Dp.Hairline, c.edge, HoshinoShapes.pip)
-                .padding(start = INSET_DP.dp, end = INSET_DP.dp, bottom = INSET_DP.dp),
+                .chatGlass(
+                    HoshinoShapes.pip, c.surface, emphasized = true,
+                    original = (if (c.isDark) Modifier else Modifier.shadow(12.dp, HoshinoShapes.pip, clip = false, ambientColor = Color.Black.copy(alpha = 0.12f), spotColor = Color.Black.copy(alpha = 0.22f)))
+                        .clip(HoshinoShapes.pip).background(c.surface)
+                        .border(androidx.compose.ui.unit.Dp.Hairline, c.edge, HoshinoShapes.pip),
+                ),
         ) {
+          if (HoshinoTheme.allowsLiquid(LiquidSurface.VirtualControlChrome) && HoshinoTheme.motion.enabled) {
+              Spacer(Modifier.matchParentSize().excludePipPicture()
+                  .chromeGlass(LiquidSurface.VirtualControlChrome, HoshinoShapes.pip, strength = .68f))
+          }
+          Column(Modifier.fillMaxSize().padding(start = INSET_DP.dp, end = INSET_DP.dp, bottom = INSET_DP.dp)) {
             // 标题行：拖动移动；状态点 + 一个词；全屏、关闭两个 44dp 图标按钮。
-            Row(
+            VirtualChromeGroup(Modifier.fillMaxWidth(), HoshinoShapes.small, verticalInset = 3.dp) {
+              Row(
                 Modifier.fillMaxWidth().height(HEADER_DP.dp)
                     .pointerInput(key) {
                         detectDragGestures(onDragEnd = { save() }) { change, amount ->
@@ -195,6 +211,7 @@ fun PhonePip(modifier: Modifier = Modifier, onExpand: () -> Unit = {}) {
                 if (handoff != null) IconBtn(HIcons.Check, "处理好了，继续", onClick = takeover::button)
                 IconBtn(HIcons.Layers, "全屏", onClick = expand, modifier = Modifier.offset(x = 6.dp), tint = c.text2, iconSize = 17.dp)
                 IconBtn(HIcons.Close, "关闭小窗", onClick = { PhonePipPrefs.set(context, false) }, tint = c.text2, iconSize = 17.dp)
+              }
             }
             Box(Modifier.fillMaxWidth().height(with(density) { size.pictureH.toDp() }).takeoverRing(manual != null)) {
                 if (mcpSelected && source != null) McpLiveCanvas(source, Modifier.fillMaxSize())
@@ -222,9 +239,22 @@ fun PhonePip(modifier: Modifier = Modifier, onExpand: () -> Unit = {}) {
                         },
                 )
             }
+          }
         }
     }
 }
 
 private const val HEADER_DP = 44
 private const val INSET_DP = 4
+
+/** Clip the decorative sibling away from the actual rendered screen; no backdrop/capture path. */
+internal fun Modifier.excludePipPicture(): Modifier = drawWithCache {
+    val gutter = INSET_DP.dp.roundToPx().toFloat()
+    // Reserve an extra physical pixel for independent dp rounding / clip AA.
+    val left = (gutter - 1f).coerceAtLeast(0f)
+    val top = (HEADER_DP.dp.roundToPx().toFloat() - 1f).coerceAtLeast(0f)
+    val right = (size.width - gutter + 1f).coerceAtLeast(left)
+    val bottom = (size.height - (2 * INSET_DP).dp.roundToPx() + 1f).coerceAtLeast(top)
+    val screen = Path().apply { addRect(Rect(left, top, right, bottom)) }
+    onDrawWithContent { clipPath(screen, ClipOp.Difference) { this@onDrawWithContent.drawContent() } }
+}

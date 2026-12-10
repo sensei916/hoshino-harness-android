@@ -1,5 +1,7 @@
 package app.hoshino.harness.ui.permission
 
+import app.hoshino.harness.ui.appGlassOnly
+import app.hoshino.harness.ui.appChrome
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,8 +71,7 @@ fun TierSheet(current: PermissionTier, shizuku: ShizukuStatus, onPick: (Permissi
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(HoshinoShapes.card)
-                        .background(if (sel) (if (danger) c.danger.copy(alpha = 0.08f) else c.accentSoft) else c.surface)
+                        .appChrome(HoshinoShapes.card, if (sel) (if (danger) c.danger.copy(alpha = 0.08f) else c.accentSoft) else c.surface, emphasized = sel)
                         .border(1.dp, if (sel) (if (danger) c.danger else c.accent) else c.line, HoshinoShapes.card)
                         .clickable(enabled = available) { onPick(tier) }
                         .padding(14.dp),
@@ -125,7 +126,7 @@ fun ShizukuStatusPill(status: ShizukuStatus) {
     }
 }
 
-/** 完全访问的系统执行器状态：Shizuku 或 内置无线调试助手，任一就绪即可。 */
+/** 完全访问的系统执行器状态：仅限独立授权的 Shizuku。 */
 @Composable
 fun SystemAccessPill(route: SystemAccessRoute) {
     val c = HoshinoTheme.colors
@@ -151,11 +152,11 @@ fun FullAccessRiskDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
         confirmEnabled = ack,
     ) {
         Column(
-            Modifier.fillMaxWidth().clip(HoshinoShapes.card).background(c.danger.copy(alpha = 0.08f)).border(1.dp, c.danger.copy(alpha = 0.4f), HoshinoShapes.card).padding(12.dp),
+            Modifier.fillMaxWidth().appChrome(HoshinoShapes.card, c.danger.copy(alpha = 0.08f)).border(1.dp, c.danger.copy(alpha = 0.4f), HoshinoShapes.card).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             listOf(
-                "通过 Shizuku 或 内置无线调试助手获得系统级（ADB）权限",
+                "通过 已授权的 Shizuku获得系统级（ADB）权限",
                 "只是打开或操作 App 不需要完全访问，手机操作即可完成",
                 "system_shell 使用真实系统权限，执行前仍会弹出审批卡",
                 "可能修改或删除工作区以外的文件、安装/卸载应用、更改系统设置",
@@ -169,7 +170,7 @@ fun FullAccessRiskDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
             }
         }
         Row(
-            Modifier.fillMaxWidth().clip(HoshinoShapes.small).clickable { ack = !ack },
+            Modifier.fillMaxWidth().clip(HoshinoShapes.small).appGlassOnly(HoshinoShapes.small, c.fill).clickable { ack = !ack },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HCheckbox(ack, { ack = it }, danger = true)
@@ -263,18 +264,15 @@ fun ShizukuGuideSheet(
     HSheet(onDismiss = onDismiss, title = if (systemAccess != null) "完全访问需要系统执行能力" else "Shizuku 引导") {
         if (systemAccess != null) {
             Column(Modifier.padding(horizontal = 20.dp)) {
-                Text("${SystemAccess.REQUIREMENT}，二选一即可。", style = t.body, color = c.text)
+                Text("${SystemAccess.REQUIREMENT}。", style = t.body, color = c.text)
                 Spacer(Modifier.height(6.dp))
                 SystemAccessPill(systemAccess)
                 Spacer(Modifier.height(12.dp))
-                Text("推荐 · 内置无线调试助手", style = t.bodyMedium, color = c.text)
-                Text("不用安装 Shizuku：在 设置 → 设置手机操作 里配对一次无线调试，助手运行后即可开启完全访问。", style = t.caption, color = c.text3)
                 if (onSetupPhone != null) {
                     Spacer(Modifier.height(8.dp))
                     HButton("去设置手机操作", onSetupPhone, style = BtnStyle.Secondary, compact = true)
                 }
                 Spacer(Modifier.height(16.dp))
-                Text("可选 · Shizuku", style = t.bodyMedium, color = c.text)
                 Spacer(Modifier.height(8.dp))
             }
         }
@@ -282,7 +280,7 @@ fun ShizukuGuideSheet(
         if (pendingEnable) {
             Spacer(Modifier.height(16.dp))
             HButton(
-                if (!executionAvailable) "系统执行即将支持" else if (ready) "启用完全访问" else "完成以上任一方式后可启用",
+                if (!executionAvailable) "系统执行即将支持" else if (ready) "启用完全访问" else "授权后可启用",
                 onEnable,
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 style = BtnStyle.Danger,

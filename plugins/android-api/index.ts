@@ -1,3 +1,4 @@
+import { lastWireCapacity, scopedWireCapacity } from './wire-capacity.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
@@ -13,7 +14,8 @@ import { installAnthropicCompatFetch, setThirdPartyAnthropicBases } from './anth
 import { installStreamGuardFetch } from './stream-guard.js';
 import { installHostedSearchFetch, setHostedSearchRoutes } from './hosted-search.js';
 import { buildProviderRoutes, usableProviders } from './routes.js';
-import { installReasoningReplayFetch, setNoCacheControlBases, setReasoningReplayEnabled, replayStats, replayStoreSize } from './reasoning-replay.js';
+import { installGeminiRedirectGuard } from './gemini-fetch.js';
+import { installReasoningReplayFetch, scopedReasoningStream, setNoCacheControlBases, setReasoningReplayEnabled, replayStats, replayStoreSize } from './reasoning-replay.js';
 import type {} from '../hoshino-unified/index.js';
 export const name = 'android-api';
 export const inject = ['llm', 'connection', 'webServer', 'sessionController', 'androidBridge', 'hoshinoControl', 'hoshinoUnified'];
@@ -27,6 +29,16 @@ export async function apply(ctx: Context): Promise<void> {
   ];
   kernel.switches.watch('reasoningReplay', setReasoningReplayEnabled);
   ctx.effect(() => () => { unregister.forEach(f => f()); });
+  ctx.on('llm/stream',(options,next) => scopedReasoningStream(options, () => {
+    const scope = options.sessionId && !options.purpose ? { provider: options.provider, model: options.model } : undefined;
+    // Iteration, not just stream construction, must run in the scope: adapters use lazy async iterators.
+    const iterator = scopedWireCapacity(scope, () => next()[Symbol.asyncIterator]());
+    return { [Symbol.asyncIterator]() { return {
+      next: () => scopedWireCapacity(scope, () => iterator.next()),
+      return: () => scopedWireCapacity(scope, () => iterator.return?.() ?? Promise.resolve({ done: true as const, value: undefined })),
+    }; } };
+  }));
+  ctx.provide('androidWireCapacity', lastWireCapacity);
   ctx.provide('androidModelProfile', (provider, model) => profiles.get(JSON.stringify([provider, model])));
   let providerFiber: ReturnType<Context['plugin']> | undefined;
   let lastGood: Record<string, object> | undefined;
@@ -45,9 +57,13 @@ export async function apply(ctx: Context): Promise<void> {
       if (!provider) continue;
       for (const model of Object.keys(route.models)) prepared.set(JSON.stringify([route.route, model]), modelProfile(provider, model, route.kind));
     }
-    await Promise.all([...new Set(Object.values(map).map(r=>String((r as {api?:string}).api)))].map(api=>import('@earendil-works/pi-ai/api/'+api).catch(()=>undefined)));
+    for (const provider of providers.filter(p=>p.type==='gemini-native')) {
+      for (const model of provider.models) prepared.set(JSON.stringify([provider.id, model]), modelProfile(provider, model, 'gemini-native'));
+    }
+    await Promise.all([...new Set(Object.entries(map).map(([id,r])=>(r as {api?:string}).api ?? (id==='google' ? 'google-generative-ai' : undefined)).filter((api): api is string => !!api))].map(api=>import('@earendil-works/pi-ai/api/'+api).catch(()=>undefined)));
     // Innermost wrapper (installed first): a reply whose end reason arrived survives a reset before [DONE] (m2.10 T4).
     installStreamGuardFetch();
+    installGeminiRedirectGuard();
     installAnthropicCompatFetch();
     installHostedSearchFetch();
     // Outermost: restore native reasoning artefacts before any other wrapper rewrites the body (M3.5 layer 2).

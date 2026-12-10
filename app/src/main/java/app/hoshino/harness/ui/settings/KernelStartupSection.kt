@@ -22,7 +22,7 @@ import app.hoshino.harness.core.KernelKeepAlive
 import app.hoshino.harness.core.KernelPrewarm
 import app.hoshino.harness.ui.components.GroupCard
 import app.hoshino.harness.ui.components.HSheet
-import app.hoshino.harness.ui.components.HSwitch
+import app.hoshino.harness.ui.components.HSettingsSwitch
 import app.hoshino.harness.ui.components.Hairline
 import app.hoshino.harness.ui.components.ListRow
 import app.hoshino.harness.ui.components.SectionLabel
@@ -68,7 +68,7 @@ fun KernelStartupSection(client: DshHarnessClient?) {
                 KernelStartLevel.Fast -> "proot seccomp 加速 + Node 编译缓存；连续失败会自动回退"
                 else -> "本机已自动回退到「${fast.level.label}」，可点右侧重试"
             },
-            trailing = { HSwitch(fast.enabled, { on -> client.runtime.fastStart.update { if (on) FastStartPolicy.reset(it) else it.copy(enabled = false) }; revision++ }) },
+            trailing = { HSettingsSwitch(fast.enabled, { on -> client.runtime.fastStart.update { if (on) FastStartPolicy.reset(it) else it.copy(enabled = false) }; revision++ }) },
         )
         if (fast.enabled && fast.level != KernelStartLevel.Fast) {
             Hairline()
@@ -79,7 +79,7 @@ fun KernelStartupSection(client: DshHarnessClient?) {
             "打开应用即预热",
             icon = HIcons.Sparkle,
             subtitle = "进程一启动就在后台拉起内核，与界面加载并行；开机与更新后也预热",
-            trailing = { HSwitch(prewarm, { v -> prewarm = v; KernelPrewarm.set(context, v) }) },
+            trailing = { HSettingsSwitch(prewarm, { v -> prewarm = v; KernelPrewarm.set(context, v) }) },
         )
     }
     Spacer(Modifier.height(12.dp))

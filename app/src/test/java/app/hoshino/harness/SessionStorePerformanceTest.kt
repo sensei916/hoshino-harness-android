@@ -4,6 +4,7 @@ import app.hoshino.harness.core.*
 import app.hoshino.harness.ui.chat.ChatRow
 import app.hoshino.harness.ui.chat.TurnPresenter
 import app.hoshino.harness.ui.chat.flattenRowsReversed
+import app.hoshino.harness.ui.chat.turnJumps
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -124,6 +125,7 @@ class SessionStorePerformanceTest {
         s.dispatch(HarnessEvent.UserMessage(sid, "u-live", "go", emptyList()))
         presenter.present(s.state(sid).value, collapseApprovals = true)
         val afterNewTurn = presenter.turnsComputed
+        val stableMarkIndex = presenter.markIndexesComputed
         assertEquals(201L, afterNewTurn)
         repeat(300) {
             s.dispatch(HarnessEvent.AssistantDelta(sid, "a-live", "token $it "))
@@ -131,6 +133,7 @@ class SessionStorePerformanceTest {
             presenter.present(s.state(sid).value, collapseApprovals = true)
         }
         assertEquals("only the live turn is recomputed per frame", afterNewTurn + 300, presenter.turnsComputed)
+        assertEquals("unchanged timing history is not reindexed for each token", stableMarkIndex, presenter.markIndexesComputed)
         // 行对象：已完成轮次在两次展示之间是同一实例（Compose 跳过重组的前提）
         val rowsA = flattenRowsReversed(presenter.present(s.state(sid).value, true))
         s.dispatch(HarnessEvent.AssistantDelta(sid, "a-live", "more")); s.flushNow()
@@ -139,6 +142,42 @@ class SessionStorePerformanceTest {
         assertEquals("only the streaming answer row changes", 1, changed)
         assertEquals(rowsA.size, rowsB.size)
         assertTrue(rowsA.map { it.key }.toSet().size == rowsA.size)
+    }
+
+    @Test fun jumpRailFitsTheViewportAndRetainsNavigationToBothEnds() {
+        val sid = "jump"
+        val s = store()
+        repeat(200) { s.turn(sid, it) }
+        val turns = TurnPresenter().present(s.state(sid).value, true)
+        val rows = flattenRowsReversed(turns)
+        val jumps = turnJumps(rows, 8)
+        assertEquals(8, jumps.size)
+        assertEquals(1, jumps.first().turnNumber)
+        assertEquals(200, jumps.last().turnNumber)
+        assertTrue(jumps.zipWithNext().all { (older, newer) -> older.listIndex > newer.listIndex })
+        for (jump in jumps) {
+            val row = rows[jump.listIndex - 1] as ChatRow.UserRow
+            assertEquals("u${jump.turnNumber - 1}", row.item.id)
+        }
+        assertEquals(24, turnJumps(rows, 100).size)
+        assertTrue(turnJumps(rows, 2).isEmpty())
+        assertEquals(listOf(1, 2, 3), turnJumps(flattenRowsReversed(turns.take(3)), 8).map { it.turnNumber })
+    }
+
+    @Test fun markCacheInvalidatesWhenAReplayUpdatesGroupTiming() {
+        val s = store()
+        s.turn("timing", 0)
+        val snapshot = s.state("timing").value
+        val mark = snapshot.turnMarks.single()
+        val presenter = TurnPresenter()
+        fun process(state: SessionState) = presenter.present(state, true).single().rows.filterIsInstance<ChatRow.ProcessRow>().single()
+        val start = process(snapshot)
+        val revised = process(snapshot.copy(turnMarks = listOf(mark.copy(
+            finishedAt = mark.finishedAt + 123, elapsedMs = 432L,
+        ))))
+        assertEquals(start.finishedAt + 123, revised.finishedAt)
+        assertEquals(432L, revised.measuredDuration)
+        assertEquals(2L, presenter.markIndexesComputed)
     }
 
     @Test fun lruKeepsRecentSessionsAndNeverEvictsPinnedOnes() {

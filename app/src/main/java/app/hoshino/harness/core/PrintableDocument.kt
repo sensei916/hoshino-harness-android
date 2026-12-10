@@ -4,7 +4,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
-import android.text.Layout
+import android.graphics.text.LineBreaker
 import android.text.StaticLayout
 import android.text.TextPaint
 import java.io.OutputStream
@@ -39,7 +39,7 @@ internal object PrintableDocument {
         val layout = StaticLayout.Builder.obtain(text, 0, text.length, body, Width - Margin * 2)
             .setIncludePad(false)
             .setLineSpacing(3f, 1f)
-            .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
+            .setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
             .build()
         val starts = pageStarts(IntArray(layout.lineCount + 1, layout::getLineTop), ContentBottom - ContentTop)
         require(starts.size <= MaximumPages)

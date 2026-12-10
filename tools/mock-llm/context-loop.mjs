@@ -66,6 +66,11 @@ export function createContextLoopMock() {
       } else if (human.includes('flaky-fixture')) {
         if (bump('flaky') <= 2) { json(503, { error: { message: 'upstream temporarily unavailable' } }); return; }
         reply = '重试后成功。';
+      } else if (human.includes('phase-routing-fixture')) {
+        if (!hasResult) { tool = 'read'; args = { file_path: 'big.txt' }; } else reply = '两步使用了同一条路由。';
+      } else if (human.includes('fallback-routing-fixture')) {
+        if (body.model === 'ctx-model') { json(503, { error: { message: 'service temporarily unavailable' } }); return; }
+        reply = '备用模型已回答。';
       } else if (human.includes('fatal-fixture')) {
         json(401, { error: { message: 'Incorrect API key provided' } }); return;
       } else if (human.includes('overflow-fixture')) {

@@ -220,7 +220,7 @@ class ProviderLiveTest(
     private val http: OkHttpClient = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).followRedirects(false)
         .connectTimeout(6, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(45, TimeUnit.SECONDS).build(),
 ) {
-    /** [type] 是 `anthropic` 或 `openai-compatible`；[models] 为空时由调用方先拉列表。 */
+    /** [models] 为空时由调用方先拉列表；Gemini 原生使用 generateContent。 */
     suspend fun test(type: String, baseURL: String, key: String, headers: Map<String, String>, models: List<String>): LiveTestResult {
         val input = normalizeProviderInput(baseURL)
         val uri = runCatching { java.net.URI(input) }.getOrNull()
@@ -233,7 +233,9 @@ class ProviderLiveTest(
     suspend fun call(type: String, input: String, uri: java.net.URI, key: String, headers: Map<String, String>, model: String): LiveCall = withContext(Dispatchers.IO) {
         try {
             val first = send(type, input, key, headers, model, completionTokens = false)
-            if (type != "anthropic" && LiveTestRules.wantsMaxCompletionTokens(first.first, first.second)) {
+            if (type == GEMINI_NATIVE && first.first in 200..299 && !geminiGotText(first.second)) {
+                LiveCall(LiveKind.ModelUnavailable, first.first, "Gemini 没有返回可见文本，请确认该模型支持文本生成")
+            } else if (type == "openai-compatible" && LiveTestRules.wantsMaxCompletionTokens(first.first, first.second)) {
                 val again = send(type, input, key, headers, model, completionTokens = true)
                 LiveTestRules.classify(again.first, again.second)
             } else LiveTestRules.classify(first.first, first.second)
@@ -250,6 +252,15 @@ class ProviderLiveTest(
         val messages = JSONArray().put(JSONObject().put("role", "user").put("content", PROMPT))
         val (url, body) = if (type == "anthropic") {
             "$base/v1/messages" to JSONObject().put("model", model).put("max_tokens", MAX_TOKENS).put("messages", messages)
+        } else if (type == GEMINI_NATIVE) {
+            require(isGeminiModelId(model)) { "Gemini 模型请填写模型名称，不加 models/ 前缀" }
+            "$base/models/$model:generateContent" to JSONObject()
+                .put("contents", JSONArray().put(JSONObject().put("role", "user")
+                    .put("parts", JSONArray().put(JSONObject().put("text", "Reply with OK.")))))
+                .put("generationConfig", JSONObject().put("maxOutputTokens", 128))
+        } else if (type == "openai-responses") {
+            "$base/responses" to JSONObject().put("model", model).put("input", PROMPT).put("stream", false)
+                .put("store", false).put("max_output_tokens", 128)
         } else {
             "$base/chat/completions" to JSONObject().put("model", model).put("messages", messages).put("stream", false)
                 .put(if (completionTokens) "max_completion_tokens" else "max_tokens", MAX_TOKENS)
@@ -257,9 +268,22 @@ class ProviderLiveTest(
         val request = Request.Builder().url(url).header("Accept", "application/json").post(body.toString().toRequestBody(JSON_TYPE))
         headers.forEach { (name, value) -> request.header(name, value) }
         if (type == "anthropic") request.header("x-api-key", credential).header("anthropic-version", "2023-06-01")
-        else if (credential.isNotEmpty()) request.header("Authorization", "Bearer $credential")
+        else if (credential.isNotEmpty()) {
+            if (type == GEMINI_NATIVE) request.header("x-goog-api-key", credential)
+            else request.header("Authorization", "Bearer $credential")
+        }
         return http.newCall(request.build()).execute().use { response -> response.code to readCapped(response.body) }
     }
+
+    private fun geminiGotText(body: String): Boolean = runCatching {
+        val candidates = JSONObject(body).getJSONArray("candidates")
+        (0 until candidates.length()).any { i ->
+            val parts = candidates.optJSONObject(i)?.optJSONObject("content")?.optJSONArray("parts") ?: return@any false
+            (0 until parts.length()).any { j ->
+                parts.optJSONObject(j)?.let { !it.optBoolean("thought") && it.optString("text").isNotBlank() } == true
+            }
+        }
+    }.getOrDefault(false)
 
     private fun readCapped(body: okhttp3.ResponseBody?): String {
         body ?: return ""

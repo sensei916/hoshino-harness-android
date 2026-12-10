@@ -12,7 +12,7 @@ enum class ConnectionState(val label: String) {
 enum class PermissionTier(val label: String, val key: String, val description: String) {
     ReadOnly("只读", "read-only", "只看不改，所有写操作都会被拒绝。"),
     WorkspaceWrite("工作区内修改", "workspace-write", "只能修改当前工作区；危险操作会弹出审批卡。"),
-    FullAccess("完全访问", "full-access", "通过 Shizuku 或 内置无线调试助手使用系统执行能力；危险操作仍需审批。打开/操作 App 不需要完全访问。"),
+    FullAccess("完全访问", "full-access", "通过 已授权的 Shizuku使用系统执行能力；危险操作仍需审批。打开/操作 App 不需要完全访问。"),
 }
 
 /**
@@ -164,12 +164,27 @@ fun approvalChoices(oneShot: Boolean): List<ApprovalDecision> =
     if (oneShot) listOf(ApprovalDecision.AllowOnce, ApprovalDecision.Deny) else listOf(ApprovalDecision.AllowOnce, ApprovalDecision.AllowSession, ApprovalDecision.Deny)
 
 /** Approval actions the kernel treats as one-shot (mirrors android-policy `onceOnly` and android-phone `phone_irreversible`). */
-val ONE_SHOT_APPROVAL_TOOLS = setOf("phone_irreversible", "clipboard_read", "clipboard_write", "app_screenshot", "share_text", "share_file", "preference_save", "tracker_create", "tracker_record")
+val ONE_SHOT_APPROVAL_TOOLS = setOf("phone_irreversible", "system_shell", "shell", "bash", "exec", "self_build", "self_update", "plugin_install", "plugin_market_install", "plugin_market_update", "plugin_market_uninstall", "phone_package_control", "phone_component_control", "phone_firewall", "phone_tweak_destructive", "clipboard_read", "clipboard_write", "app_screenshot", "share_text", "share_file", "preference_save", "tracker_create", "tracker_record")
 
 // ---------- 模型供应商（opencode 风格：一个供应商 → 多个模型） ----------
 
 enum class ProviderProtocol(val label: String) {
-    Anthropic("Anthropic"), OpenAICompatible("OpenAI 兼容"), OpenAIResponses("OpenAI Responses")
+    Anthropic("Anthropic"), OpenAICompatible("OpenAI 兼容"), OpenAIResponses("OpenAI Responses"),
+    GeminiNative("Gemini 原生")
+}
+
+internal fun ProviderProtocol.storedType(): String = when (this) {
+    ProviderProtocol.Anthropic -> "anthropic"
+    ProviderProtocol.GeminiNative -> dev.hoshino.bridge.GEMINI_NATIVE
+    ProviderProtocol.OpenAICompatible -> "openai-compatible"
+    ProviderProtocol.OpenAIResponses -> "openai-responses"
+}
+
+internal fun storedProviderProtocol(type: String): ProviderProtocol = when (type) {
+    "anthropic" -> ProviderProtocol.Anthropic
+    "openai-responses" -> ProviderProtocol.OpenAIResponses
+    dev.hoshino.bridge.GEMINI_NATIVE -> ProviderProtocol.GeminiNative
+    else -> ProviderProtocol.OpenAICompatible
 }
 
 data class ModelInfo(
@@ -186,6 +201,8 @@ data class ModelInfo(
     val webSearchMethod: String = "",
     /** m2.32：模型声明的推理档位（如 ChatGPT 模型表的 low/medium/high/xhigh）；空 = 未声明，滑块按档名原样发。 */
     val reasoningLevels: List<String> = emptyList(),
+    val reasoningAuto: Boolean = false,
+    val visionAuto: Boolean = false,
 )
 
 data class Provider(

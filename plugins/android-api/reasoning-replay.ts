@@ -16,6 +16,33 @@
 //
 // Claude also gets `cache_control` on the last system block when none is set, so the stable prefix is cacheable.
 
+import {AsyncLocalStorage} from 'node:async_hooks';
+import {createHash} from 'node:crypto';
+
+const replayScope=new AsyncLocalStorage<string>();
+const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
+/** Keep provider credentials and user messages out of cache keys. Pull under scope as well as constructing the stream. */
+export function scopedReasoningStream<T>(
+  options:{sessionId?:string;provider:string;model:string;purpose?:string},
+  next:()=>AsyncIterable<T>,
+):AsyncIterable<T> {
+  if (!options.sessionId || options.purpose) return next();
+  const key=digest(JSON.stringify([options.sessionId,options.provider,options.model]));
+  return (async function*(){
+    const source=replayScope.run(key,()=>next()[Symbol.asyncIterator]());
+    let done=false;
+    try {
+      for (;;) {
+        const item=await replayScope.run(key,()=>source.next());
+        if(item.done){done=true;return;}
+        yield item.value;
+      }
+    } finally {
+      if(!done&&source.return) await replayScope.run(key,()=>source.return!());
+    }
+  })();
+}
+
 export type ReplayFamily = 'gemini' | 'gemini-native' | 'anthropic' | 'responses' | 'deepseek' | 'qwen' | 'glm' | 'ollama' | 'chat';
 
 export interface ReplayStats { captured: number; restored: number; cacheControlAdded: number; byFamily: Record<string, { captured: number; restored: number }> }
@@ -25,13 +52,32 @@ export function setReasoningReplayEnabled(on: boolean) { enabled = on; }
 export function reasoningReplayEnabled() { return enabled; }
 
 const LIMIT = 512;
-/** Insertion-ordered bounded store: key → original artefact (JSON value, kept verbatim). */
+const BYTE_LIMIT = 4*1024*1024;
+/** Insertion-ordered and byte-bounded; undefined is an ambiguous-key marker. */
 class Store {
-  private map = new Map<string, unknown>();
+  private map = new Map<string,{value:unknown;bytes:number}>();
+  private bytes=0;
   get size() { return this.map.size; }
-  set(key: string, value: unknown) { this.map.delete(key); this.map.set(key, value); if (this.map.size > LIMIT) this.map.delete(this.map.keys().next().value as string); }
-  get(key: string) { return this.map.get(key); }
-  clear() { this.map.clear(); }
+  set(key: string, value: unknown) {
+    const serialized=JSON.stringify(value);
+    if (!serialized) return;
+    const bytes=Buffer.byteLength(serialized);
+    const before=this.map.get(key);
+    // A repeated ID or identical visible text can belong to a different historical choice.
+    // If both exist, prefer the adapter's own data over injecting an ambiguous block.
+    const ambiguous=!!before&&JSON.stringify(before.value)!==serialized;
+    if(bytes>128_000&&!before)return;
+    const entry=ambiguous||bytes>128_000?{value:undefined,bytes:0}:{value,bytes};
+    this.map.set(key,entry);
+    this.bytes+=entry.bytes-(before?.bytes??0);
+    while(this.map.size>LIMIT||this.bytes>BYTE_LIMIT){
+      const first=this.map.keys().next().value!;
+      this.bytes-=this.map.get(first)!.bytes;
+      this.map.delete(first);
+    }
+  }
+  get(key: string) { return this.map.get(key)?.value; }
+  clear() { this.map.clear();this.bytes=0; }
 }
 const store = new Store();
 export function replayStoreSize() { return store.size; }
@@ -41,8 +87,18 @@ const bump = (family: ReplayFamily, kind: 'captured' | 'restored') => {
   replayStats[kind]++;
   (replayStats.byFamily[family] ??= { captured: 0, restored: 0 })[kind]++;
 };
-const textKey = (family: string, text: string) => family + ':text:' + text.trim().slice(0, 400);
+const textKey = (family: string, text: string) => family + ':text:' + digest(text.trim());
 const toolKey = (family: string, id: string) => family + ':tool:' + id;
+const orderedJson=(value:unknown)=>JSON.stringify(value,(_key,v)=>
+  v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+function geminiPartKey(part:any): string|undefined {
+  const call=part?.functionCall;
+  if(typeof call?.name==='string')
+    return 'fc:'+digest(orderedJson([call.name,call.id??null,call.args??{}]));
+  if(typeof part?.text==='string'&&part.text.length)
+    return (part.thought?'thought:':'text:')+digest(part.text);
+}
+
 
 /** Which reasoning dialect a request URL + body speaks. */
 export function replayFamily(url: string, body: any): ReplayFamily | null {
@@ -72,7 +128,9 @@ export class ReplyRecorder {
   private toolIds: string[] = [];
   private thinkingBlocks = new Map<number, any>();
   private buffer = '';
-  constructor(private readonly family: ReplayFamily) {}
+  finished = false;
+  constructor(private readonly family: ReplayFamily, private readonly scope = 'fixture') {}
+  private capture(key:string,value:unknown) { store.set(this.scope+':'+key,value); }
 
   pushSse(chunk: string) {
     this.buffer += chunk;
@@ -80,7 +138,8 @@ export class ReplyRecorder {
       const line = this.buffer.slice(0, i).trim(); this.buffer = this.buffer.slice(i + 1);
       if (!line.startsWith('data:')) { if (this.family === 'ollama' && line.startsWith('{')) this.event(line); continue; }
       const data = line.slice(5).trim();
-      if (data && data !== '[DONE]') this.event(data);
+      if (data === '[DONE]') this.finished=true;
+      else if (data) this.event(data);
     }
   }
   /** Ollama native streams NDJSON without `data:`. */
@@ -91,6 +150,11 @@ export class ReplyRecorder {
   /** Absorb one stream event, or a complete non-streamed reply body. */
   absorb(e: any) {
     if (!e || typeof e !== 'object') return;
+    if (this.family==='anthropic') this.finished ||= e.type==='message_stop'||e.type==='message';
+    else if (this.family==='responses') this.finished ||= e.type==='response.completed'||e.object==='response';
+    else if (this.family==='gemini-native') this.finished ||= ['STOP','MAX_TOKENS'].includes(e.candidates?.[0]?.finishReason);
+    else this.finished ||= e.done===true||(Array.isArray(e.choices)&&e.choices.some((c:any)=>
+      c&&(c.index===0||c.index===undefined)&&['stop','tool_calls','length','function_call'].includes(c.finish_reason)));
     switch (this.family) {
       case 'anthropic': return this.anthropic(e);
       case 'responses': return this.responses(e);
@@ -102,6 +166,7 @@ export class ReplyRecorder {
   private chat(e: any) {
     const choices = Array.isArray(e.choices) ? e.choices : e.message ? [{ message: e.message }] : [];
     for (const c of choices) {
+      if (c?.index !== undefined && c.index !== 0) continue;
       const d = c?.delta ?? c?.message ?? {};
       if (typeof d.content === 'string') this.text += d.content;
       for (const field of ['reasoning_content', 'reasoning', 'thinking'] as const) {
@@ -148,10 +213,9 @@ export class ReplyRecorder {
     const parts = e?.candidates?.[0]?.content?.parts;
     if (!Array.isArray(parts)) return;
     for (const p of parts) {
-      if (typeof p?.text === 'string' && !p.thought) this.text += p.text;
-      if (p?.thoughtSignature) {
-        const key = p.functionCall?.name ? 'fc:' + p.functionCall.name + ':' + JSON.stringify(p.functionCall.args ?? {}) : 'text:' + this.text.trim().slice(0, 400);
-        this.nativeSignatures.push([key, p.thoughtSignature]);
+      if (typeof p?.thoughtSignature==='string'&&p.thoughtSignature) {
+        const key=geminiPartKey(p);
+        if(key)this.nativeSignatures.push([key,p.thoughtSignature]);
       }
     }
   }
@@ -164,27 +228,27 @@ export class ReplyRecorder {
     if (f === 'anthropic') {
       const blocks = [...this.thinkingBlocks.entries()].sort((a, b) => a[0] - b[0]).map(([, b]) => b).filter(b => b.signature || b.data);
       if (blocks.length) {
-        for (const id of this.toolIds) { store.set(toolKey(f, id), blocks); bump(f, 'captured'); }
-        if (this.text.trim()) { store.set(textKey(f, this.text), blocks); bump(f, 'captured'); }
+        for (const id of this.toolIds) { this.capture(toolKey(f, id), blocks); bump(f, 'captured'); }
+        if (this.text.trim()) { this.capture(textKey(f, this.text), blocks); bump(f, 'captured'); }
       }
       return;
     }
     if (f === 'responses') {
       // Keep each reasoning item whole (id, summary, encrypted_content); restore by id.
-      for (const item of this.responsesItems) if (item?.type === 'reasoning' && item.id && item.encrypted_content) { store.set('responses:item:' + item.id, item); bump(f, 'captured'); }
+      for (const item of this.responsesItems) if (item?.type === 'reasoning' && item.id && item.encrypted_content) { this.capture('responses:item:' + item.id, item); bump(f, 'captured'); }
       return;
     }
     if (f === 'gemini-native') {
-      for (const [key, sig] of this.nativeSignatures) { store.set('gemini-native:' + key, sig); bump(f, 'captured'); }
+      for (const [key, sig] of this.nativeSignatures) { this.capture('gemini-native:' + key, sig); bump(f, 'captured'); }
       return;
     }
     for (const slot of this.tools.values()) {
-      if (slot.id && slot.extra !== undefined) { store.set(toolKey(f, slot.id) + ':extra', slot.extra); bump(f, 'captured'); }
+      if (slot.id && slot.extra !== undefined) { this.capture(toolKey(f, slot.id) + ':extra', slot.extra); bump(f, 'captured'); }
     }
     if (this.reasoning && f !== 'gemini') {
       const value = { field: this.reasoningField, text: this.reasoning };
-      for (const slot of this.tools.values()) if (slot.id) store.set(toolKey(f, slot.id) + ':reasoning', value);
-      if (this.text.trim()) store.set(textKey(f, this.text) + ':reasoning', value);
+      for (const slot of this.tools.values()) if (slot.id) this.capture(toolKey(f, slot.id) + ':reasoning', value);
+      if (this.text.trim()) this.capture(textKey(f, this.text) + ':reasoning', value);
       bump(f, 'captured');
     }
   }
@@ -194,7 +258,8 @@ export class ReplyRecorder {
 const contentText = (c: unknown): string => typeof c === 'string' ? c : Array.isArray(c) ? c.map((b: any) => b?.type === 'text' ? String(b.text ?? '') : '').join('') : '';
 
 /** Put recorded artefacts back into a request body. Returns the number of restorations. Mutates `body`. */
-export function restoreReasoning(family: ReplayFamily, body: any): number {
+export function restoreReasoning(family: ReplayFamily, body: any, scope = 'fixture', cacheControl = true): number {
+  const restore=(key:string)=>store.get(scope+':'+key);
   if (!body || typeof body !== 'object') return 0;
   let n = 0;
   if (family === 'anthropic') {
@@ -203,21 +268,21 @@ export function restoreReasoning(family: ReplayFamily, body: any): number {
       if (m.content.some((b: any) => b?.type === 'thinking' || b?.type === 'redacted_thinking')) {
         // Present but unsigned: fill the signature from the recorded original with the same thinking text.
         for (const b of m.content) if (b?.type === 'thinking' && !b.signature) {
-          const rec = findAnthropic(m.content); const same = rec?.find((r: any) => r.type === 'thinking' && r.thinking === b.thinking);
+          const rec = findAnthropic(m.content,restore); const same = rec?.find((r: any) => r.type === 'thinking' && r.thinking === b.thinking);
           if (same?.signature) { b.signature = same.signature; n++; bump(family, 'restored'); }
         }
         continue;
       }
-      const rec = findAnthropic(m.content);
+      const rec = findAnthropic(m.content,restore);
       if (rec) { m.content = [...rec.map((b: any) => ({ ...b })), ...m.content]; n++; bump(family, 'restored'); }
     }
-    if (addCacheControl(body)) replayStats.cacheControlAdded++;
+    if (cacheControl && addCacheControl(body)) replayStats.cacheControlAdded++;
     return n;
   }
   if (family === 'responses') {
     if (Array.isArray(body.input)) body.input = body.input.map((item: any) => {
       if (item?.type !== 'reasoning' || !item.id || item.encrypted_content) return item;
-      const rec: any = store.get('responses:item:' + item.id);
+      const rec: any = restore('responses:item:' + item.id);
       if (!rec?.encrypted_content) return item;
       n++; bump(family, 'restored');
       return { ...item, encrypted_content: rec.encrypted_content };
@@ -225,14 +290,12 @@ export function restoreReasoning(family: ReplayFamily, body: any): number {
     return n;
   }
   if (family === 'gemini-native') {
-    let text = '';
     for (const c of Array.isArray(body.contents) ? body.contents : []) {
       if (c?.role !== 'model' || !Array.isArray(c.parts)) continue;
-      text = c.parts.filter((p: any) => typeof p?.text === 'string' && !p.thought).map((p: any) => p.text).join('');
       for (const p of c.parts) {
         if (p?.thoughtSignature) continue;
-        const key = p?.functionCall?.name ? 'fc:' + p.functionCall.name + ':' + JSON.stringify(p.functionCall.args ?? {}) : typeof p?.text === 'string' ? 'text:' + text.trim().slice(0, 400) : null;
-        const sig = key ? store.get('gemini-native:' + key) : undefined;
+        const key=geminiPartKey(p);
+        const sig = key ? restore('gemini-native:' + key) : undefined;
         if (typeof sig === 'string') { p.thoughtSignature = sig; n++; bump(family, 'restored'); }
       }
     }
@@ -243,22 +306,22 @@ export function restoreReasoning(family: ReplayFamily, body: any): number {
     if (m?.role !== 'assistant') continue;
     for (const t of Array.isArray(m.tool_calls) ? m.tool_calls : []) {
       if (!t?.id || t.extra_content !== undefined) continue;
-      const extra = store.get(toolKey(family, t.id) + ':extra');
+      const extra = restore(toolKey(family, t.id) + ':extra');
       if (extra !== undefined) { t.extra_content = extra; n++; bump(family, 'restored'); }
     }
     if (family === 'gemini' || family === 'chat') continue;
     if (['reasoning_content', 'reasoning', 'thinking'].some(k => typeof m[k] === 'string' && m[k])) continue;
     const firstTool = Array.isArray(m.tool_calls) ? m.tool_calls.find((t: any) => t?.id)?.id : undefined;
-    const rec: any = (firstTool ? store.get(toolKey(family, firstTool) + ':reasoning') : undefined) ?? (contentText(m.content).trim() ? store.get(textKey(family, contentText(m.content)) + ':reasoning') : undefined);
+    const rec: any = (firstTool ? restore(toolKey(family, firstTool) + ':reasoning') : undefined) ?? (contentText(m.content).trim() ? restore(textKey(family, contentText(m.content)) + ':reasoning') : undefined);
     if (rec?.text) { m[rec.field] = rec.text; n++; bump(family, 'restored'); }
   }
   return n;
 }
 
-function findAnthropic(content: any[]): any[] | undefined {
-  for (const b of content) if (b?.type === 'tool_use' && b.id) { const r = store.get(toolKey('anthropic', b.id)); if (Array.isArray(r)) return r; }
+function findAnthropic(content: any[], restore:(key:string)=>unknown): any[] | undefined {
+  for (const b of content) if (b?.type === 'tool_use' && b.id) { const r = restore(toolKey('anthropic', b.id)); if (Array.isArray(r)) return r; }
   const text = contentText(content);
-  const r = text.trim() ? store.get(textKey('anthropic', text)) : undefined;
+  const r = text.trim() ? restore(textKey('anthropic', text)) : undefined;
   return Array.isArray(r) ? r : undefined;
 }
 
@@ -284,20 +347,25 @@ export function installReasoningReplayFetch(): void {
   const original = globalThis.fetch.bind(globalThis);
   globalThis.fetch = (async (input: any, init?: any) => {
     let family: ReplayFamily | null = null;
+    let scopedKey: string | undefined;
     try {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url;
       if (enabled && raw && String(init?.method ?? 'GET').toUpperCase() === 'POST' && typeof init?.body === 'string') {
         const body = JSON.parse(init.body);
         family = replayFamily(raw, body);
         if (family) {
-          const before = replayStats.cacheControlAdded;
-          const restored = restoreReasoning(family, body);
-          if (family === 'anthropic' && [...noCacheBases].some(b => raw.startsWith(b + '/')) && replayStats.cacheControlAdded > before) {
-            // third-party relay: undo the cache marker we just added
-            replayStats.cacheControlAdded = before;
-            for (const s of Array.isArray(body.system) ? body.system : []) delete s.cache_control;
+          const u=new URL(raw);
+          const context=replayScope.getStore();
+          if (context) {
+            const headers=new Headers(init.headers);
+            const account=digest(JSON.stringify([headers.get('authorization'),headers.get('x-api-key'),headers.get('x-goog-api-key'),u.searchParams.get('key')]));
+            scopedKey=digest(JSON.stringify([context,u.origin,u.pathname,body?.model??'',account]));
           }
-          if (restored || replayStats.cacheControlAdded > before) {
+          const cache=family==='anthropic' && ![...noCacheBases].some(b=>raw.startsWith(b+'/'));
+          const restored=scopedKey?restoreReasoning(family,body,scopedKey,false):0;
+          const cached=cache&&addCacheControl(body);
+          if(cached) replayStats.cacheControlAdded++;
+          if (restored || cached) {
             const headers = new Headers(init.headers); headers.delete('content-length');
             init = { ...init, headers, body: JSON.stringify(body) };
           }
@@ -305,23 +373,36 @@ export function installReasoningReplayFetch(): void {
       }
     } catch { family = null; /* malformed body: send it unchanged */ }
     const response = await original(input, init);
-    if (!family || !response.ok || !response.body) return response;
-    try {
-      const recorder = new ReplyRecorder(family);
-      const type = response.headers.get('content-type') ?? '';
-      if (/json/i.test(type) && !/ndjson/i.test(type)) {
-        const text = await response.clone().text();
-        try { recorder.absorb(JSON.parse(text)); recorder.commit(); } catch { /* not a reply body */ }
-        return response;
-      }
-      const [mine, theirs] = response.body.tee();
-      void (async () => {
-        const decoder = new TextDecoder();
-        try { for await (const chunk of mine as any) recorder.pushSse(decoder.decode(chunk, { stream: true })); recorder.commit(); }
-        catch { /* the caller sees the same failure on its branch */ }
-      })();
-      const headers = new Headers(response.headers); headers.delete('content-encoding'); headers.delete('content-length');
-      return new Response(theirs, { status: response.status, statusText: response.statusText, headers });
-    } catch { return response; }
+    if (!family || !scopedKey || !response.ok || !response.body) return response;
+    const recorder = new ReplyRecorder(family,scopedKey);
+    const type=response.headers.get('content-type')??'';
+    const whole=/json/i.test(type)&&!/ndjson/i.test(type);
+    const decoder=new TextDecoder();
+    let seenBytes=0, text='', committed=false;
+    const wrapped=response.body.pipeThrough(new TransformStream<Uint8Array,Uint8Array>({
+      transform(chunk,controller){
+        seenBytes+=chunk.byteLength;
+        if(seenBytes<=2*1024*1024) {
+          const decoded=decoder.decode(chunk,{stream:true});
+          if(whole) text+=decoded;
+          else if(!committed) try {
+            recorder.pushSse(decoded);
+            // SDKs can stop consuming as soon as they parse the terminal frame and never pull stream EOF.
+            if(recorder.finished){recorder.commit();committed=true;}
+          }catch{/* Do not let malformed metadata interrupt the primary response. */}
+        } else text='';
+        controller.enqueue(chunk);
+      },
+      flush(){
+        if(committed||seenBytes>2*1024*1024)return;
+        try {
+          const rest=decoder.decode();
+          if(whole){recorder.absorb(JSON.parse(text+rest));recorder.commit();}
+          else {recorder.pushSse(rest);recorder.flush();if(recorder.finished)recorder.commit();}
+        }catch{/* malformed metadata must not alter delivered bytes */}
+      },
+    }));
+    const headers = new Headers(response.headers); headers.delete('content-encoding'); headers.delete('content-length');
+    return new Response(wrapped, { status: response.status, statusText: response.statusText, headers });
   }) as typeof fetch;
 }

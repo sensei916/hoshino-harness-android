@@ -1,7 +1,8 @@
+import type { WireCapacity } from '../../plugins/android-api/wire-capacity.js';
 import type { ModelProfile } from '../../plugins/android-api/model-profile.js';
 import type { Context } from '@deepseek-ai/cordis';
 export interface Provider {
-  id: string; type: 'anthropic' | 'openai-compatible' | 'openai-codex'; baseURL: string;
+  id: string; type: 'anthropic' | 'openai-compatible' | 'openai-responses' | 'openai-codex' | 'gemini-native'; baseURL: string;
   apiKey: string; models: string[];
   headers?: Record<string,string>;
   metadata?: { name?: string; models?: Array<{ id: string; contextLength?: number; maxOutput?: number; vision?: boolean; reasoning?: boolean; defaultEffort?: string;
@@ -10,7 +11,7 @@ export interface Provider {
     /** Hosted web search override (auto/on/off) and the detected method id (see core-bridge WebSearchProbe). */
     webSearchMode?: string; webSearchMethod?: string }> };
 }
-export interface Bootstrap { callbackPort: number; callbackToken: string; workspace: string; home: string; selfHome?: string; safeMode?: boolean }
+export interface Bootstrap { callbackPort: number; callbackToken: string; workspace: string; home: string; selfHome?: string; safeMode?: boolean; tuningMasterEnabled?: boolean }
 /**
  * Error text for a failed Android callback. Android answers 500 with {"error": message} where the message is
  * already credential-redacted (AndroidCallbackServer.errorBody); older hosts answer an empty body.
@@ -35,5 +36,5 @@ export class AndroidBridge {
     return await response.json() as T;
   }
 }
-declare module '@deepseek-ai/cordis' { interface Context { androidBridge: AndroidBridge; androidModelProfile: (provider: string, model: string) => ModelProfile | undefined } }
+declare module '@deepseek-ai/cordis' { interface Context { androidBridge: AndroidBridge; androidModelProfile: (provider: string, model: string) => ModelProfile | undefined; androidWireCapacity: () => WireCapacity | undefined } }
 export type { Context };

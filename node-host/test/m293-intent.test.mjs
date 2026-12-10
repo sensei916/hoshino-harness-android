@@ -73,7 +73,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-async function gate({ noApproval = false, discuss = 'remind' } = {}) {
+async function gate({ legacyPreference = false, discuss = 'remind' } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'hoshino-intent-'));
   const settings = structuredClone(DEFAULT_SETTINGS); settings.intent.model = false; settings.intent.discuss = discuss;
   const handlers = new Map();
@@ -82,7 +82,7 @@ async function gate({ noApproval = false, discuss = 'remind' } = {}) {
     on: (name, fn) => handlers.set(name, fn), effect: () => {},
     // M3.5 beta.2: turn policy registers its dsh middleware through the unified kernel.
     hoshinoUnified: (() => { const taps = new SeamTaps(); return { taps, tap: (c, seam, fn, meta) => taps.attach(c, seam, fn, meta), component: () => () => {} }; })(),
-    get: name => name === 'mobileM2' ? { noApproval: () => noApproval, config: { root, get: () => ({}) } } : undefined,
+    get: name => name === 'mobileM2' ? { noApproval: () => legacyPreference, config: { root, get: () => ({}) } } : undefined,
   };
   apply(ctx);
   const events = [{ type: 'turn/start', data: { turn: 1 } }];
@@ -119,12 +119,12 @@ test('m2.9.3 RT10 gate: an interjection with an instruction is judged at once; �
   await g.done(); await h.done();
 });
 
-test('m2.9.3 RT10 gate: no-approval sessions (incl. inherited) skip the gate entirely; deny stays opt-in', async () => {
-  const g = await gate({ noApproval: true });
+test('m2.9.3 RT10 gate: legacy approval preference cannot skip the gate; deny stays opt-in', async () => {
+  const g = await gate({ legacyPreference: true });
   g.say('什么是闭包？');
-  assert.equal(await g.call('phone_launch_app'), 'ran');
+  assert.equal((await g.call('phone_launch_app')).info.code, 'DISCUSS_REMINDER');
   assert.equal(await g.call('write'), 'ran');
-  assert.deepEqual((await g.audit()).map(l => l.action), ['skip-no-approval']);
+  assert.deepEqual((await g.audit()).map(l => l.action), ['remind', 'allow-after-remind']);
   const d = await gate({ discuss: 'deny' });
   d.say('什么是闭包？');
   assert.equal((await d.call('write')).info.code, 'DISCUSS_INTENT');

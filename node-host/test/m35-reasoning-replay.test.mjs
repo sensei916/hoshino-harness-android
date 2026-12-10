@@ -1,7 +1,7 @@
 // M3.5 layer 2: native reasoning artefacts are replayed byte for byte across seven provider families.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { replayFamily, ReplyRecorder, restoreReasoning, resetReasoningReplay, replayStats, addCacheControl, installReasoningReplayFetch, setNoCacheControlBases } from '../dist/plugins/android-api/reasoning-replay.js';
+import { replayFamily, ReplyRecorder, restoreReasoning, resetReasoningReplay, replayStoreSize, replayStats, addCacheControl, installReasoningReplayFetch, scopedReasoningStream, setNoCacheControlBases } from '../dist/plugins/android-api/reasoning-replay.js';
 
 const sse = events => events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n';
 const record = (family, text, split = 7) => { const r = new ReplyRecorder(family); for (let i = 0; i < text.length; i += split) r.pushSse(text.slice(i, i + split)); r.commit(); };
@@ -118,24 +118,89 @@ test('generic OpenAI-compatible routes never receive invented reasoning fields',
   assert.equal(body.messages[0].reasoning_content, undefined);
 });
 
-test('fetch wrapper: records from a streamed reply and restores into the next request; third-party relays get no cache_control', async () => {
+test('fetch wrapper: replay is confined to session, model, endpoint and credentials; unscoped calls never replay', async () => {
   const seen = [];
   const original = globalThis.fetch;
+  const deepseek='https://api.deepseek.com/chat/completions';
+  const reply=sse([{choices:[{index:0,delta:{reasoning_content:'R',tool_calls:[{index:0,id:'c1',type:'function',function:{name:'f',arguments:'{}'}}]},finish_reason:'tool_calls'}]}]);
   globalThis.fetch = async (url, init) => {
     seen.push({ url: String(url), body: JSON.parse(init.body) });
-    if (seen.length === 1) return new Response(sse([{ choices: [{ index: 0, delta: { reasoning_content: 'R', tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'f', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] }]), { headers: { 'content-type': 'text/event-stream' } });
-    return new Response('{}', { headers: { 'content-type': 'application/json' } });
+    return seen.length===1 ? new Response(reply,{headers:{'content-type':'text/event-stream'}})
+      : new Response('{}',{headers:{'content-type':'application/json'}});
+  };
+  const options={sessionId:'session-a',provider:'deepseek',model:'deepseek-chat'};
+  const body=()=>({model:'deepseek-chat',messages:[{role:'assistant',content:'',tool_calls:[{id:'c1',type:'function',function:{name:'f',arguments:'{}'}}]}]});
+  const post=(url,body,credential='fixture')=>fetch(url,{method:'POST',headers:{Authorization:'Bearer '+credential},body:JSON.stringify(body)});
+  const call=async (scope,url,body,credential)=>{
+    let value;
+    for await(const item of scopedReasoningStream(scope,async function*(){yield await (await post(url,body,credential)).text();}))value=item;
+    return value;
   };
   try {
     installReasoningReplayFetch();
     setNoCacheControlBases(['https://relay.example/anthropic']);
-    const first = await fetch('https://api.deepseek.com/chat/completions', { method: 'POST', body: JSON.stringify({ model: 'deepseek-chat', messages: [] }) });
-    await first.text();
-    await new Promise(r => setTimeout(r, 20));
-    await fetch('https://api.deepseek.com/chat/completions', { method: 'POST', body: JSON.stringify({ model: 'deepseek-chat', messages: [{ role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'f', arguments: '{}' } }] }] }) });
-    assert.equal(seen[1].body.messages[0].reasoning_content, 'R');
-    await fetch('https://relay.example/anthropic/v1/messages', { method: 'POST', body: JSON.stringify({ system: 'S', messages: [] }) });
-    assert.equal(JSON.stringify(seen[2].body).includes('cache_control'), false);
-    assert.ok(replayStats.byFamily.deepseek.restored >= 1);
+    assert.equal(await call(options,deepseek,{model:'deepseek-chat',messages:[]}),reply,'wrapper preserves original response bytes');
+    await call({...options,sessionId:'other'},deepseek,body());
+    await call({...options,model:'another'},deepseek,body());
+    await call({...options,provider:'other'},deepseek,body());
+    await call(options,'https://other.example/chat/completions',body());
+    await call(options,deepseek,body(),'rotated');
+    await call({...options,purpose:'auxiliary'},deepseek,body());
+    await post(deepseek,body());
+    for(const req of seen.slice(1))assert.equal(req.body.messages[0].reasoning_content,undefined);
+    await call(options,deepseek,body());
+    assert.equal(seen.at(-1).body.messages[0].reasoning_content,'R');
+    await post('https://relay.example/anthropic/v1/messages',{system:'S',messages:[]});
+    assert.equal(JSON.stringify(seen.at(-1).body).includes('cache_control'),false);
+    assert.equal(replayStats.byFamily.deepseek.restored,1);
   } finally { globalThis.fetch = original; }
+});
+
+test('the replay cache skips ambiguous identifiers and no longer matches a shared 400-character text prefix',()=>{
+  const chunk=(id,reasoning,content='')=>({choices:[{index:0,message:{reasoning_content:reasoning,content,tool_calls:id?[{id}]:[]}}]});
+  for(const value of [chunk('same','first'),chunk('same','second'),chunk(null,'long','a'.repeat(400)+'x')]){
+    const recorder=new ReplyRecorder('deepseek');
+    recorder.absorb(value);recorder.commit();
+  }
+  const body={messages:[
+    {role:'assistant',tool_calls:[{id:'same'}]},
+    {role:'assistant',content:'a'.repeat(400)+'y'},
+    {role:'assistant',content:'a'.repeat(400)+'x'},
+  ]};
+  assert.equal(restoreReasoning('deepseek',body),1);
+  assert.equal(body.messages[0].reasoning_content,undefined);
+  assert.equal(body.messages[1].reasoning_content,undefined);
+  assert.equal(body.messages[2].reasoning_content,'long');
+});
+
+test('native Gemini keeps per-part signatures distinct without signing unrelated text',()=>{
+  const recorder=new ReplyRecorder('gemini-native');
+  recorder.absorb({candidates:[{content:{parts:[
+    {text:'reason',thought:true,thoughtSignature:'SIGN_THOUGHT'},
+    {text:'answer',thoughtSignature:'SIGN_ANSWER'},
+    {functionCall:{name:'read',id:'first',args:{b:2,a:1}},thoughtSignature:'SIGN_FIRST'},
+    {functionCall:{name:'read',id:'second',args:{a:1,b:2}},thoughtSignature:'SIGN_SECOND'},
+  ]}}]});
+  recorder.commit();
+  const parts=[
+    {text:'reason',thought:true},{text:'reason'},{text:'answer'},
+    {functionCall:{name:'read',id:'first',args:{a:1,b:2}}},
+    {functionCall:{name:'read',id:'second',args:{b:2,a:1}}},
+    {functionCall:{name:'read',id:'third',args:{a:1,b:2}}},
+  ];
+  assert.equal(restoreReasoning('gemini-native',{contents:[{role:'model',parts}]}),4);
+  assert.deepEqual(parts.map(p=>p.thoughtSignature),['SIGN_THOUGHT',undefined,'SIGN_ANSWER','SIGN_FIRST','SIGN_SECOND',undefined]);
+});
+
+test('the replay store evicts old large entries instead of crowding out Android memory',()=>{
+  for(let i=0;i<50;i++){
+    const recorder=new ReplyRecorder('deepseek');
+    recorder.absorb({choices:[{message:{reasoning_content:'r'.repeat(100_000),tool_calls:[{id:'tool_'+i}]}}]});
+    recorder.commit();
+  }
+  assert.ok(replayStoreSize()<=41);
+  const body={messages:[{role:'assistant',tool_calls:[{id:'tool_0'}]},{role:'assistant',tool_calls:[{id:'tool_49'}]}]};
+  assert.equal(restoreReasoning('deepseek',body),1);
+  assert.equal(body.messages[0].reasoning_content,undefined);
+  assert.equal(body.messages[1].reasoning_content.length,100_000);
 });

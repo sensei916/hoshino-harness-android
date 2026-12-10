@@ -35,12 +35,10 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     override val shizuku=shizukuConnection.state.map { ShizukuStatus.valueOf(it.name) }.stateIn(scope,SharingStarted.Eagerly,ShizukuStatus.valueOf(shizukuConnection.state.value.name))
     override suspend fun refreshShizuku(){shizukuConnection.refresh()}
     override suspend fun requestShizukuPermission()=withContext(Dispatchers.Main){shizukuConnection.requestPermission()}
-    // m2.8.1: full-access / system_shell also run through the built-in wireless-debugging helper when Shizuku is absent.
-    private val phoneServices get()=dev.hoshino.bridge.phone.shell.PhoneServices.of(context)
-    private val builtinSystemShell=dev.hoshino.bridge.phone.shell.BuiltinSystemShell({ command -> phoneServices.builtin.run(command) },java.io.File(context.filesDir,"workspace"))
-    private fun builtinReady():Boolean=runCatching{phoneServices.supported() && phoneServices.builtin.engine.paired && phoneServices.hub.shell.value!=null}.getOrDefault(false)
-    private fun currentSystemAccess():SystemAccessRoute=SystemAccess.route(shizukuConnection.state.value==dev.hoshino.bridge.ShizukuConnectionState.Ready,runCatching{phoneServices.builtin.engine.paired}.getOrDefault(false),runCatching{phoneServices.hub.shell.value!=null}.getOrDefault(false))
-    override val systemAccess:StateFlow<SystemAccessRoute> = combine(shizukuConnection.state,phoneServices.hub.shell){_,_->currentSystemAccess()}.stateIn(scope,SharingStarted.Eagerly,currentSystemAccess())
+    private fun currentSystemAccess(): SystemAccessRoute =
+        SystemAccess.route(shizukuConnection.state.value == dev.hoshino.bridge.ShizukuConnectionState.Ready)
+    override val systemAccess: StateFlow<SystemAccessRoute> =
+        shizukuConnection.state.map { currentSystemAccess() }.stateIn(scope, SharingStarted.Eagerly, currentSystemAccess())
     override suspend fun refreshSystemAccess():SystemAccessRoute{shizukuConnection.refresh();return currentSystemAccess()}
     /** Resolved on each use so a debug test fixture installed later (ChatGptAuth.installForTest) is the one in effect. */
     val chatGptAuth:dev.hoshino.bridge.ChatGptAuth get()=dev.hoshino.bridge.ChatGptAuth.get(context)
@@ -63,7 +61,6 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     private val routingRow=MutableStateFlow(ModelRouting())
     override val routing=routingRow.asStateFlow()
     override val catalog = providerPresets
-    private val probedSearch=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     init {
         // Upgrade from the retired Codex-CLI login: move the provider to the Responses route at api.openai.com/v1.
         // ChatGptAuth already cleared the old tokens once and asks the user to sign in again.
@@ -71,6 +68,9 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     }
     private val approvals=java.util.concurrent.ConcurrentHashMap<String,CompletableDeferred<ApprovalDecision>>()
     private val approvalOwners=java.util.concurrent.ConcurrentHashMap<String,String>()
+    private val liveApprovalTurns=java.util.concurrent.ConcurrentHashMap<String,Long>()
+    private val singleUseApprovals=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val explicitNativeApprovals=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     /** 每个会话最近一次读到的审批档（用于把无审批下的工具调用标成自动放行）。 */
     val approvalStates=MutableStateFlow<Map<String,ApprovalState>>(emptyMap())
     private val steerTrackers=java.util.concurrent.ConcurrentHashMap<String,SteerTracker>()
@@ -156,6 +156,10 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     private val callTurn=java.util.concurrent.ConcurrentHashMap<String,String>()
     val m2=M2Runtime(context,turnOf={sid,callId->callId?.let{callTurn["$sid:$it"]}?:currentTurn[sid]},onDelivered={file->publish(HarnessEvent.FileDelivered(file.sessionId,file))}){systemShell.installApk(it)}
     override val presets=MutableStateFlow(listOf("chat" to "聊天","standard" to "Agent","plan" to "Plan","ask" to "Ask","research" to "Research","review" to "Review","goal" to "Goal","auto" to "Auto","orchestrator" to "Orchestrator").map{(id,name)->AgentPreset(id,name,"",true,"",emptyList(),null,PermissionTier.WorkspaceWrite)})
+    val workspaceDav=WorkspaceDavController(context.applicationContext,scope){action,args->
+        check(runtime.state.value.phase=="已连接"){"先连接手机内核，再开启本地挂载"}
+        withTimeout(if(action=="workspace-dav-stop") 1800L else 30_000L){control(action,args)}
+    }
     val files=dev.hoshino.bridge.WorkspaceFiles(java.io.File(context.filesDir,"workspace"),java.io.File(context.filesDir,"hoshino-trash"))
     private val restartAfter=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     override val preferredSessionId:String? get()=metadata.getString("last-active-session",null)
@@ -184,7 +188,9 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             }
             catch(failure: Exception) { runtime.diagnostic("mapping: ${failure.javaClass.simpleName}") }
         } }
-        scope.launch { runtime.state.map { it.phase }.distinctUntilChanged().collect { if(it=="已连接")runCatching { flushOutbox();refreshSessions();runtime.markStage("synced");scope.launch{runCatching{refreshControl();resumeInterrupted()}} }.onFailure { runtime.diagnostic("sessions: ${it.javaClass.simpleName}") } } }
+        scope.launch { runtime.state.map { it.phase }.distinctUntilChanged().collect { if(it!="已连接") {
+            workspaceDav.stop();liveApprovalTurns.clear();approvals.values.forEach { pending -> pending.complete(ApprovalDecision.Deny) }
+        }; if(it=="已连接")runCatching { flushOutbox();refreshSessions();runtime.markStage("synced");scope.launch{runCatching{refreshControl();resumeInterrupted()}} }.onFailure { runtime.diagnostic("sessions: ${it.javaClass.simpleName}") } } }
     }
     fun startKernel(){if(runtime.state.value.phase in setOf("未连接","崩溃"))purgeDeleted();runtime.start()}
     /** 只在内核进程不在时删除会话目录；上一个进程的内核仍活着（启动器稍后会结束它）就留到下次。 */
@@ -198,10 +204,11 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         val saved=JSONObject(record.readText());val proc=java.io.File("/proc/${saved.getInt("pid")}");if(!proc.isDirectory)return false
         val stat=java.io.File(proc,"stat").readText();stat.substring(stat.lastIndexOf(')')+2).split(' ')[19]==saved.optString("startTicks")&&java.io.File(proc,"cmdline").readText().contains("node-host")
     }.getOrDefault(false)
-    fun stopKernel() { approvals.values.forEach { it.complete(ApprovalDecision.Deny) };systemShell.close();runtime.stop() }
+    fun stopKernel() { workspaceDav.stop(); approvals.values.forEach { it.complete(ApprovalDecision.Deny) };systemShell.close();runtime.stop() }
     suspend fun closeForRestore(){stopKernel();runtime.stopAndWait()}
     fun disposeAfterRestore(){scope.cancel()}
     override suspend fun restartKernel() {
+        workspaceDav.stop()
         for(session in sessions.value.filter { it.running })runCatching { api().rpc("session/cancel",JSONObject().put("sessionId",session.id)) }
         withTimeoutOrNull(5000) { sessions.first { rows -> rows.none { it.running } } }
         approvals.values.forEach { it.complete(ApprovalDecision.Deny) }
@@ -213,11 +220,12 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     private suspend fun publish(event: HarnessEvent)=eventBus.emit(event)
     private suspend fun callback(method: String,body: JSONObject): Any {
         when(method) {
+            "workspace-dav-claim", "workspace-dav-active" -> return workspaceDav.callback(method,body)
             "system-access" -> {val route=refreshSystemAccess();return JSONObject().put("authorized",SystemAccess.authorized(route)).put("route",route.name.lowercase())}
             "system-shell" -> return systemShellCallback(body)
             "system-shell-cancel" -> {
                 val id=body.getString("id");val sid=body.getString("sessionId")
-                runCatching{builtinSystemShell.cancel(id,sid)};systemShell.cancel(id,sid);return JSONObject()
+                systemShell.cancel(id,sid);return JSONObject()
             }
             "terminal-output" -> {appendAgentTerminal(body.getString("sessionId"),body.getString("text"),if(body.optString("stream")=="stderr")TerminalStream.Error else TerminalStream.Output);return JSONObject()}
             "ui-action" -> return withContext(Dispatchers.Main) {
@@ -267,6 +275,19 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             "app-knowledge" -> return app.hoshino.harness.phone.AppKnowledge.handle(context,body)
             "notifications" -> return app.hoshino.harness.phone.AgentNotifications.handle(context,body)
             "data" -> return app.hoshino.harness.phone.AgentData.handle(context,body)
+            "tuning-master" -> {
+                val tuning = app.hoshino.harness.audio.TuningMaster.of(context)
+                val action = body.getString("action")
+                if (action == "status") return withContext(Dispatchers.Main) { tuning.result() }
+                val session = body.getString("sessionId").also { check(it.isNotBlank()) }
+                withContext(Dispatchers.Main) { tuning.applyIfDelegated(body) }?.let { return it }
+                val change = withContext(Dispatchers.Main) { tuning.prepare(body) }
+                val approved = requestApproval(JSONObject().put("sessionId", session)
+                    .put("tool", "audio_master_$action").put("command", "保存调音方案；音效已连接时同步应用")
+                    .put("arguments", JSONObject().put("anchors", change.curve.json())), forceOneShot = true)
+                if (!approved.optBoolean("approved")) return JSONObject().put("saved", false).put("status", "未批准，调音方案未改变")
+                return withContext(Dispatchers.Main) { tuning.apply(change) }
+            }
             "workbench" -> return withContext(Dispatchers.IO) {
                 LocalWorkbench.of(context).call(body.getString("action"), body)
             }
@@ -309,25 +330,39 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             }
         }
         if(method!="approve")error("手机能力即将支持")
+        return requestApproval(body)
+    }
+    private suspend fun requestApproval(body: JSONObject, forceOneShot: Boolean = false): JSONObject {
         val session=body.optString("sessionId").ifEmpty { activeSession }
         check(session.isNotEmpty())
-        // m2.9.2: a no-approval session never shows a card here (the kernel already allows; this is the Android-side backstop).
-        ApprovalModeRules.autoAnswer(approvalStates.value[session])?.let { return JSONObject().put("approved",true).put("remember",false).put("auto","none") }
-        val id=UUID.randomUUID().toString();val decision=CompletableDeferred<ApprovalDecision>();approvals[id]=decision;approvalOwners[id]=session
+        // Explicit audio delegation is separate from the generic session approval mode.
+        val id=UUID.randomUUID().toString();val decision=CompletableDeferred<ApprovalDecision>()
         val network=body.optString("kind")=="network"
         val detail=if(network) "向所选模型接口发送本次上下文" else vault.redact(listOf(body.optString("path"),body.optString("before"),body.optString("after"),body.optJSONObject("arguments")?.toString(2).orEmpty()).filter {it.isNotBlank() && it!="null"}.joinToString("\n").take(12000))
         val tool=body.optString("tool");val phoneStep=tool=="phone_irreversible"
-        val oneShot=tool in ONE_SHOT_APPROVAL_TOOLS||body.optJSONObject("arguments")?.optBoolean("once")==true
-        val title=when{network->"模型网络请求";phoneStep->"手机不可逆操作";else->"工具执行审批"}
-        publish(HarnessEvent.ApprovalRequested(session,id,title,detail,if(network) "发送到当前 provider" else body.optString("command").ifEmpty{tool},oneShot))
-        M2Notifications.approval(context,session,id,if(network)"模型网络请求" else if(phoneStep) body.optString("summary").ifEmpty{title} else tool,oneShot)
+        val oneShot=forceOneShot||tool in ONE_SHOT_APPROVAL_TOOLS||body.optJSONObject("arguments")?.optBoolean("once")==true
+        val title=when{forceOneShot->"调音变更确认";network->"模型网络请求";phoneStep->"手机不可逆操作";else->"工具执行审批"}
+        val command=if(network) "发送到当前 provider" else vault.redact(body.optString("command").ifEmpty{tool}).take(12000)
+        if (oneShot) singleUseApprovals.add(id)
+        if (forceOneShot) explicitNativeApprovals.add(id)
+        approvalOwners[id]=session;approvals[id]=decision
+        val card=ChatItem.Approval(id,title,detail,command,null,oneShot)
+        val surface=M2Notifications.ledger.register(session,card,SurfacePolicy.from(body),decision,liveApprovalTurns[session])
         return try {
-            val chosen=withTimeoutOrNull(290000) { decision.await() } ?: ApprovalDecision.Deny
+            publish(HarnessEvent.ApprovalRequested(session,id,title,detail,command,oneShot))
+            M2Notifications.postApproval(context,surface)
+            val chosen=withTimeoutOrNull(ApprovalSurfaceLedger.LIFETIME_MS) { decision.await() } ?: ApprovalDecision.Deny
             publish(HarnessEvent.ApprovalResolved(session,id,chosen))
-            JSONObject().put("approved",chosen!=ApprovalDecision.Deny).put("remember",chosen==ApprovalDecision.AllowSession&&!oneShot)
-        } finally { approvals.remove(id);approvalOwners.remove(id);M2Notifications.dismiss(context,id) }
+            JSONObject().put("approved",if (forceOneShot) chosen == ApprovalDecision.AllowOnce else chosen != ApprovalDecision.Deny).put("remember",chosen==ApprovalDecision.AllowSession&&!oneShot)
+        } finally {
+            M2Notifications.dismissApproval(context,surface)
+            approvals.remove(id);approvalOwners.remove(id);singleUseApprovals.remove(id);explicitNativeApprovals.remove(id)
+        }
     }
-    override suspend fun respondApproval(sessionId: String,approvalId: String,decision: ApprovalDecision) { approvals[approvalId]?.complete(decision) }
+    override suspend fun respondApproval(sessionId: String,approvalId: String,decision: ApprovalDecision) {
+        if(approvalOwners[approvalId] != sessionId || (decision == ApprovalDecision.AllowSession && approvalId in singleUseApprovals)) return
+        approvals[approvalId]?.complete(decision)
+    }
     override suspend fun answerQuestion(sessionId:String,questionId:String,answer:String){questions[questionId]?.complete(answer.take(32000))}
     private fun JSONArray.rows()=(0 until length()).map { getJSONObject(it) }
     /** Kernel recovery audit (redacted, no tool data): filesDir/hoshino/kernel-audit.log, last ~200 lines kept. */
@@ -398,6 +433,8 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         if(event.optString("type") in setOf("user/message","assistant/message")){val time=OriginalSessionHistory.time(event.opt("time"));sessionRows.update{rows->rows.map{if(it.id==sid)it.copy(updatedAt=time)else it}}}
         when(event.getString("type")) {
             "turn/start" -> {
+                // This is dsh's actual numeric turn identity (NOT the session, sequence number or timestamp).
+                if (!replay) (data.opt("turn") as? Number)?.toLong()?.takeIf { it >= 0 }?.let { liveApprovalTurns[sid]=it }
                 attemptText.remove(sid)
                 if (!replay) M2SafeMode.recordRunningMemory(context)
                 val at = recordedAt ?: System.currentTimeMillis()
@@ -407,6 +444,9 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 sessionRows.update { list -> list.map { if (it.id == sid) it.copy(running = true) else it } }
             }
             "turn/end" -> {
+                if (!replay) (data.opt("turn") as? Number)?.toLong()?.takeIf { it >= 0 }?.let {
+                    liveApprovalTurns.remove(sid,it); M2Notifications.ledger.revokeSession(sid,it)
+                }
                 if(!replay)metadata.edit().remove("pending:$sid").apply()
                 val turnId = currentTurn.remove(sid) ?: id
                 callTurn.keys.removeIf { it.startsWith("$sid:") }
@@ -463,7 +503,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 }
             }
             "request/context" -> {data.optInt("contextWindow").takeIf{it>0}?.let{capacities[sid]=it;publish(HarnessEvent.ContextUsageChanged(sid,ContextUsage(0,it,emptyList())))}}
-            "tool/call" -> { val call=data.getString("callId");calls["$sid:$call"]=id;currentTurn[sid]?.let{callTurn["$sid:$call"]=it};val name=data.getString("name");publish(HarnessEvent.ToolCallStarted(sid,id,name,name,data.getString("arguments"),when(name){"bash","terminal" -> ToolKind.Bash;"write","edit" -> ToolKind.Edit;else -> ToolKind.Generic},autoApproved=approvalStates.value[sid]?.noApproval==true,callId=call, recordedAt = recordedAt.takeIf { replay }));if(name=="bash")appendAgentTerminal(sid,"$ "+JSONObject(data.getString("arguments")).optString("command"),TerminalStream.Input) }
+            "tool/call" -> { val call=data.getString("callId");calls["$sid:$call"]=id;currentTurn[sid]?.let{callTurn["$sid:$call"]=it};val name=data.getString("name");publish(HarnessEvent.ToolCallStarted(sid,id,name,name,data.getString("arguments"),when(name){"bash","terminal" -> ToolKind.Bash;"write","edit" -> ToolKind.Edit;else -> ToolKind.Generic},callId=call, recordedAt = recordedAt.takeIf { replay }));if(name=="bash")appendAgentTerminal(sid,"$ "+JSONObject(data.getString("arguments")).optString("command"),TerminalStream.Input) }
             "tool/result" -> {
                 val result=data.getJSONObject("message");val callId=calls["$sid:${result.getString("toolCallId")}"] ?: return
                 publish(HarnessEvent.ToolCallOutput(sid,callId,content(result.optJSONArray("content"),"text")))
@@ -524,18 +564,9 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         shizukuConnection.refresh()
         val id=body.getString("id");val command=body.getString("command");val timeout=body.optInt("timeout",120000)
         val echo:(String)->Unit={ text -> appendAgentTerminal(sid,text,TerminalStream.Output) }
-        val order=SystemAccess.executors(shizukuConnection.state.value==dev.hoshino.bridge.ShizukuConnectionState.Ready,builtinReady())
-        for(route in order) when(route) {
-            SystemAccessRoute.Shizuku -> try { return systemShell.execute(id,sid,command,timeout,echo).put("host","shizuku") }
-                catch(failure: dev.hoshino.bridge.ShizukuUnavailable) { if(!builtinReady())throw IllegalStateException(SystemAccess.UNAVAILABLE+"（Shizuku："+failure.message+"）") }
-            SystemAccessRoute.Builtin -> {
-                val result=builtinSystemShell.execute(id,sid,command,timeout,echo)
-                runCatching{app.hoshino.harness.phone.PhoneConsent.of(context).audit("system_shell builtin exit=${result.optInt("exitCode")} timedOut=${result.optBoolean("timedOut")} cancelled=${result.optBoolean("cancelled")}")}
-                return result
-            }
-            SystemAccessRoute.None -> Unit
-        }
-        error(SystemAccess.UNAVAILABLE)
+        check(SystemAccess.authorized(currentSystemAccess())) { SystemAccess.UNAVAILABLE }
+        return try { systemShell.execute(id,sid,command,timeout,echo).put("host","shizuku") }
+        catch (failure: dev.hoshino.bridge.ShizukuUnavailable) { throw IllegalStateException(SystemAccess.UNAVAILABLE, failure) }
     }
     private fun syncLocalTier(sessionId:String,tier:PermissionTier){
         sessionRows.update { list -> list.map { if(it.id==sessionId)it.copy(tier=tier) else it } };metadata.edit().putString("tier:$sessionId",tier.key).apply()
@@ -627,10 +658,11 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         // reasoning parameter at all — the kernel's deep-think prompt carries the level instead (plugins/hoshino-reasoning) —
         // so a level no longer silently flips a non-reasoning model to reasoning=true (that 400'd on APIs without the field).
         val top=options.effort==ReasoningEffort.Max||options.effort==ReasoningEffort.Ultra
-        val maxBudget=if(top&&modelInfo.reasoning)maxOf(modelInfo.maxOutput,minOf(32768,(modelInfo.contextLength-1024).coerceAtLeast(modelInfo.maxOutput))) else modelInfo.maxOutput
+        // Native Gemini's outputTokenLimit is the provider's ceiling, not an app preference to raise.
+        val maxBudget=if(top&&modelInfo.reasoning&&provider.protocol!=ProviderProtocol.GeminiNative)maxOf(modelInfo.maxOutput,minOf(32768,(modelInfo.contextLength-1024).coerceAtLeast(modelInfo.maxOutput))) else modelInfo.maxOutput
         if(modelInfo.reasoning && (maxBudget!=modelInfo.maxOutput || provider.protocol==ProviderProtocol.Anthropic && top && modelInfo.defaultEffort!=ReasoningEffort.Max))
             upsertProvider(provider.copy(models=provider.models.map{if(it.id==model.modelId)it.copy(defaultEffort=if(top)ReasoningEffort.Max else it.defaultEffort,maxOutput=maxBudget) else it}))
-        val wire=ReasoningMap.wireEffort(options.effort,modelInfo.reasoning,modelInfo.reasoningLevels)
+        val wire=ReasoningMap.wireEffort(options.effort,modelInfo.reasoning,availableReasoningLevels(modelInfo.id,modelInfo.reasoningLevels,modelInfo.defaultEffort))
         val ultra=reasoningPrefs.ultra()
         val localPreferences = withContext(Dispatchers.IO) {
             LocalWorkbench.of(context).agentPreferences().map {
@@ -650,8 +682,6 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         if(sessionRows.value.firstOrNull{it.id==sessionId}?.tier!=options.tier)syncLocalTier(sessionId,options.tier)
         // A relay model whose hosted search was detected on Responses is served by its "<id>--responses" route (plugins/android-api/routes.ts).
         val route=if(provider.protocol==ProviderProtocol.OpenAICompatible&&provider.id!="openai-codex"&&modelInfo.webSearchMode!="off"&&modelInfo.webSearchMethod.startsWith("responses:"))provider.id+"--responses" else model.providerId
-        // First use of a model whose hosted search is unknown: one small capability probe in the background.
-        if(provider.id!="openai-codex"&&modelInfo.webSearchMode!="off"&&modelInfo.webSearchMethod.isEmpty()&&probedSearch.add(provider.id+"/"+modelInfo.id))scope.launch{runCatching{probeWebSearch(provider,modelInfo.id)}}
         val selection=JSONObject().put("sessionId",sessionId).put("provider",route).put("model",model.modelId)
         // dsh exposes no reasoning capability for a non-reasoning model; even
         // sending "off" then causes session/model-unavailable before any HTTP call.
@@ -758,11 +788,14 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         metadata.edit().putString("hidden:$sessionId",next.serialize()).apply()
         for(id in discardItemIds)publish(HarnessEvent.ItemDiscarded(sessionId,id))
     }
+    override suspend fun modelHealth(provider: String): JSONObject =
+        api().mobile("stability", JSONObject().put("action", "model_health").put("provider", provider))
     override suspend fun stabilityDiagnostics():String=api().mobile("stability",JSONObject().put("action","diagnose")).optString("text")
     override suspend fun stabilityControl(request:JSONObject):JSONObject=api().mobile("stability",request)
     /** M3.5 beta.2：外部执行器设置页（status / enable / configure / test / download）。 */
     suspend fun executorControl(request:JSONObject):JSONObject=api().mobile("executor",request)
     override suspend fun stop(sessionId: String) {
+        M2Notifications.ledger.revokeSession(sessionId)
         // live 归事件协程所有；这里只读一次快照，读失败就不带草稿。
         val draft=runCatching{live[sessionId]?.text?.toString()}.getOrNull().orEmpty()
         api().rpc("session/cancel",JSONObject().put("sessionId",sessionId))
@@ -868,8 +901,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         val state=parseApproval(m2Control("approval-mode",request))
         if(sessionId!=null){
             approvalStates.update{it+(sessionId to state)}
-            // 切到无审批时，这个会话里还挂着的审批卡按「允许一次」放行，任务不用再等。
-            if(state.noApproval)for((approval,owner) in approvalOwners)if(owner==sessionId)approvals[approval]?.complete(ApprovalDecision.AllowOnce)
+            // Ordinary requests follow a mode change; changing the generic mode must not authorize a pending native audio change.
         }
         if(scope==ApprovalScope.Default)approvalStates.update{states->states.mapValues{(_,old)->if(old.sessionMode==null)old.copy(defaultMode=state.defaultMode,effective=state.defaultMode) else old.copy(defaultMode=state.defaultMode)}}
         return state
@@ -881,7 +913,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     }
     private fun readProviders(): List<Provider> = vault.list().map { p ->
         val m=p.metadata;val configured=m.optJSONArray("models")?.rows()?.associateBy { it.getString("id") }.orEmpty()
-        Provider(p.id,m.optString("name",p.id),m.optString("catalogId",p.id),if(p.type=="anthropic")ProviderProtocol.Anthropic else ProviderProtocol.OpenAICompatible,p.baseURL,if(vault.hasSecret(p.credentialRef)||p.type=="openai-codex"&&chatGptAuth.state.value.signedIn)"••••••••" else "",m.optJSONArray("headerRefs")?.rows()?.map { it.getString("name") to "••••••••" }.orEmpty(),m.optBoolean("enabled",true),p.models.map { id -> val d=configured[id];ModelInfo(id,d?.optString("displayName",id) ?: id,d?.optInt("contextLength",128000) ?: 128000,d?.optInt("maxOutput",4096) ?: 4096,d?.optBoolean("vision",false) ?: false,d?.optBoolean("reasoning",p.type=="anthropic") ?: (p.type=="anthropic"),runCatching { ReasoningEffort.valueOf(d?.optString("defaultEffort") ?: if(p.type=="anthropic")"Medium" else "Off") }.getOrDefault(ReasoningEffort.Off),d?.optString("webSearchMode","auto")?.ifBlank{"auto"} ?: "auto",d?.optString("webSearchMethod","").orEmpty(),d?.optJSONArray("reasoningLevels")?.let{a->(0 until a.length()).map{a.optString(it)}.filter{it.isNotBlank()}}.orEmpty()) })
+        Provider(p.id,m.optString("name",p.id),m.optString("catalogId",p.id),storedProviderProtocol(p.type),p.baseURL,if(vault.hasSecret(p.credentialRef)||p.type=="openai-codex"&&chatGptAuth.state.value.signedIn)"••••••••" else "",m.optJSONArray("headerRefs")?.rows()?.map { it.getString("name") to "••••••••" }.orEmpty(),m.optBoolean("enabled",true),p.models.map { id -> val d=configured[id];ModelInfo(id,d?.optString("displayName",id) ?: id,d?.optInt("contextLength",128000) ?: 128000,d?.optInt("maxOutput",0) ?: 0,d?.optBoolean("vision",inferredModelVision(id)) ?: inferredModelVision(id),d?.optBoolean("reasoning",d.has("reasoningLevels") || inferredModelReasoning(p.type,id)) ?: inferredModelReasoning(p.type,id),runCatching { ReasoningEffort.valueOf(d?.optString("defaultEffort") ?: if(p.type=="anthropic")"Medium" else "Off") }.getOrDefault(ReasoningEffort.Off),d?.optString("webSearchMode","auto")?.ifBlank{"auto"} ?: "auto",d?.optString("webSearchMethod","").orEmpty(),d?.optJSONArray("reasoningLevels")?.let{a->(0 until a.length()).map{a.optString(it)}.filter{it.isNotBlank()}}.orEmpty(),reasoningAuto=d?.has("reasoning")!=true,visionAuto=d?.has("vision")!=true) })
     }
     private fun priorModel(prior: StoredProvider?, id: String) = prior?.metadata?.optJSONArray("models")?.rows()?.firstOrNull { it.optString("id")==id }
     private fun chatGptOfflineModels()=JSONArray(context.assets.open("codex-models.json").bufferedReader().use{it.readText()})
@@ -919,13 +951,17 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             vault.save(stored.copy(metadata=metadata),"");providerRows.value=readProviders();if(runtime.state.value.phase=="已连接")api().reloadProviders();return
         }
 
-        require(provider.protocol!=ProviderProtocol.OpenAIResponses) { "OpenAI Responses 即将支持" }
+        if (provider.protocol==ProviderProtocol.GeminiNative) {
+            require(provider.id == dev.hoshino.bridge.GEMINI_ROUTE_ID) { "请通过 Google Gemini（原生）入口添加供应商" }
+            dev.hoshino.bridge.providerBaseURL(provider.protocol.storedType(),provider.baseUrl)
+            require(provider.models.isNotEmpty() && provider.models.all { dev.hoshino.bridge.isGeminiModelId(it.id) }) { "Gemini 模型请填写模型名称，不加 models/ 前缀" }
+        }
         val id=provider.id.takeIf { it.matches(Regex("[a-z][a-z0-9-]*")) } ?: "p-"+provider.id.lowercase().replace(Regex("[^a-z0-9-]"),"-")
         val prior=vault.list().firstOrNull { it.id==id };val oldRefs=prior?.metadata?.optJSONArray("headerRefs")?.rows().orEmpty()
         val oldValues=oldRefs.associate { it.getString("name") to vault.resolve(it.getString("ref")) }
         val headers=JSONArray(provider.headers.mapIndexed { i,pair -> val ref="HEADER_"+id.uppercase().replace('-','_')+"_$i";if(pair.second!="••••••••")vault.putSecret(ref,pair.second) else oldValues[pair.first]?.let { vault.putSecret(ref,it) };JSONObject().put("name",pair.first).put("ref",ref) })
-        val metadata=JSONObject().put("name",provider.name).put("catalogId",provider.catalogId).put("enabled",provider.enabled).put("headerRefs",headers).put("models",JSONArray(provider.models.map { m -> JSONObject().put("id",m.id).put("displayName",m.displayName).put("contextLength",m.contextLength).put("maxOutput",m.maxOutput).put("vision",m.vision).put("reasoning",m.reasoning).put("defaultEffort",m.defaultEffort.name).put("webSearchMode",m.webSearchMode).put("webSearchMethod",m.webSearchMethod).apply{priorModel(prior,m.id)?.optJSONArray("reasoningLevels")?.let{put("reasoningLevels",it)}} }))
-        vault.save(StoredProvider(id,if(provider.protocol==ProviderProtocol.Anthropic)"anthropic" else "openai-compatible",provider.baseUrl,provider.models.map { it.id },metadata),provider.apiKey.takeUnless { it=="••••••••" }.orEmpty())
+        val metadata=JSONObject().put("name",provider.name).put("catalogId",provider.catalogId).put("enabled",provider.enabled).put("headerRefs",headers).put("models",JSONArray(provider.models.map { m -> JSONObject().put("id",m.id).put("displayName",m.displayName).put("contextLength",m.contextLength).put("maxOutput",m.maxOutput).apply { if (!m.visionAuto) put("vision",m.vision) }.apply { if (!m.reasoningAuto) put("reasoning",m.reasoning) }.put("defaultEffort",m.defaultEffort.name).put("webSearchMode",m.webSearchMode).put("webSearchMethod",m.webSearchMethod).apply{if(m.reasoningLevels.isNotEmpty()) put("reasoningLevels", JSONArray(m.reasoningLevels)) else priorModel(prior,m.id)?.optJSONArray("reasoningLevels")?.let{put("reasoningLevels",it)}} }))
+        vault.save(StoredProvider(id,provider.protocol.storedType(),provider.baseUrl,provider.models.map { it.id },metadata),provider.apiKey.takeUnless { it=="••••••••" }.orEmpty())
         providerRows.value=readProviders();if(connection.value==ConnectionState.Connected)api().reloadProviders()
     }
     override suspend fun deleteProvider(providerId: String) {
@@ -957,11 +993,12 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     }
     override suspend fun probeWebSearch(provider: Provider, modelId: String): String {
         if(provider.id=="openai-codex")return dev.hoshino.bridge.WebSearchMethods.RESPONSES
+        if(provider.protocol==ProviderProtocol.GeminiNative)return "none"
         val stored=vault.list().firstOrNull { it.id==provider.id }
         val key=if(provider.apiKey=="••••••••"||provider.apiKey.isBlank())stored?.let { vault.resolve(it.credentialRef) }.orEmpty() else provider.apiKey
         val existing=stored?.metadata?.optJSONArray("headerRefs")?.rows()?.associate { it.getString("name") to vault.resolve(it.getString("ref")).orEmpty() }.orEmpty()
         val headers=provider.headers.associate { it.first to if(it.second=="••••••••")existing[it.first].orEmpty() else it.second }
-        val result=dev.hoshino.bridge.WebSearchProbe().probe(if(provider.protocol==ProviderProtocol.Anthropic)"anthropic" else "openai-compatible",provider.baseUrl,modelId,key,headers,provider.models.map{it.id})
+        val result=dev.hoshino.bridge.WebSearchProbe().probe(provider.protocol.storedType(),provider.baseUrl,modelId,key,headers,provider.models.map{it.id})
         val method=result.method ?: throw IllegalStateException("暂时无法判断联网搜索能力："+vault.redact(result.attempts.lastOrNull()?.let{"${it.method} · HTTP ${it.status} ${it.detail}"}.orEmpty()).take(300))
         if(stored!=null&&vault.updateModel(provider.id,modelId){it.put("webSearchMethod",method)}){providerRows.value=readProviders();if(connection.value==ConnectionState.Connected)runCatching{api().reloadProviders()}}
         return method
@@ -1152,11 +1189,11 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         return key to provider.headers.associate { it.first to if(it.second=="••••••••")existing[it.first].orEmpty() else it.second }
     }
     override suspend fun fetchModels(provider: Provider): List<ModelInfo> {
-        require(provider.protocol!=ProviderProtocol.OpenAIResponses) { "OpenAI Responses 即将支持" }
         val (key,headers)=credentials(provider)
-        val result=try { dev.hoshino.bridge.ProviderProbe().models(StoredProvider(provider.id,if(provider.protocol==ProviderProtocol.Anthropic)"anthropic" else "openai-compatible",provider.baseUrl,emptyList()),key,headers) }
+        val result=try { dev.hoshino.bridge.ProviderProbe().models(StoredProvider(provider.id,provider.protocol.storedType(),provider.baseUrl,emptyList()),key,headers) }
             catch(cancelled: CancellationException) { throw cancelled } catch(e: Exception) { throw IllegalStateException("拉取模型失败：" + (e.message?.takeIf { it.isNotBlank() } ?: "请检查协议、地址与凭据"), e) }
-        return result.rows().map { row -> provider.models.firstOrNull { it.id==row.getString("id") } ?: ModelInfo(row.getString("id"),row.getString("name"),128000,4096,false,provider.protocol==ProviderProtocol.Anthropic,if(provider.protocol==ProviderProtocol.Anthropic)ReasoningEffort.Medium else ReasoningEffort.Off) }
+        return result.rows().map { row -> provider.models.firstOrNull { it.id==row.getString("id") } ?: ModelInfo(row.getString("id"),row.getString("name"),row.optInt("contextLength",128000),row.optInt("maxOutput",0),row.optBoolean("vision",inferredModelVision(row.getString("id"))),row.optBoolean("reasoning",row.has("reasoningLevels") || inferredModelReasoning(provider.protocol.storedType(),row.getString("id"))),if(provider.protocol==ProviderProtocol.Anthropic)ReasoningEffort.Medium else ReasoningEffort.Off,
+            reasoningLevels = row.optJSONArray("reasoningLevels")?.let { levels -> (0 until levels.length()).map { levels.getString(it) } }.orEmpty(), reasoningAuto = !row.has("reasoning"), visionAuto = !row.has("vision")) }
     }
     /**
      * m2.10：真调一次模型（见 dev.hoshino.bridge.ProviderLiveTest）。候选是草稿里配置的模型，没有就先拉列表；
@@ -1166,10 +1203,9 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         if(provider.id=="openai-codex") {
             if(chatGptAuth.state.value.signedIn)Result.success("ChatGPT 已登录：套餐模型由登录本身核对") else Result.failure(IllegalStateException("连接失败：ChatGPT 未登录，请先用 ChatGPT 登录"))
         } else {
-            require(provider.protocol!=ProviderProtocol.OpenAIResponses) { "OpenAI Responses 即将支持" }
             val (key,headers)=credentials(provider)
             val ids=provider.models.map { it.id }.filter { it.isNotBlank() }.ifEmpty { fetchModels(provider).map { it.id } }
-            val result=dev.hoshino.bridge.ProviderLiveTest().test(if(provider.protocol==ProviderProtocol.Anthropic)"anthropic" else "openai-compatible",provider.baseUrl,key,headers,ids)
+            val result=dev.hoshino.bridge.ProviderLiveTest().test(provider.protocol.storedType(),provider.baseUrl,key,headers,ids)
             val message=redactWith(key,headers,result.message)
             if(result.ok)Result.success(message) else Result.failure(IllegalStateException(message))
         }

@@ -43,6 +43,7 @@
     <string name="composer_files">工作区文件</string>
     <string name="queued_n">排队 %1$d</string>
     <string name="steer">插话</string>
+    <string name="attach_add">添加附件</string>
     <string name="attach_file">文件</string>
     <string name="attach_image">图片</string>
     <string name="attach_camera">拍照</string>

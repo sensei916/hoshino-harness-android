@@ -1,5 +1,8 @@
 package app.hoshino.harness.ui.extensions
 
+import app.hoshino.harness.ui.appChrome
+import app.hoshino.harness.ui.appGlassOnly
+import app.hoshino.harness.appearance.LiquidSurface
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.LruCache
@@ -59,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hoshino.harness.market.MarketTask
 import app.hoshino.harness.ui.components.HIcon
+import app.hoshino.harness.ui.components.Segmented
+import app.hoshino.harness.ui.theme.chromeGlass
 import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoShapes
 import app.hoshino.harness.ui.theme.HoshinoTheme
@@ -73,18 +78,23 @@ import kotlinx.coroutines.withContext
 fun MarketSearchField(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "搜索插件") {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
+    val glass = HoshinoTheme.allowsLiquid(LiquidSurface.MarketSearch) && HoshinoTheme.motion.enabled
+    val shape = RoundedCornerShape(12.dp)
     Row(
-        modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp)).background(c.fill).padding(horizontal = 12.dp),
+        modifier.fillMaxWidth().height(40.dp)
+            .chromeGlass(LiquidSurface.MarketSearch, HoshinoShapes.pill,
+                original = Modifier.clip(shape).background(c.fill), strength = .94f)
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        HIcon(HIcons.Search, size = 17.dp, tint = c.text3)
+        HIcon(HIcons.Search, size = 17.dp, tint = if (glass) c.text2 else c.text3)
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) Text(placeholder, style = t.body, color = c.text3, maxLines = 1)
+            if (value.isEmpty()) Text(placeholder, style = t.body, color = if (glass) c.text2 else c.text3, maxLines = 1)
             BasicTextField(value, onChange, singleLine = true, textStyle = t.body.copy(color = c.text), cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth())
         }
         if (value.isNotEmpty()) {
-            Box(Modifier.size(18.dp).clip(RoundedCornerShape(9.dp)).background(c.text3.copy(alpha = 0.5f)).clickable { onChange("") }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(18.dp).appChrome(RoundedCornerShape(9.dp), c.text3.copy(alpha = 0.5f)).clickable { onChange("") }, contentAlignment = Alignment.Center) {
                 HIcon(HIcons.Close, size = 11.dp, tint = c.bg)
             }
         }
@@ -95,14 +105,22 @@ fun MarketSearchField(value: String, onChange: (String) -> Unit, modifier: Modif
 @Composable
 fun MarketChips(options: List<MarketOption>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     val c = HoshinoTheme.colors
+    val glass = HoshinoTheme.allowsLiquid(LiquidSurface.MarketTabs) && HoshinoTheme.motion.enabled
     LazyRow(modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(listOf(MarketOption("", "全部")) + options, key = { it.id }) { o ->
             val on = o.id == selected
             Box(
-                Modifier.height(32.dp).clip(HoshinoShapes.pill).background(if (on) c.text else c.fill).clickable { onSelect(o.id) }.padding(horizontal = 14.dp),
+                Modifier.height(32.dp)
+                    .then(when {
+                        on && glass -> Modifier.chromeGlass(LiquidSurface.MarketTabs, HoshinoShapes.pill, strength = .76f)
+                        glass -> Modifier.border(.65.dp, c.edge, HoshinoShapes.pill)
+                        else -> Modifier.appChrome(HoshinoShapes.pill, if (on) c.text else c.fill, emphasized = on)
+                    })
+                    .clickable { onSelect(o.id) }.padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(o.title, style = HoshinoTheme.type.caption.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), color = if (on) c.bg else c.text2, maxLines = 1)
+                Text(o.title, style = HoshinoTheme.type.caption.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium),
+                    color = if (on && glass) c.text else if (on) c.bg else c.text2, maxLines = 1)
             }
         }
     }
@@ -112,13 +130,25 @@ fun MarketChips(options: List<MarketOption>, selected: String, onSelect: (String
 @Composable
 fun MarketTextTabs(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
     val c = HoshinoTheme.colors
+    if (HoshinoTheme.allowsLiquid(LiquidSurface.MarketTabs) && HoshinoTheme.motion.enabled && options.isNotEmpty()) {
+        Segmented(
+            options = options,
+            selected = options.firstOrNull { it.first == selected } ?: options.first(),
+            label = { it.second },
+            onSelect = { onSelect(it.first) },
+            modifier = Modifier.width((options.size.coerceAtMost(4) * 54).dp),
+            liquidSelection = true,
+            glassTrackTone = c.bg.copy(alpha = .32f),
+        )
+        return
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         options.forEachIndexed { i, (id, label) ->
             if (i > 0) Box(Modifier.padding(horizontal = 2.dp).size(3.dp).clip(RoundedCornerShape(2.dp)).background(c.text3.copy(alpha = 0.5f)))
             val on = id == selected
             Text(
                 label, style = HoshinoTheme.type.caption.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) c.text else c.text3,
-                modifier = Modifier.clip(HoshinoShapes.small).clickable { onSelect(id) }.padding(horizontal = 6.dp, vertical = 6.dp),
+                modifier = Modifier.clip(HoshinoShapes.small).appGlassOnly(HoshinoShapes.small).clickable { onSelect(id) }.padding(horizontal = 6.dp, vertical = 6.dp),
             )
         }
     }
@@ -209,7 +239,8 @@ fun MarketActionButton(card: MarketCard, task: MarketTask?, onClick: () -> Unit,
                 "get", "update" -> {
                     val primary = s == "update"
                     Box(
-                        Modifier.fillMaxWidth().fillMaxHeightCompat().clip(HoshinoShapes.pill).background(if (primary) c.accent else c.fill)
+                        Modifier.fillMaxWidth().fillMaxHeightCompat().appChrome(HoshinoShapes.pill, if (primary) c.accent else c.fill, emphasized = primary)
+                            .then(if (wide) Modifier.chromeGlass(LiquidSurface.MarketAction, HoshinoShapes.pill, strength = .78f) else Modifier)
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = androidx.compose.material3.ripple(), onClick = onClick)
                             .semantics { contentDescription = (if (primary) "更新 " else "获取 ") + card.title },
                         contentAlignment = Alignment.Center,
@@ -230,7 +261,7 @@ private fun Modifier.fillMaxHeightCompat() = this.then(Modifier.heightIn(min = 3
 fun MarketRow(card: MarketCard, task: MarketTask?, onOpen: () -> Unit, onAction: () -> Unit) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
-    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().appGlassOnly(HoshinoShapes.card).clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         MarketIcon(card.icon, card.title)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -264,7 +295,7 @@ fun MarketSectionTitle(text: String, modifier: Modifier = Modifier, trailing: @C
 /** 文字链接按钮（蓝色点缀）。 */
 @Composable
 fun MarketLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = HoshinoTheme.colors.accent) {
-    Text(text, style = HoshinoTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = color, modifier = modifier.clip(HoshinoShapes.small).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp))
+    Text(text, style = HoshinoTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = color, modifier = modifier.clip(HoshinoShapes.small).appGlassOnly(HoshinoShapes.small, HoshinoTheme.colors.fill).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp))
 }
 
 /** 状态提示条（离线缓存、已隐藏网页端插件等）：灰底、一行字、可选操作。 */
@@ -272,7 +303,7 @@ fun MarketLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 fun MarketNotice(text: String, action: String? = null, onAction: () -> Unit = {}, warning: Boolean = false) {
     val c = HoshinoTheme.colors
     Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (warning) c.warningSoft else c.fill).padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().appChrome(RoundedCornerShape(12.dp), if (warning) c.warningSoft else c.fill).padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HIcon(if (warning) HIcons.Warning else HIcons.Info, size = 15.dp, tint = if (warning) c.warning else c.text3)
@@ -289,21 +320,21 @@ fun MarketErrorState(message: String?, onRetry: () -> Unit, onSources: () -> Uni
     val t = HoshinoTheme.type
     val (title, detail) = MarketText.splitError(message)
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(56.dp).clip(RoundedCornerShape(28.dp)).background(c.fill), contentAlignment = Alignment.Center) { HIcon(HIcons.Globe, size = 26.dp, tint = c.text2) }
+        Box(Modifier.size(56.dp).appChrome(RoundedCornerShape(28.dp), c.fill), contentAlignment = Alignment.Center) { HIcon(HIcons.Globe, size = 26.dp, tint = c.text2) }
         Spacer(Modifier.height(14.dp))
         Text("暂时连不上插件市场", style = t.title, color = c.text, textAlign = TextAlign.Center)
         Spacer(Modifier.height(4.dp))
         Text(title, style = t.caption, color = c.text2, textAlign = TextAlign.Center)
         if (detail != null) {
             Spacer(Modifier.height(12.dp))
-            Text(detail, style = t.codeSmall, color = c.text2, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.fill).padding(12.dp))
+            Text(detail, style = t.codeSmall, color = c.text2, modifier = Modifier.fillMaxWidth().appChrome(RoundedCornerShape(12.dp), c.fill).padding(12.dp))
         }
         Spacer(Modifier.height(18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.height(38.dp).clip(HoshinoShapes.pill).background(c.text).clickable(onClick = onRetry).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.height(38.dp).appChrome(HoshinoShapes.pill, c.text, emphasized = true).clickable(onClick = onRetry).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
                 Text("重试", style = t.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = c.bg)
             }
-            Box(Modifier.height(38.dp).clip(HoshinoShapes.pill).background(c.fill).clickable(onClick = onSources).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.height(38.dp).appChrome(HoshinoShapes.pill, c.fill).clickable(onClick = onSources).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
                 Text("换个索引源", style = t.bodyMedium, color = c.text)
             }
         }

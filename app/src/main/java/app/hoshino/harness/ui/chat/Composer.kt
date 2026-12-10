@@ -1,6 +1,8 @@
 package app.hoshino.harness.ui.chat
 
 import androidx.compose.ui.draw.shadow
+import app.hoshino.harness.appearance.LiquidSurface
+import app.hoshino.harness.ui.theme.clearLiquidEdge
 import androidx.compose.ui.graphics.graphicsLayer
 import app.hoshino.harness.ui.theme.pressScale
 import app.hoshino.harness.R
@@ -26,8 +28,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.hoshino.harness.ui.components.GlassFlightDropdown
+import app.hoshino.harness.ui.components.GlassFlightStaticLabel
+import app.hoshino.harness.ui.components.LocalGlassMenuInputReady
+import app.hoshino.harness.ui.components.HDropdownMenu
+import app.hoshino.harness.ui.components.HDropdownMenuItem as DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -46,6 +52,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -132,6 +139,8 @@ fun Composer(
 ) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
+    val clearShell = HoshinoTheme.allowsLiquid(LiquidSurface.ComposerShell)
+    var inputFocused by remember { mutableStateOf(false) }
 
     val sq = slashQuery(value)
     val aq = if (sq == null) atQuery(value) else null
@@ -151,7 +160,6 @@ fun Composer(
     Column(modifier.fillMaxWidth()) {
         // ---- 停止后交代进行中 / 无审批醒目标记
         StopSummaryHint(summarizing)
-        if (approval != null) NoApprovalBanner(approval, onOpenApproval)
         // ---- 排队消息条
         AnimatedVisibility(queued.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).hairlineCard(c.surface, c.line)) {
@@ -165,9 +173,9 @@ fun Composer(
                             stringResource(R.string.steer),
                             style = t.caption,
                             color = c.accent,
-                            modifier = Modifier.clip(HoshinoShapes.small).clickable { onSteer(q.id) }.padding(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier.chatGlass(HoshinoShapes.small, c.accent.copy(alpha = 0.20f), original = Modifier.clip(HoshinoShapes.small)).clickable { onSteer(q.id) }.padding(horizontal = 10.dp, vertical = 10.dp),
                         )
-                        Box(Modifier.size(36.dp).clip(CircleShape).clickable { onRemoveQueued(q.id) }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(36.dp).chatGlass(CircleShape, original = Modifier.clip(CircleShape)).clickable { onRemoveQueued(q.id) }, contentAlignment = Alignment.Center) {
                             HIcon(HIcons.Close, size = 14.dp, tint = c.text3)
                         }
                     }
@@ -216,9 +224,13 @@ fun Composer(
         // ---- 按住说话时的听写卡片
         if (voice != null) VoiceFloat(voice, running)
         // ---- 输入卡
-        // m2.21：输入栏 = 悬浮卡（Mika Composer 外壳 24 圆角 + 浮起阴影），不做毛玻璃。
-        Column(Modifier.fillMaxWidth().shadow(if (c.isDark) 0.dp else 14.dp, ComposerShape, clip = false, ambientColor = c.shadow.copy(alpha = 0.10f), spotColor = c.shadow.copy(alpha = 0.14f))
-            .clip(ComposerShape).background(c.surface).border(androidx.compose.ui.unit.Dp.Hairline, if (c.isDark) c.line else c.edge, ComposerShape)) {
+        // Only this outer shell draws optics. TextField and actions are native content, never lens inputs.
+        val shell = if (clearShell) Modifier.clearLiquidEdge(ComposerShape, focused = inputFocused)
+        else Modifier.shadow(if (c.isDark) 0.dp else 14.dp, ComposerShape, clip = false,
+            ambientColor = c.shadow.copy(alpha = 0.10f), spotColor = c.shadow.copy(alpha = 0.14f))
+            .clip(ComposerShape).background(c.surface)
+            .border(androidx.compose.ui.unit.Dp.Hairline, if (c.isDark) c.line else c.edge, ComposerShape)
+        Column(Modifier.fillMaxWidth().then(shell)) {
             if (state.attachments.isNotEmpty()) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 10.dp),
@@ -231,7 +243,7 @@ fun Composer(
                 if (value.text.isEmpty()) {
                     Text(
                         stringResource(if (running) R.string.composer_placeholder_running else R.string.composer_placeholder),
-                        style = t.body, color = c.text3,
+                        style = t.body, color = if (clearShell) c.text2 else c.text3,
                     )
                 }
                 BasicTextField(
@@ -243,6 +255,7 @@ fun Composer(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 24.dp)
+                        .then(if (clearShell) Modifier.onFocusChanged { inputFocused = it.isFocused } else Modifier)
                         .onPreviewKeyEvent { e ->
                             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when {
@@ -287,7 +300,7 @@ fun Composer(
                     if (approval != null) ApprovalPill(approval, onOpenApproval)
                     Pill(modelLabel, icon = HIcons.Cpu, trailing = HIcons.ChevronDown, onClick = onOpenModel)
                 }
-                Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onOpenContext), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(40.dp).chatGlass(CircleShape, original = Modifier.clip(CircleShape)).clickable(onClick = onOpenContext), contentAlignment = Alignment.Center) {
                     UsageRing(contextFraction, size = 18.dp)
                 }
                 if (voice != null) VoiceMicButton(voice, onVoiceProblem)
@@ -307,7 +320,7 @@ fun Composer(
                         .graphicsLayer { scaleX = sendScale; scaleY = sendScale }
                         .pressScale(sendInteraction, 0.85f)
                         .clip(CircleShape)
-                        .background(sendBg)
+                        .then(if (clearShell && !canSend && !showStop) Modifier else Modifier.background(sendBg))
                         .clickable(sendInteraction, androidx.compose.foundation.LocalIndication.current, enabled = showStop || canSend) { if (showStop) onStop() else onSend() }
                         .semantics { contentDescription = (if (showStop) "停止" else "发送") + if (state.effort == app.hoshino.harness.core.ReasoningEffort.Ultra) "（Ultra 推理）" else if (state.effort == app.hoshino.harness.core.ReasoningEffort.Max) "（Max 推理）" else "" },
                     contentAlignment = Alignment.Center,
@@ -327,23 +340,35 @@ fun Composer(
 private fun AttachMenuButton(onAddAttachment: (AttachmentKind) -> Unit) {
     val c = HoshinoTheme.colors
     var open by remember { mutableStateOf(false) }
-    Box {
-        Box(Modifier.size(40.dp).clip(CircleShape).clickable { open = true }, contentAlignment = Alignment.Center) {
-            HIcon(HIcons.Plus, size = 20.dp, tint = c.text2)
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            listOf(
-                Triple(AttachmentKind.File, stringResource(R.string.attach_file), HIcons.File),
-                Triple(AttachmentKind.Image, stringResource(R.string.attach_image), HIcons.Image),
-                Triple(AttachmentKind.Camera, stringResource(R.string.attach_camera), HIcons.Camera),
-                Triple(AttachmentKind.WorkspaceFile, stringResource(R.string.attach_workspace), HIcons.At),
-            ).forEach { (kind, label, icon) ->
-                DropdownMenuItem(
-                    text = { Text(label, style = HoshinoTheme.type.body, color = c.text) },
-                    leadingIcon = { HIcon(icon, size = 18.dp) },
-                    onClick = { open = false; onAddAttachment(kind) },
-                )
+    val description = stringResource(R.string.attach_add)
+    GlassFlightDropdown(
+        expanded = open,
+        onDismissRequest = { open = false },
+        surface = LiquidSurface.ComposerAttachmentMenu,
+        anchor = {
+            Box(
+                Modifier.size(40.dp)
+                    .chatGlass(CircleShape, c.accent.copy(alpha = 0.18f), emphasized = open, original = Modifier.clip(CircleShape))
+                    .clickable(role = Role.Button) { open = true }
+                    .semantics { contentDescription = description },
+                contentAlignment = Alignment.Center,
+            ) {
+                HIcon(HIcons.Plus, size = 20.dp, tint = c.text2)
             }
+        },
+    ) {
+        listOf(
+            Triple(AttachmentKind.File, stringResource(R.string.attach_file), HIcons.File),
+            Triple(AttachmentKind.Image, stringResource(R.string.attach_image), HIcons.Image),
+            Triple(AttachmentKind.Camera, stringResource(R.string.attach_camera), HIcons.Camera),
+            Triple(AttachmentKind.WorkspaceFile, stringResource(R.string.attach_workspace), HIcons.At),
+        ).forEach { (kind, label, icon) ->
+            DropdownMenuItem(
+                text = { GlassFlightStaticLabel(label, HoshinoTheme.type.body, c.text) },
+                leadingIcon = { HIcon(icon, size = 18.dp) },
+                enabled = LocalGlassMenuInputReady.current,
+                onClick = { open = false; onAddAttachment(kind) },
+            )
         }
     }
 }
@@ -362,7 +387,7 @@ private fun ModeChip(
     val name = presets.firstOrNull { it.id == selectedId }?.name ?: "Standard"
     Box {
         Pill(if (planMode) "$name · 规划" else name, icon = HIcons.Sparkle, trailing = HIcons.ChevronDown, onClick = { open = true })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        HDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             presets.forEach { p ->
                 DropdownMenuItem(
                     text = {
@@ -381,11 +406,13 @@ private fun ModeChip(
                 leadingIcon = { HIcon(HIcons.ListIcon, size = 18.dp) },
                 trailingIcon = {
                     Box(
-                        Modifier.size(18.dp).clip(HoshinoShapes.small)
-                            .background(if (planMode) c.accent else c.surface)
-                            .border(1.5.dp, if (planMode) c.accent else c.text3, HoshinoShapes.small),
+                        Modifier.size(18.dp).chatGlass(
+                            HoshinoShapes.small, if (planMode) c.accent.copy(alpha = 0.42f) else c.surface, emphasized = planMode,
+                            original = Modifier.clip(HoshinoShapes.small).background(if (planMode) c.accent else c.surface)
+                                .border(1.5.dp, if (planMode) c.accent else c.text3, HoshinoShapes.small),
+                        ),
                         contentAlignment = Alignment.Center,
-                    ) { if (planMode) HIcon(HIcons.Check, size = 12.dp, tint = c.onAccent) }
+                    ) { if (planMode) HIcon(HIcons.Check, size = 12.dp, tint = if (HoshinoTheme.ambientGlass) c.text else c.onAccent) }
                 },
                 onClick = { onTogglePlan(!planMode) },
             )

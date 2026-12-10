@@ -125,7 +125,8 @@ private fun StreamHeader(row: ChatRow.ProcessRow, summary: StreamSummary, open: 
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(HoshinoShapes.small)
+        Modifier.fillMaxWidth().heightIn(min = 36.dp)
+            .chatGlass(HoshinoShapes.small, emphasized = open, original = Modifier.clip(HoshinoShapes.small))
             .clickable(role = Role.Button, onClickLabel = if (open) "收起步骤" else "展开步骤", onClick = onToggle)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -224,7 +225,8 @@ internal fun StepLine(step: Step, actions: MessageActions, live: Boolean) {
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 34.dp).clip(HoshinoShapes.small)
-                .then(if (detail && !step.needsUser) Modifier.clickable(role = Role.Button) { userOpen = !open } else Modifier)
+                .then(if (detail && !step.needsUser) Modifier.chatActionGlass(emphasized = open)
+                    .clickable(role = Role.Button) { userOpen = !open } else Modifier)
                 .padding(vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -343,7 +345,7 @@ private fun StepDetail(step: Step, actions: MessageActions) {
 @Composable
 private fun CodeSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val c = HoshinoTheme.colors
-    Box(modifier.fillMaxWidth().clip(HoshinoShapes.small).background(c.fill).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp)) { content() }
+    Box(modifier.fillMaxWidth().chatGlass(HoshinoShapes.small, c.fill, original = Modifier.clip(HoshinoShapes.small).background(c.fill)).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp)) { content() }
 }
 
 /** 命令 + 输出尾部（Codex：只预览末尾几行，前面「… 前 N 行」；运行中实时滚动）。 */
@@ -399,8 +401,8 @@ private fun ToolIoBlock(item: ChatItem.Tool) {
     }
     links.forEach { link ->
         Column(
-            Modifier.fillMaxWidth().padding(top = 6.dp).clip(HoshinoShapes.small)
-                .background(c.fill).padding(horizontal = 10.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(top = 6.dp)
+                .chatGlass(HoshinoShapes.small, c.fill, original = Modifier.clip(HoshinoShapes.small).background(c.fill)).padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
             Text(wrappableAddress(link.url), style = t.codeSmall, color = c.text2)
             DetailLink("复制链接") { copyToClipboard(context, link.url) }
@@ -431,7 +433,9 @@ internal fun prettyArgs(input: String): String {
 internal fun DetailLink(text: String, onClick: () -> Unit) {
     Text(
         text, style = HoshinoTheme.type.footnote.copy(fontWeight = FontWeight.Medium), color = HoshinoTheme.colors.accent,
-        modifier = Modifier.clip(HoshinoShapes.small).clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp),
+        modifier = Modifier.chatGlass(HoshinoShapes.small, HoshinoTheme.colors.accent.copy(alpha = 0.16f), original = Modifier.clip(HoshinoShapes.small))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 4.dp, horizontal = if (HoshinoTheme.ambientGlass) 8.dp else 0.dp),
     )
 }
 
@@ -455,7 +459,7 @@ private fun DiffBlock(item: ChatItem.Diff, actions: MessageActions) {
     val t = HoshinoTheme.type
     var all by remember { mutableStateOf(false) }
     val shown = if (all) item.lines else item.lines.take(60)
-    Column(Modifier.fillMaxWidth().clip(HoshinoShapes.small).background(c.fill).padding(vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().chatGlass(HoshinoShapes.small, c.fill, original = Modifier.clip(HoshinoShapes.small).background(c.fill)).padding(vertical = 6.dp)) {
         Text(item.path, style = t.codeSmall, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
         Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             shown.forEach { l ->
@@ -494,7 +498,13 @@ private fun DetailLinkPadded(text: String, onClick: () -> Unit) {
 internal fun ApprovalInline(item: ChatItem.Approval, onDecide: (String, ApprovalDecision) -> Unit) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
-    Column(Modifier.fillMaxWidth()) {
+    Column(
+        Modifier.fillMaxWidth().then(
+            if (HoshinoTheme.ambientGlass) Modifier.chatGlass(
+                HoshinoShapes.card, c.warning.copy(alpha = 0.16f), emphasized = item.decision == null,
+            ).padding(10.dp) else Modifier
+        ),
+    ) {
         if (item.title.isNotBlank()) Text(item.title, style = t.caption.copy(fontWeight = FontWeight.Medium), color = c.text)
         if (item.detail.isNotBlank()) Text(item.detail, style = t.caption, color = c.text2, maxLines = if (item.decision == null) 8 else 3, overflow = TextOverflow.Ellipsis)
         if (item.command.isNotBlank()) {

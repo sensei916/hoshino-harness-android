@@ -1,62 +1,134 @@
 #!/usr/bin/env python3
-"""Repack the arm64 kernel rootfs (app/src/main/assets/kernel/arm64-v8a.txz) with freshly compiled node-host/plugin JS.
+"""Repack a verified kernel seed, preserving the native runtime and upstream modules.
 
-Used because rootfs/prepare.py (Docker + NDK) cannot run in every build environment. Only files under
-opt/hoshino/node-host/dist/ that differ from the archive (or are new) are replaced; every other member keeps its exact
-bytes and metadata. The manifest fingerprint is the SHA-256 of the uncompressed tar, which makes the app re-extract.
-
-usage: repack-kernel.py <compiled dist dir> [--abi arm64-v8a] [--with-self]
-
---with-self: also take dist/self-input.json and everything under dist/generated-self-root/ (the self manuals TOOLS.md,
-PLUGINS.md, manifest.json … written by tools/generate-self.mjs), so the AI's self manual matches the repacked tools.
+Legacy mode overlays selected files from a supplied dist. --replace-dist instead
+runs a fresh strict build in an isolated directory and replaces the whole subtree.
+Both modes update the manifest with the SHA-256 of the decoded tar.
 """
-import hashlib, io, json, lzma, os, sys, tarfile, time
+import argparse
+import hashlib
+import io
+import json
+import lzma
+import os
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+import time
 
-dist = sys.argv[1]
-abi = sys.argv[sys.argv.index('--abi') + 1] if '--abi' in sys.argv else 'arm64-v8a'
-with_self = '--with-self' in sys.argv
-root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-asset = os.path.join(root, 'app/src/main/assets/kernel', f'{abi}.txz')
-manifest = os.path.join(root, 'app/src/main/assets/kernel/manifest.json')
-prefix = 'opt/hoshino/node-host/dist/'
+ROOT = Path(__file__).resolve().parents[1]
+PREFIX = 'opt/hoshino/node-host/dist'
+SELF_DOCS = frozenset('generated-self-root/self/' + name for name in (
+    'BRIDGE.md', 'DIY.md', 'PATHS.md', 'PLUGINS.md', 'SELF.md', 'TOOLS.md', 'UI.md', 'manifest.json'))
 
-compiled = {}
-for d, _, files in os.walk(dist):
-    for f in files:
-        p = os.path.join(d, f)
-        rel = os.path.relpath(p, dist).replace(os.sep, '/')
-        if f.endswith('.js') or (with_self and (rel == 'self-input.json' or rel.startswith('generated-self-root/'))):
-            compiled[prefix + os.path.relpath(p, dist).replace(os.sep, '/')] = open(p, 'rb').read()
 
-src = tarfile.open(fileobj=lzma.open(asset))
-buf = io.BytesIO()
-out = tarfile.open(fileobj=buf, mode='w', format=src.format)
-seen, changed = set(), []
-template = None
-for m in src:
-    if m.islnk():
-        sys.exit('hard link in rootfs: ' + m.name)
-    data = src.extractfile(m).read() if m.isfile() else None
-    if m.isfile() and m.name.startswith(prefix):
-        template = template or m
-    if m.name in compiled:
-        seen.add(m.name)
-        if compiled[m.name] != data:
-            data = compiled[m.name]; m.size = len(data); m.mtime = int(time.time()); changed.append(m.name)
-    out.addfile(m, io.BytesIO(data) if data is not None else None)
-for name in sorted(set(compiled) - seen):
-    ti = tarfile.TarInfo(name); data = compiled[name]
-    ti.size = len(data); ti.mode = template.mode; ti.uid = template.uid; ti.gid = template.gid
-    ti.uname = template.uname; ti.gname = template.gname; ti.mtime = int(time.time())
-    out.addfile(ti, io.BytesIO(data)); changed.append(name + ' (new)')
-out.close()
-raw = buf.getvalue()
-digest = hashlib.sha256(raw).hexdigest()
-tmp = asset + '.tmp'
-with open(tmp, 'wb') as f:
-    f.write(lzma.compress(raw, format=lzma.FORMAT_XZ, check=lzma.CHECK_CRC64, preset=9))
-os.replace(tmp, asset)
-m = json.load(open(manifest)); m[abi] = digest
-json.dump(m, open(manifest, 'w'), indent=2); open(manifest, 'a').write('\n')
-print('changed:', *changed, sep='\n  ')
-print('sha256(tar)', digest, 'txz bytes', os.path.getsize(asset))
+def collect(dist, whole=False, with_self=False):
+    compiled = {}
+    for path in sorted(dist.rglob('*')):
+        if path.is_symlink():
+            raise ValueError(f'Unexpected link in compiled dist: {path}')
+        if not path.is_file():
+            continue
+        rel = path.relative_to(dist).as_posix()
+        if whole and rel.startswith('generated-self-root/') and rel not in SELF_DOCS:
+            continue
+        if whole or rel.endswith('.js') or with_self and (rel == 'self-input.json' or rel.startswith('generated-self-root/')):
+            compiled[f'{PREFIX}/{rel}'] = path.read_bytes()
+    if not compiled:
+        raise ValueError(f'No compiled files in {dist}')
+    if whole:
+        required = ('node-host/src/main.js', 'node-host/src/verify-runtime.js',
+                    'self-input.json', 'generated-self-root/self/manifest.json')
+        if any(not compiled.get(f'{PREFIX}/{key}') for key in required):
+            raise ValueError('Fresh build is missing a runtime entry point or generated self registry')
+    return compiled
+
+
+def rewrite(source, output, compiled, *, whole=False):
+    """Copy an archive without extracting paths. Returns the files replaced/added."""
+    seen, changed = set(), []
+    template = None
+    with tarfile.open(fileobj=source, mode='r|xz') as old, tarfile.open(fileobj=output, mode='w|', format=tarfile.PAX_FORMAT) as out:
+        for m in old:
+            name = m.name.removeprefix('./')
+            in_dist = name == PREFIX or name.startswith(PREFIX + '/')
+            if m.islnk():
+                raise ValueError(f'Hard link in rootfs: {name}')
+            if in_dist and m.isfile() and template is None:
+                template = m
+            if whole and in_dist:
+                continue
+            data = old.extractfile(m) if m.isfile() else None
+            if name in compiled:
+                if not m.isfile():
+                    raise ValueError(f'Non-regular dist member: {name}')
+                seen.add(name)
+                existing = data.read()
+                if compiled[name] != existing:
+                    existing = compiled[name]
+                    m.size = len(existing)
+                    m.mtime = int(time.time())
+                    changed.append(name)
+                data = io.BytesIO(existing)
+            out.addfile(m, data)
+        if template is None:
+            raise ValueError('Seed does not contain an existing compiled runtime')
+        for name in sorted(set(compiled) - seen):
+            ti = tarfile.TarInfo(name)
+            data = compiled[name]
+            ti.size = len(data)
+            ti.mode, ti.uid, ti.gid = template.mode, template.uid, template.gid
+            ti.uname, ti.gname, ti.mtime = template.uname, template.gname, int(time.time())
+            out.addfile(ti, io.BytesIO(data))
+            changed.append(name)
+    return changed
+
+
+def fresh_build(out):
+    host = ROOT / 'node-host'
+    subprocess.run(['node', str(host / 'node_modules/typescript/bin/tsc'), '--project', str(host / 'tsconfig.json'),
+                    '--outDir', str(out), '--strict', '--noEmitOnError'], cwd=host, check=True)
+    subprocess.run(['node', str(ROOT / 'tools/generate-self.mjs')], cwd=host,
+                   env={**os.environ, 'HOSHINO_BUILD_DIST': str(out)}, check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('dist', nargs='?', type=Path)
+    parser.add_argument('--abi', choices=('arm64-v8a', 'x86_64'), default='arm64-v8a')
+    parser.add_argument('--with-self', action='store_true')
+    parser.add_argument('--replace-dist', action='store_true')
+    args = parser.parse_args()
+    if args.replace_dist == (args.dist is not None) or args.replace_dist and args.with_self:
+        parser.error('specify either a dist directory [--with-self] or --replace-dist (fresh strict build)')
+    base = ROOT / 'app/src/main/assets/kernel'
+    asset = base / f'{args.abi}.txz'
+    manifest = base / 'manifest.json'
+    with tempfile.TemporaryDirectory(prefix='.kernel-repack-', dir=base) as tmp:
+        folder = Path(tmp)
+        raw = folder / 'runtime.tar'
+        with asset.open('rb') as source, raw.open('wb') as output:
+            if args.replace_dist:
+                with tempfile.TemporaryDirectory(prefix='.repack-dist-', dir=ROOT / 'node-host') as dist:
+                    fresh_build(Path(dist))
+                    changed = rewrite(source, output, collect(Path(dist), whole=True), whole=True)
+            else:
+                changed = rewrite(source, output, collect(args.dist, with_self=args.with_self))
+        with raw.open('rb') as source:
+            digest = hashlib.file_digest(source, 'sha256').hexdigest()
+        compressed = folder / 'runtime.txz'
+        with raw.open('rb') as source, lzma.open(compressed, 'wb', preset=6) as target:
+            while chunk := source.read(1024 * 1024):
+                target.write(chunk)
+        metadata = json.loads(manifest.read_text())
+        metadata[args.abi] = digest
+        ready_manifest = folder / 'manifest.json'
+        ready_manifest.write_text(json.dumps(metadata, indent=2) + '\n')
+        os.replace(compressed, asset)
+        os.replace(ready_manifest, manifest)
+    print(f'{len(changed)} compiled files written; sha256(tar) {digest}; txz bytes {asset.stat().st_size}')
+
+
+if __name__ == '__main__':
+    main()

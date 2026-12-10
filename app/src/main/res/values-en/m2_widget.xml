@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="m2_widget_description">See task and approval counts. Review requests in the app before allowing them.</string>
+    <string name="m2_widget_private">Open app to view status</string>
+    <string name="m2_widget_unknown">Waiting for status</string>
+    <string name="m2_widget_counts">Pending: %1$d · Running: %2$d</string>
+    <string name="m2_widget_pending">Pending: %1$d</string>
+    <string name="m2_widget_running">Running: %1$d</string>
+    <string name="m2_widget_idle">No tasks running</string>
+    <string name="m2_widget_connecting">Connecting to kernel</string>
+    <string name="m2_widget_offline">Kernel offline</string>
+    <string name="m2_widget_first">Review first</string>
+    <string name="m2_widget_review">Review</string>
+    <string name="m2_widget_open">Open app</string>
+    <string name="m2_widget_new">New task</string>
+    <string name="m2_widget_deny">Deny request</string>
+</resources>

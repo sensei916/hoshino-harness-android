@@ -94,7 +94,8 @@ class NativeKernel(private val context: Context,
                     }
                 }
                 if(context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE!=0){val wait=context.getSharedPreferences("hoshino-startup",Context.MODE_PRIVATE).getLong("test-start-delay-ms",0).coerceIn(0,10000);if(wait>0)delay(wait)}
-                process=launcher.launch(context,JSONObject().put("callbackPort",callback!!.port).put("callbackToken",callback!!.token),
+                process=launcher.launch(context,JSONObject().put("callbackPort",callback!!.port).put("callbackToken",callback!!.token)
+                    .put("tuningMasterEnabled", OfficialPluginStore(context).tuningEnabled()),
                     { code -> if(current==generation.get()) {diagnostic("内核退出 ($code)");if(line.at("ready")==null)earlyFailure(line,"exit $code");state.update { it.copy(phase="崩溃") };watchdogRestart(current)} },::diagnostic,plan.level,line)
                 // 就绪超时（从拉起 proot 起算，不含首次解压）：加速档卡住时降档重启，不让用户一直等。
                 if(plan.level!=KernelStartLevel.Legacy)scope.launch{delay(READY_TIMEOUT_MS);if(current==generation.get()&&line.at("ready")==null){diagnostic("startup: ${plan.level.key} 未在 ${READY_TIMEOUT_MS/1000}s 内就绪，降档重启");earlyFailure(line,"timeout");stop();start()}}

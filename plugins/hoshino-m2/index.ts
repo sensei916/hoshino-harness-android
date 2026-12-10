@@ -1,10 +1,15 @@
+import type {} from '../hoshino-workflows/index.js';
+import {hasNonTextInput,hasRetainedAttachment,keepsVisionAdmission,modelPhase,routeFrom,TurnRoutes,type ModelRoute} from './model-routing.js';
+import type {} from '../android-api/index.js';
+import type {} from '../hoshino-unified/index.js';
 import type {Context} from '../../node-host/src/platform.js';
 import {defineTool} from '@deepseek-ai/dsh-tools';
-import {readFile,writeFile,mkdir,readdir,lstat,appendFile} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,readdir,lstat,appendFile,open} from 'node:fs/promises';
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment';
 import {join,dirname,relative} from 'node:path';
 import {Configuration,modes,defaults,interpolate,treeStamp,atomic,scopePolicy,withApprovalMode,APPROVAL_MODES,type ApprovalMode,type Data} from './config.js';
 import {stopSummary,exportSession,forgetSessions} from './sessions.js';
-import {approval,isNoApproval,policyFor} from './approval.js';
+import {approval,policyFor} from './approval.js';
 import {fetchPage,search,webUrl} from './web.js';
 import {safePublicPath,checkpoint,restoreCheckpoint,installPlugin,installPluginZip,gitOperation,ensureTools,exportBackup,restoreBackup,selfSnapshot,command} from './operations.js';
 import {marketInvoke,agentQuery,type MarketHooks} from './market.js';
@@ -22,11 +27,10 @@ import {createRequire} from 'node:module';
 import {createScope,type Scope} from '@deepseek-ai/dsh-scope';
 import {sessionToolDeny,modeAllows,inactiveBuiltinPlugins} from './tool-mask.js';
 export interface MobileM2 {config:Configuration;syncTools(sessionId:string):void;invoke(action:string,args:Data):Promise<any>;approve(action:Data,ask:()=>Promise<{approved:boolean;remember?:boolean}>):Promise<{approved:boolean;remember?:boolean}>;
- /** m2.9.2: the user-enabled no-approval mode governs this session (own override, else the nearest parent's, else the default). */
- noApproval(sessionId:string):boolean}
+}
 declare module '@deepseek-ai/cordis'{interface Context{mobileM2:MobileM2}}
 export const name='hoshino-m2';
-export const inject=['androidBridge','mobilePolicy','systemPrompt','tools','agents'];
+export const inject=['androidBridge','mobilePolicy','systemPrompt','tools','agents','llm','attachments','hoshinoUnified'];
 export async function apply(ctx:Context){
  const root=ctx.androidBridge.bootstrap.selfHome??join(ctx.androidBridge.bootstrap.home,'hoshino');const workspace=ctx.androidBridge.bootstrap.workspace;
  const config=new Configuration(root);await config.reload();
@@ -39,7 +43,7 @@ export async function apply(ctx:Context){
  await mkdir(join(root,'ui'),{recursive:true});await atomic(join(root,'self','ui.schema.json'),UI_SCHEMA);
  }).catch(()=>{});
  const originalCall=ctx.androidBridge.call.bind(ctx.androidBridge);
- const bridge=async<T=Data>(action:string,request:Data={}):Promise<T>=>{const result=await originalCall<T>('bridge-v1',{version:1,action,request});if(result&&(result as Data).ok===false&&(result as Data).error)throw Error(String((result as Data).error));return result;};
+ const bridge=async<T=Data>(action:string,request:Data={},signal?:AbortSignal):Promise<T>=>{const result=await originalCall<T>('bridge-v1',{version:1,action,request},signal);if(result&&(result as Data).ok===false&&(result as Data).error)throw Error(String((result as Data).error));return result;};
  // All existing plugins retain their approval seam, now backed by the selected policy.
  ctx.androidBridge.call=async function<T>(method:string,body:unknown={},signal?:AbortSignal):Promise<T>{
   if(method==='approve')return approval(ctx,config,body as Data,()=>originalCall('approve',body,signal)) as Promise<T>;
@@ -53,22 +57,121 @@ export async function apply(ctx:Context){
  ctx.on('agent/disposed',({agent})=>{const item=toolMasks.get(agent.id);toolMasks.delete(agent.id);if(item)void item.scope.dispose();});
  ctx.on('tools/change',()=>{if(!syncingTools)for(const id of toolMasks.keys())syncTools(id);});
  ctx.effect(()=>()=>Promise.all([...toolMasks.values()].map(v=>v.scope.dispose())).then(()=>{}));
- const fallbackRoutes=new Map<string,Data>();const failedRoutes=new Map<string,Set<string>>();
- ctx.on('agent/request',async(payload,next)=>{
-  const id=payload.agent.id;const mode=modeFor(id);if(typeof mode.maxSteps==='number'&&payload.step>=mode.maxSteps)throw Error('Configured maximum Agent steps reached');
-  const call={...await next()};const failed=fallbackRoutes.get(id);if(failed&&failed.turn!==payload.turn)fallbackRoutes.delete(id);const override=(failed?.turn===payload.turn?failed:undefined)??mode.model;
-  if(override?.providerId&&override?.modelId){call.provider=String(override.providerId);call.model=String(override.modelId);delete call.reasoningEffort;}
+ const kernel=ctx.hoshinoUnified;
+ type Selection={provider:string;model:string;reasoningEffort?:any};
+ type RouteState={agent:any;plan:TurnRoutes;original:Selection;applied:ModelRoute;key:string;retryOffered:boolean};
+ const routes=new WeakMap<object,RouteState>();
+ let failovers=0;
+ const routeTap=(seam:'agent/request'|'agent/request-error'|'agent/inbox/claimed'|'session/event',fn:(...args:any[])=>any)=>
+  kernel.tap(ctx,seam,fn,{name:'model-routing '+seam,layer:'dialect',component:'phase-router'});
+ const locallyRegistered=(route:ModelRoute)=>ctx.llm.listProviders().some(provider=>provider.id===route.providerId)&&Boolean(ctx.get('androidModelProfile')?.(route.providerId,route.modelId));
+ const profile=(route:ModelRoute)=>ctx.get('androidModelProfile')?.(route.providerId,route.modelId);
+ const localEndpoint=(p:string,m:string)=>profile({providerId:p,modelId:m})?.localEndpoint===true;
+ const preservesVision=(original:Selection,candidate:ModelRoute)=>
+  keepsVisionAdmission(profile({providerId:original.provider,modelId:original.model})?.vision,profile(candidate)?.vision);
+ const sameRoute=(current:Selection|undefined, route:ModelRoute)=>current?.provider===route.providerId&&current.model===route.modelId;
+ const restore=(state:RouteState)=>{
+  const current=state.agent.model.current();
+  if(current?.reasoningEffort===undefined&&sameRoute(current,state.applied)&&!sameRoute(current,{providerId:state.original.provider,modelId:state.original.model})){
+   state.agent.model.select(state.original);
+   return true;
+  }
+  return false;
+ };
+ const pinToPrimary=(state:RouteState)=>{
+  if(restore(state))state.applied=state.plan.current={providerId:state.original.provider,modelId:state.original.model};
+  state.key='';
+  state.retryOffered=false;
+ };
+ const offPhase=kernel.component('phase-router','dialect','本地任务分流和受控备援',
+  ['plugins/hoshino-m2/model-routing.ts','plugins/hoshino-m2/index.ts'],{status:()=>({failovers})});
+ // The original loop claims the inbox before freezing the model, tools and system prompt for this step.
+ const offClaim=routeTap('agent/inbox/claimed',({agent,message,turn})=>{
+  if(message?.source?.kind!=='user')return;
+  const previous=routes.get(agent.session);
+  const content=message.content??[];
+  const carriesAttachment=hasNonTextInput(content);
+  if(previous&&previous.plan.turn===turn){
+   // A claimed batch may contain a later message, and a running turn can admit a media steer.
+   // Return to the original route before DSH freezes this step. Do not overwrite a manual selection.
+   if(carriesAttachment)pinToPrimary(previous);
+   return;
+  }
+  if(previous)restore(previous);
+  const original=agent.model.current() as Selection|undefined;
+  if(!original)return;
+  const primary={providerId:original.provider,modelId:original.model};
+  const mode=modeFor(agent.id);
+  const text=content.filter((b:any)=>b?.type==='text').map((b:any)=>String(b.text??'')).join(' ');
+  const phase=modelPhase(text.slice(0,8000),mode.id);
+  const cfg=config.get('routing.json');
+  const requested=routeFrom(mode.model)??routeFrom(cfg.phases?.[phase]);
+  const hasAlternates=Boolean(requested || (Array.isArray(cfg.fallback)&&cfg.fallback.length));
+  // A named reasoning effort is model-specific (even 'off' may differ across protocols). Do not
+  // reinterpret it or forward retained image/file content to a different automatically chosen route.
+  const pinned=carriesAttachment||original.reasoningEffort!==undefined||
+    (hasAlternates&&hasRetainedAttachment(agent.session.deriveMessages()));
+  const key=!pinned&&text?createHash('sha256').update(text).digest('hex'):'';
+  const permitted=(route:ModelRoute)=>!pinned&&locallyRegistered(route)&&preservesVision(original,route)&&
+    (!localEndpoint(primary.providerId,primary.modelId)||localEndpoint(route.providerId,route.modelId));
+  const resume=!!key&&previous?.retryOffered&&previous.key===key&&previous.plan.turn===turn-1&&
+    previous.original.provider===original.provider&&previous.original.model===original.model&&permitted(previous.plan.current);
+  const plan=resume?previous.plan:new TurnRoutes(turn,phase,requested&&permitted(requested)?requested:primary,cfg.fallback);
+  plan.turn=turn;
+  const applied=plan.current;
+  routes.set(agent.session,{agent,plan,original,applied,key,retryOffered:false});
+  if(!sameRoute(original,applied)){agent.model.select({provider:applied.providerId,model:applied.modelId});if(resume)failovers++;}
+ });
+ const offRoute=routeTap('agent/request',async(payload,next)=>{
+  const mode=modeFor(payload.agent.id);
+  if(typeof mode.maxSteps==='number'&&payload.step>=mode.maxSteps)throw Error('Configured maximum Agent steps reached');
+  const call={...await next()};
   if(typeof mode.temperature==='number')call.temperature=Math.min(2,Math.max(0,mode.temperature));
   if(typeof mode.maxOutputTokens==='number')call.maxTokens=Math.max(1,Math.floor(mode.maxOutputTokens));
   return call;
  });
- ctx.on('agent/request-error',async(payload,next)=>{
-  if(payload.signal.aborted || payload.failure.code==='EMPTY_RESPONSE')return next();
-  const key=payload.agent.id+':'+payload.turn;const tried=failedRoutes.get(key)??new Set<string>();tried.add(payload.provider);failedRoutes.set(key,tried);
-  if(failedRoutes.size>128)failedRoutes.delete(failedRoutes.keys().next().value!);
-  const route=(config.get('routing.json').fallback??[]).find((r:Data)=>r.providerId&&r.modelId&&!tried.has(r.providerId));
-  if(!route)return next();fallbackRoutes.set(payload.agent.id,{...route,turn:payload.turn});return {kind:'retry'};
+ const offError=routeTap('agent/request-error',async(payload,next)=>{
+  const original=await next(); // Native schema fixes, compaction and same-provider retry retain priority.
+  if(original||payload.signal.aborted)return original;
+  const route=routes.get(payload.agent.session);
+  if(!route||!route.key||route.plan.turn!==payload.turn||route.applied.providerId!==payload.provider)return original;
+  const isLocal=localEndpoint(route.applied.providerId,route.applied.modelId);
+  const backup=route.plan.failover(payload.failure,candidate=>locallyRegistered(candidate)&&preservesVision(route.original,candidate)&&
+    (!isLocal||localEndpoint(candidate.providerId,candidate.modelId)));
+  if(backup){
+   route.retryOffered=true;
+   // DSH captures one adapter per step, including same-step retries. Re-enter only after a fresh user retry.
+   void originalCall('context-notice',{sessionId:payload.agent.id,kind:'stability',text:'当前模型暂时不可用。如果重试这条消息，将使用你配置的备用模型；没有自动重跑。'}).catch(()=>{});
+  }
+  return original;
  });
+ const offRouteEvent=routeTap('session/event',(session,event)=>{
+  if(event.type!=='turn/end'&&event.type!=='tool/result')return;
+  const state=routes.get(session);
+  if(!state||state.plan.turn!==event.data.turn)return;
+  if(event.type==='turn/end'){
+   queueMicrotask(()=>{if(routes.get(session)===state)restore(state);});
+   return;
+  }
+  const message=event.data.message;
+  if(!hasRetainedAttachment([message]))return;
+  // A durable tool result can introduce media even when no user input is claimed before the
+  // next step. A Session observer cannot append while its event is being published.
+  state.key='';
+  state.retryOffered=false;
+  if(sameRoute(state.original,state.applied))return;
+  queueMicrotask(()=>{
+   if(routes.get(session)!==state)return;
+   const primary={providerId:state.original.provider,modelId:state.original.model};
+   const primaryProfile=profile(primary);
+   if(!locallyRegistered(primary)||!primaryProfile)return;
+   if(message.content.some((part:{type:string})=>part.type==='image')&&primaryProfile.vision!==true)return;
+   // Do not move a media-producing LAN/offline step to a public endpoint.
+   if(localEndpoint(state.applied.providerId,state.applied.modelId)&&!primaryProfile.localEndpoint)return;
+   pinToPrimary(state);
+  });
+ });
+ ctx.effect(()=>()=>{offPhase();offClaim();offRoute();offError();offRouteEvent();});
  const promptLayers=async(sid:string)=>{
   const p=config.get('prompts.json');const mode=modeFor(sid);const layers:Data[]=[{source:'global',...(p.global??{})}];
   for(const name of ['AGENTS.md','HOSHINO.md'])try{layers.push({source:name,operation:'append',text:await readFile(await workspacePath(workspace,name),'utf8')});}catch{}
@@ -120,7 +223,7 @@ export async function apply(ctx:Context){
   reload:async(id)=>{await control().invoke('reload',{plugin:id});},
   remove:async(id)=>{await control().invoke('remove-plugin',{id});await originalCall('self-changed',{}).catch(()=>{});},
  };
- const invoke=async(action:string,args:Data):Promise<any>=>{
+ const invoke=async(action:string,args:Data,signal?:AbortSignal):Promise<any>=>{
   switch(action){
    case 'state':return {version:'0.2.0-m2',modes:config.get('modes.json').modes,configuration:Object.fromEntries(config.values),errors:Object.fromEntries(config.errors),schema:UI_SCHEMA,safeMode:ctx.androidBridge.bootstrap.safeMode??false};
    case 'read':{const path=await safePublicPath(root,String(args.path));const s=await lstat(path);if(s.size>2*1024*1024)throw Error('Read in smaller pages');const content=await readFile(path,'utf8');
@@ -164,18 +267,25 @@ export async function apply(ctx:Context){
    }
    case 'inspect-render': {
     const path=await workspacePath(workspace,String(args.path));
-    const result=await bridge('web.inspect',{...args,path});
-    if(typeof result.screenshot==='string'){
-     const screenshot=await workspacePath(workspace,result.screenshot);
+    const result=await bridge('web.inspect',{...args,path},signal);
+    const deliverPreview=async (view:Data,name:string)=>{
+     if(typeof view.screenshot!=='string')return;
+     const screenshot=await workspacePath(workspace,view.screenshot);
      const meta=await lstat(screenshot);
-     if(meta.isFile())result.preview=await bridge('file.deliver',deliverRequest({sessionId:args.sessionId,callId:args.callId,name:'渲染预览.png'},screenshot,meta.size));
+     if(meta.isFile())view.preview=await bridge('file.deliver',deliverRequest({sessionId:args.sessionId,callId:args.callId,name},screenshot,meta.size),signal);
+    };
+    if(args.deliver_preview===false)return result;
+    await deliverPreview(result,'渲染预览.png');
+    if(result.views){
+     if(result.views.phone)await deliverPreview(result.views.phone,'手机预览.png');
+     if(result.views.desktop)await deliverPreview(result.views.desktop,'宽屏预览.png');
     }
     return result;
    }
    case 'browser-session':if(args.operation==='open')webUrl(String(args.url));return bridge('web.session',args);
    case 'render':webUrl(String(args.url));return bridge('web.render',args);
    case 'question':return originalCall('question',args);
-   case 'deliver':{const path=await workspacePath(workspace,String(args.path));const s=await lstat(path);if(!s.isFile())throw Error('Deliver a regular workspace file');return bridge('file.deliver',deliverRequest(args,path,s.size));}
+   case 'deliver':{const path=await workspacePath(workspace,String(args.path));const s=await lstat(path);if(!s.isFile())throw Error('Deliver a regular workspace file');return bridge('file.deliver',deliverRequest(args,path,s.size),signal);}
    case 'ensure-tools':return ensureTools(String(args.group),workspace);
    case 'install-plugin':return installPlugin(ctx,config,String(args.spec));
    case 'market':return marketInvoke(ctx,config,String(args.op),args,marketHooks);
@@ -227,7 +337,7 @@ export async function apply(ctx:Context){
    case 'sync-push':{const cfg=config.get('build.json');const path='/repos/'+cfg.repository+'/contents/hoshino-config.json';let sha:string|undefined;try{sha=(await github(path)).sha;}catch{}return github(path,'PUT',{message:'chore: sync public Hoshino configuration',content:Buffer.from(JSON.stringify(Object.fromEntries(config.values),null,2)).toString('base64'),...(sha?{sha}:{})});}
    case 'sync-pull':{const cfg=config.get('build.json');const result=await github('/repos/'+cfg.repository+'/contents/hoshino-config.json');return invoke('import-config',{content:Buffer.from(result.content,'base64').toString('utf8')});}
    case 'bridge':return bridge(String(args.action),args.request??{});
-   // ---- approval level (incl. user-enabled no-approval) and session management; see sessions.ts
+   // ---- approval level and session management; see sessions.ts
    case 'approval-state':{const sid=String(args.sessionId??'');const policy=config.get('approval.json');const mode=String((ctx.mobilePolicy.options.get(sid) as Data|undefined)?.mode??'standard');return {defaultMode:String(policy.mode??'manual'),sessionMode:sid?policy.scopes?.sessions?.[sid]?.mode??null:null,effective:String((sid?policyFor(ctx,config,sid).policy:scopePolicy(policy,sid,workspace,mode)).mode??'manual'),modes:APPROVAL_MODES};}
    case 'approval-mode':{
     const sid=typeof args.sessionId==='string'&&args.sessionId?args.sessionId:undefined;const scope=String(args.scope??'session');const mode=args.mode==null?null:String(args.mode) as ApprovalMode;
@@ -242,7 +352,7 @@ export async function apply(ctx:Context){
    default:throw Error('Unknown M2 operation');
   }
  };
- ctx.provide('mobileM2',{config,invoke,syncTools,approve:(action,ask)=>approval(ctx,config,action,ask),noApproval:(sid:string)=>isNoApproval(ctx,config,sid)});
+ ctx.provide('mobileM2',{config,invoke,syncTools,approve:(action,ask)=>approval(ctx,config,action,ask)});
  const tools:Array<[string,string,Data,string]>=[
   ['self_read','Read a public self file, including source working copy.',{path:{type:'string',required:true}},'read'],
   ['self_write','Write public self configuration, DSL, plugin or source, with checkpoint.',{path:{type:'string',required:true},content:{type:'string',required:true}},'write'],
@@ -256,7 +366,7 @@ export async function apply(ctx:Context){
   ['web_search','Search free sources with automatic fallback; returns source URLs.',{query:{type:'string',required:true}},'search'],
   ['web_fetch','Fetch a page as text/Markdown without a service key.',{url:{type:'string',required:true}},'fetch'],
   ['export_handoff','Write a portable, local task handoff with completed operation IDs, evidence, the current Git revision when available, and hashes of explicitly selected workspace attachments. Completed operations must not be replayed.',{goal:{type:'string',required:true},completed:{type:'array',items:{type:'object',additionalProperties:false,properties:{id:{type:'string'},evidence:{type:'string'}}}},attachments:{type:'array',items:{type:'string'}}},'export-handoff'],
-  ['inspect_render','Render a standalone workspace SVG or HTML snapshot offline and return compact geometry findings (clipped shapes/text, horizontal overflow, off-screen elements, broken images, blank page, renderer recovery) plus an image preview. Scripts and remote assets are disabled. vision=true also returns one compressed image (≤1024px, ≤256 KiB) for a single visual review per file content.',{path:{type:'string',required:true},width:{type:'number'},height:{type:'number'},screenshot:{type:'boolean'},vision:{type:'boolean'}},'inspect-render'],
+
   ['browser_session','Open an isolated browser page or use snapshot, click, wait, and close. Click takes an exact ref from the current snapshot and a stable operation_id. A sent receipt means click was dispatched; use snapshot or wait to verify effects.',{operation:{type:'string',enum:['open','snapshot','click','wait','close'],required:true},url:{type:'string'},ref:{type:'string'},operation_id:{type:'string'},text:{type:'string'},timeout_ms:{type:'number'}},'browser-session'],
   ['web_render','Render a remote page using Android WebView; optionally click/input/scroll under approval.',{url:{type:'string',required:true},script:{type:'string'},screenshot:{type:'boolean'}},'render'],
   ['ask_user','Ask the user a question with optional choices; the card and notification remain outside process folding.',{question:{type:'string',required:true},options:{type:'array',items:{type:'string'}}},'question'],
@@ -278,9 +388,69 @@ export async function apply(ctx:Context){
  ];
  for (const [tool, description, parameters] of localTools) {
   ctx.tools.register(defineTool({name:tool,description,parameters:parameters as any,output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
-   async execute(args) { return JSON.stringify(await originalCall('workbench',{...args,action:tool})); }}));
+   async execute(args,exec) { return JSON.stringify(await originalCall('workbench',{...args,action:tool},exec.signal)); }}));
  }
- for(const [tool,description,parameters,action]of tools)ctx.tools.register(defineTool({name:tool,description,parameters:parameters as any,output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},async execute(args,exec){return JSON.stringify(await invoke(action,{...args,sessionId:exec.agent?.id,...((action==='deliver'||action==='inspect-render')?{callId:exec.rootCallId??exec.callId}:{})}));}}));
+ // Forward the vetted native JPEG as a real tool image. A pathname alone cannot be seen by a model.
+ ctx.tools.register(defineTool({
+  name: 'inspect_render',
+  description: 'Render a workspace SVG or HTML offline and check clipping, overflow and blank areas. responsive=true checks 390×844 and 1280×800. Scripts and remote assets are disabled: this does not test animation playback. vision=true gives an image directly to an image-capable model, once per file content; deliver_preview=false avoids temporary chat cards.',
+  parameters: {path:{type:'string',required:true},width:{type:'number'},height:{type:'number'},screenshot:{type:'boolean'},vision:{type:'boolean'},responsive:{type:'boolean'},deliver_preview:{type:'boolean'}},
+  output: {
+   schema:{type:'string'},
+   render:(_,value)=>{
+    const {modelAttachment, ...data} = JSON.parse(value) as Data & {modelAttachment?: ImageAttachmentRef};
+    return [{type:'text',text:JSON.stringify(data)},...(modelAttachment?[{type:'image' as const,attachment:modelAttachment}]:[])];
+   },
+  },
+  async execute(args,exec) {
+   const sessionId=exec.agent?.id;
+   const step=ctx.get('hoshinoWorkflows')?.currentStep(sessionId,exec.name,exec.callId);
+   const callId=step?step.outerCallId:exec.rootCallId;
+   const route=exec.agent?.session.requestHeader()?.config;
+   const provider=route?.provider ?? exec.agent?.options.provider;
+   const model=route?.model ?? exec.agent?.options.model;
+   const canSee = args.vision === true && args.screenshot !== false && !!provider && !!model
+    && !!await ctx.llm.resolveModelInfo(provider,model,exec.signal).then(m=>m.inputModalities?.includes('image'),()=>false);
+   exec.signal.throwIfAborted();
+   const result=await invoke('inspect-render',{...args,vision:canSee,sessionId,...(callId?{callId}:{})},exec.signal);
+   const source=result.views?.phone ?? result;
+   let image: ImageAttachmentRef | undefined;
+   if (canSee && typeof source.visionImage==='string') {
+    try {
+     // Only the renderer's capped JPEG, not any image or other file named by a tool response.
+     const folder=await workspacePath(workspace,join(workspace,'web-captures'));
+     const path=await workspacePath(workspace,source.visionImage);
+     if (dirname(path)!==folder || !/^vision-[a-f0-9-]{36}\.jpg$/i.test(path.split('/').at(-1)??'')) throw Error('Invalid render attachment');
+     const file=await open(path,'r');
+     try {
+      const meta=await file.stat();
+      if (!meta.isFile() || meta.size<4 || meta.size>256*1024 || meta.size!==source.visionBytes) throw Error('Invalid render attachment size');
+      const bytes=Buffer.alloc(meta.size);
+      let offset=0;
+      while(offset<bytes.length) {
+       const part=await file.read(bytes,offset,bytes.length-offset,offset);
+       if(!part.bytesRead) throw Error('Incomplete render attachment');
+       offset+=part.bytesRead;
+      }
+      if(bytes[0]!==0xff || bytes[1]!==0xd8 || bytes.at(-2)!==0xff || bytes.at(-1)!==0xd9) throw Error('Invalid render JPEG');
+      exec.signal.throwIfAborted();
+      image=await ctx.attachments.saveImage({data:bytes,mediaType:'image/jpeg',name:'visual-review.jpg'});
+     } finally { await file.close(); }
+    } catch {
+     exec.signal.throwIfAborted();
+     result.visionStatus='attachment_unavailable';
+    }
+   }
+   result.visionAttached=!!image;
+   return JSON.stringify({...result,...(image?{modelAttachment:image}:{})});
+  },
+ }));
+ for(const [tool,description,parameters,action]of tools)ctx.tools.register(defineTool({name:tool,description,parameters:parameters as any,output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},async execute(args,exec){
+  const anchored=action==='deliver';
+  const step=anchored?ctx.get('hoshinoWorkflows')?.currentStep(exec.agent?.id,exec.name,exec.callId):undefined;
+  const callId=step?step.outerCallId:exec.rootCallId;
+  return JSON.stringify(await invoke(action,{...args,sessionId:exec.agent?.id,...(anchored&&callId?{callId}: {})},exec.signal));
+ }}));
 }
 
 

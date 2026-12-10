@@ -31,12 +31,15 @@ export class LazyPluginManifest {
   constructor(private readonly now: () => number = () => Date.now()) {}
   define(module: LazyModule) {
     if (this.entries.has(module.id)) throw new Error('Lazy module already defined: ' + module.id);
+    const names = new Set<string>();
     for (const tool of module.tools) {
       const owner = this.byTool.get(tool);
       if (owner) throw new Error(`Tool ${tool} already belongs to lazy module ${owner}`);
-      this.byTool.set(tool, module.id);
+      if (names.has(tool)) throw new Error(`Tool ${tool} is listed twice by lazy module ${module.id}`);
+      names.add(tool);
     }
-    this.entries.set(module.id, { module, state: 'idle', attempts: 0 });
+    this.entries.set(module.id, { module: { ...module, tools: [...names], plugins: [...module.plugins] }, state: 'idle', attempts: 0 });
+    for (const tool of names) this.byTool.set(tool, module.id);
     return this;
   }
   moduleForTool(tool: string) { return this.byTool.get(tool); }
@@ -49,7 +52,8 @@ export class LazyPluginManifest {
     if (entry.pending) return entry.pending;
     entry.state = 'loading'; entry.attempts++; entry.error = undefined; entry.activatedBy = reason;
     const started = this.now();
-    entry.pending = (async () => {
+    // Commit the shared promise before running user-provided load(), including synchronous throws.
+    entry.pending = Promise.resolve().then(async () => {
       try {
         await entry.module.load();
         entry.state = 'active'; entry.loadedMs = this.now() - started;
@@ -57,7 +61,7 @@ export class LazyPluginManifest {
         entry.state = 'failed'; entry.error = (error instanceof Error ? error.message : String(error)).slice(0, 300);
         throw new LazyActivationError(id, error);
       } finally { entry.pending = undefined; }
-    })();
+    });
     return entry.pending;
   }
   /** Activate the module that owns this tool, if any and not yet active. Returns the module id that was (or is) loaded. */
@@ -73,7 +77,7 @@ export class LazyPluginManifest {
     return Promise.all(ids.map(id => this.activate(id, 'idle-warm').then(() => ({ id, ok: true }), (error: Error) => ({ id, ok: false, error: error.message }))));
   }
   list() {
-    return [...this.entries.values()].map(e => ({ id: e.module.id, title: e.module.title, state: e.state, tools: e.module.tools, plugins: e.module.plugins, warm: e.module.warm ?? 'never', attempts: e.attempts,
+    return [...this.entries.values()].map(e => ({ id: e.module.id, title: e.module.title, state: e.state, tools: [...e.module.tools], plugins: [...e.module.plugins], warm: e.module.warm ?? 'never', attempts: e.attempts,
       ...(e.loadedMs !== undefined ? { loadedMs: e.loadedMs } : {}), ...(e.activatedBy ? { activatedBy: e.activatedBy } : {}), ...(e.error ? { error: e.error } : {}) }));
   }
 }

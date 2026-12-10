@@ -42,7 +42,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :core-bridge:testDebugUnitTest :app:compileArm64DebugKotlin :app:testArm64DebugUnitTest \
-            -x verifyKernelAssets -x stageRuntimeAssets -Pkotlin.compiler.execution.strategy=in-process --console=plain
+            -Phoshino.compileOnlyWithoutRuntime=true -Pkotlin.compiler.execution.strategy=in-process --console=plain
       - uses: actions/upload-artifact@v4
         if: always()
         with:

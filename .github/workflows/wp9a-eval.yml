@@ -40,7 +40,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :core-bridge:testDebugUnitTest :app:compileArm64DebugKotlin :app:testArm64DebugUnitTest :app:compileArm64DebugAndroidTestKotlin \
-            -x verifyKernelAssets -x stageRuntimeAssets -Pkotlin.compiler.execution.strategy=in-process --console=plain
+            -Phoshino.compileOnlyWithoutRuntime=true -Pkotlin.compiler.execution.strategy=in-process --console=plain
       - name: PL1 license gate — Gradle runtime classpaths of every shipped variant
         run: |
           mkdir -p build/license-gate

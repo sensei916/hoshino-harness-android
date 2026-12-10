@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,9 +22,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.hoshino.harness.appearance.LensCorners
+import app.hoshino.harness.appearance.LensGeometry
+import app.hoshino.harness.appearance.LiquidLens
+import app.hoshino.harness.appearance.LiquidMaterial
+import app.hoshino.harness.appearance.LiquidSurface
 import app.hoshino.harness.core.ContextUsage
 import app.hoshino.harness.core.ModelInfo
 import app.hoshino.harness.core.ModelRef
@@ -45,7 +57,50 @@ import app.hoshino.harness.ui.components.formatDuration
 import app.hoshino.harness.ui.components.formatTokens
 import app.hoshino.harness.ui.components.hairlineCard
 import app.hoshino.harness.ui.theme.HIcons
+import app.hoshino.harness.ui.theme.HoshinoShapes
 import app.hoshino.harness.ui.theme.HoshinoTheme
+
+/**
+ * Keep Material's drag, inset, dismissal, and sheet body. Only replace its
+ * existing 21dp handle region. Motion Off still uses the native static handle.
+ */
+@Composable
+private fun ChatControlSheet(
+    onDismiss: () -> Unit,
+    title: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val useChrome = HoshinoTheme.allowsLiquid(LiquidSurface.ChatSheetChrome) && HoshinoTheme.motion.enabled
+    HSheet(onDismiss, title, topChrome = if (useChrome) { { ChatSheetTopChrome() } } else null,
+        content = content)
+}
+
+@Composable
+private fun ChatSheetTopChrome() {
+    val c = HoshinoTheme.colors
+    val material = LiquidMaterial.create(
+        c.surface.copy(alpha = .82f).toArgb(),
+        if (c.isDark) 0xff51545d.toInt() else 0xffc8cdd9.toInt(),
+        c.isDark, c.isDark, raised = false,
+    )
+    // Draw the shoulder of the real 28dp rounded sheet. Extend the geometry
+    // below its 21dp clip so it never draws a false seam or shades the title.
+    Box(Modifier.fillMaxWidth().height(21.dp).drawWithCache {
+        val corner = 28.dp.toPx()
+        val geometry = LensGeometry(size.width, size.height + 34.dp.toPx(),
+            LensCorners(corner, corner, 0f, 0f))
+        val shoulder = material.copy(edgeWidthPx = 7.dp.toPx(), edgeReflectionGain = 1.32f)
+        onDrawBehind {
+            clipRect { LiquidLens.draw(drawContext.canvas.nativeCanvas, geometry, shoulder) }
+        }
+    }, contentAlignment = Alignment.TopCenter) {
+        val grip = if (c.isDark) listOf(Color(0xffd6dfeb), Color(0xff797d87), Color(0xff484c56))
+            else listOf(Color(0xffaeb9c4), Color(0xff7f8792), Color(0xffc5cbd3))
+        // Same dimensions and 10dp top offset as the standard accessible handle.
+        Box(Modifier.padding(top = 10.dp).size(width = 38.dp, height = 5.dp)
+            .clip(HoshinoShapes.pill).background(Brush.verticalGradient(grip)))
+    }
+}
 
 /** 输入框模型菜单：按供应商分组 + 推理等级分段 */
 @Composable
@@ -63,7 +118,7 @@ fun ModelPickerSheet(
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
     val enabled = providers.filter { it.enabled && it.models.isNotEmpty() }
-    HSheet(onDismiss = onDismiss, title = title) {
+    ChatControlSheet(onDismiss = onDismiss, title = title) {
         if (enabled.isEmpty()) {
             EmptyState("还没有可用模型，先添加模型供应商", icon = HIcons.Cpu)
             HButton("添加模型供应商", onAddProvider, Modifier.fillMaxWidth().padding(horizontal = 20.dp), style = BtnStyle.Primary, icon = HIcons.Plus)
@@ -98,7 +153,7 @@ private fun ModelPickerBody(
                 enabled = selected != null,
                 native = info?.reasoning ?: true,
                 protocol = provider?.protocol,
-                levels = info?.reasoningLevels.orEmpty(),
+                levels = info?.let { app.hoshino.harness.core.availableReasoningLevels(it.id, it.reasoningLevels, it.defaultEffort) }.orEmpty(),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             )
             Spacer(Modifier.height(14.dp))
@@ -115,7 +170,13 @@ private fun ModelPickerBody(
                 items(p.models, key = { "${p.id}/${it.id}" }) { m ->
                     val sel = selected != null && selected.providerId == p.id && selected.modelId == m.id
                     Row(
-                        Modifier.fillMaxWidth().background(if (sel) c.accentSoft else c.surface).clickable { onPick(ModelRef(p.id, m.id)) }
+                        Modifier.fillMaxWidth().then(
+                            if (HoshinoTheme.ambientGlass) {
+                                Modifier.padding(horizontal = 6.dp, vertical = 2.dp).chatGlass(
+                                    HoshinoShapes.small, if (sel) c.accent.copy(alpha = 0.28f) else c.surface, emphasized = sel,
+                                )
+                            } else Modifier.background(if (sel) c.accentSoft else c.surface)
+                        ).clickable { onPick(ModelRef(p.id, m.id)) }
                             .heightIn(min = 52.dp).padding(horizontal = 20.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -146,7 +207,7 @@ private fun ModelPickerBody(
 fun ContextUsageSheet(usage: ContextUsage, onCompact: () -> Unit, onDismiss: () -> Unit) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
-    HSheet(onDismiss = onDismiss, title = "上下文用量") {
+    ChatControlSheet(onDismiss = onDismiss, title = "上下文用量") {
         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             UsageRing(usage.fraction, size = 56.dp, stroke = 5.dp)
             Spacer(Modifier.width(16.dp))
@@ -197,7 +258,11 @@ fun ActionSheet(title: String, entries: List<MenuEntry>, onDismiss: () -> Unit) 
     HSheet(onDismiss = onDismiss, title = title) {
         entries.forEach { e ->
             Row(
-                Modifier.fillMaxWidth().clickable { onDismiss(); e.onClick() }.heightIn(min = 52.dp).padding(horizontal = 20.dp),
+                Modifier.fillMaxWidth()
+                    .then(if (HoshinoTheme.ambientGlass) Modifier.padding(horizontal = 8.dp, vertical = 2.dp).chatGlass(
+                        HoshinoShapes.small, if (e.danger) c.danger.copy(alpha = 0.18f) else c.surface,
+                    ) else Modifier)
+                    .clickable { onDismiss(); e.onClick() }.heightIn(min = 52.dp).padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 HIcon(e.icon, tint = if (e.danger) c.danger else c.text2)
@@ -217,7 +282,7 @@ fun ConnectionDot(connected: Boolean, connecting: Boolean) {
 @Composable
 fun RoundIcon(icon: ImageVector, onClick: () -> Unit) {
     val c = HoshinoTheme.colors
-    Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(36.dp).chatGlass(CircleShape, original = Modifier.clip(CircleShape)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         HIcon(icon, size = 18.dp, tint = c.text2)
     }
 }

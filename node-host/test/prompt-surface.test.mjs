@@ -155,7 +155,8 @@ test('EV3 prompt surface golden for four tool configurations (original dsh, mock
   assert.ok(names('web').some(n => WEB_TOOL.test(n)) && names('web').every(n => WEB_TOOL.test(n) || alwaysAllowed(n)), `web config leaked: ${names('web')}`);
   assert.deepEqual(names('web').filter(alwaysAllowed).sort(), registered.filter(alwaysAllowed).sort(), 'every phone_* tool must reach a non-chat mode (#11)');
   assert.ok(names('all').includes('discover_tools'), 'standard mode exposes tool discovery');
-  assert.ok(names('all').length >= 6 && names('all').length <= 15);
+  assert.ok(names('all').length >= 6 && names('all').length <= 32);
+  for (const tool of ['bash','artifact','inspect_render','read_image','deliver_file']) assert.ok(names('all').includes(tool), tool);
   assert.ok(results.all.size.toolsChars < results.web.size.toolsChars, 'routed tools reduce the schema surface');
 
   const budgets = JSON.parse(await readFile(join(goldenDir, 'budgets.json'), 'utf8').catch(() => '{}'));

@@ -159,3 +159,32 @@ test('external_executor offers test/download to the AI, enable stays with the us
   assert.match(src, /Only the user turns the executor on/);
   assert.ok(!/codex-(linux|android)[^'"]*\.(tar|zip|gz)/.test(src), 'no built-in download address');
 });
+
+test('a conflicting lazy declaration is atomic; caller edits cannot alter its registry', () => {
+  const manifest = new LazyPluginManifest();
+  const tools = ['known'];
+  manifest.define({id:'a', title:'A', tools, plugins:[], load:async()=>{}});
+  tools.push('after');
+  manifest.list()[0].tools.push('through-status');
+  assert.deepEqual(manifest.list()[0].tools, ['known']);
+  assert.throws(()=>manifest.define({id:'b',title:'B',tools:['fresh','known'],plugins:[],load:async()=>{}}), /already belongs/);
+  assert.equal(manifest.moduleForTool('fresh'), undefined);
+  assert.throws(()=>manifest.define({id:'c',title:'C',tools:['twice','twice'],plugins:[],load:async()=>{}}), /listed twice/);
+  assert.equal(manifest.moduleForTool('twice'), undefined);
+});
+
+test('synchronous lazy load errors can be retried without leaving a rejected cached promise', async () => {
+  const manifest = new LazyPluginManifest();
+  let requests = 0;
+  manifest.define({id:'a',title:'A',tools:['a_tool'],plugins:[],load:()=>{
+    if (++requests === 1) throw Error('synchronous failure');
+    return Promise.resolve();
+  }});
+  const first = manifest.activate('a'), second = manifest.activate('a');
+  assert.equal(first, second);
+  await assert.rejects(first, /synchronous failure/);
+  assert.equal(manifest.state('a'), 'failed');
+  await manifest.activate('a');
+  assert.equal(manifest.state('a'), 'active');
+  assert.equal(requests, 2);
+});

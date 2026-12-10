@@ -39,7 +39,10 @@ class M1UiSmokeTest {
         val bitmap=screenshot.copy(Bitmap.Config.ARGB_8888,false);val pixels=IntArray(bitmap.width*bitmap.height);bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
         assertTrue("Screenshot is entirely black",pixels.any{it and 0xffffff!=0});bitmap.recycle();screenshot.recycle()
         val capture=runBlocking{AppSurface.capture()};assertTrue(capture.width>0 && capture.height>0);capture.recycle()
-        ui.runOnUiThread{ui.activity.setContent{HoshinoTheme{ProviderEditScreen(ConfigViewModel(),"new:custom",{})}}}
+        ui.runOnUiThread {
+            val vm = androidx.lifecycle.ViewModelProvider(ui.activity)[ConfigViewModel::class.java]
+            ui.activity.setContent { HoshinoTheme { ProviderEditScreen(vm, "new:custom", {}) } }
+        }
         ui.waitForIdle();assertTrue(secure())
         assertThrows(IllegalStateException::class.java){runBlocking{AppSurface.capture()}}
         ui.runOnUiThread{ui.activity.setContent{HoshinoTheme{Column{ChatItemView(ChatItem.Assistant("fixture","copy-fixture",false),MessageActions());CodeBlock("echo code-only","bash")}}}}

@@ -47,6 +47,7 @@ object InstalledApps {
  */
 object AgentTweaks {
     suspend fun handle(ctx: Context, body: JSONObject): JSONObject = when (body.optString("op")) {
+        "app_configure_preview", "device_security_audit" -> inspectOnly(ctx, body)
         "apps" -> apps(ctx, body)
         "status" -> status(ctx)
         "app" -> app(ctx, body, destructive = false)
@@ -57,6 +58,30 @@ object AgentTweaks {
         "component_control" -> ComponentControls.call(ctx, body)
         "package_control" -> packageControl(ctx, body)
         else -> JSONObject().put("error", "unknown op")
+    }
+
+    private suspend fun inspectOnly(ctx: Context, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        fun deny(code: String, message: String) = JSONObject().put("ok", false).put("error", code).put("message", message)
+        val op = body.opt("op") as? String
+        val base = setOf("op", "sessionId")
+        val allowed = if (op == "app_configure_preview") base + setOf("packageName", "profile") else base + "scope"
+        if (body.keys().asSequence().toSet() != allowed || body.opt("sessionId") !is String)
+            return@withContext deny("invalid_arguments", "参数不符合只读接口")
+        if (op == "device_security_audit") {
+            if (body.opt("scope") != "patch_status") return@withContext deny("invalid_scope", "仅支持补丁日期")
+            return@withContext DeviceSecurityAudit.readPatch().json().put("ok", true)
+        }
+        val pkg = body.opt("packageName") as? String ?: return@withContext deny("invalid_package", "请输入确切包名")
+        val profile = (body.opt("profile") as? String)?.let(DevicePermissionStatus.Profile::from)
+        if (!DevicePermissionStatus.validPackage(pkg) || profile == null)
+            return@withContext deny("invalid_arguments", "包名或预设无效")
+        if (!DevicePermissionStatus.unlocked(ctx) || !DevicePermissionStatus.selection.matches(pkg, profile))
+            return@withContext deny("selection_required", "请在玩机工具箱的本机体检中选择该应用和预设，允许只读预览")
+        val result = DevicePermissionStatus.read(ctx, pkg, profile)
+        // Close the in-flight race with a user revocation/lock during a package lookup.
+        if (!DevicePermissionStatus.unlocked(ctx) || !DevicePermissionStatus.selection.matches(pkg, profile))
+            return@withContext deny("selection_expired", "只读预览已到期、已撤销或设备已锁定")
+        result.json().put("ok", result.available)
     }
 
     private suspend fun apps(ctx: Context, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {

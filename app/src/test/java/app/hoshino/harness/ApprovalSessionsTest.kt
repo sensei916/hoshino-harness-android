@@ -30,46 +30,34 @@ class ApprovalModeTest {
         assertEquals(ApprovalMode.Manual, ApprovalMode.Default)
         assertEquals(ApprovalMode.Manual, ApprovalState().effective)
         // Same keys as plugins/hoshino-m2/config.ts APPROVAL_MODES.
-        assertEquals(listOf("manual", "rules", "model", "auto", "none"), ApprovalMode.entries.map { it.key })
-        assertEquals(ApprovalMode.None, ApprovalMode.of("none"))
+        assertEquals(listOf("manual", "rules", "model", "auto"), ApprovalMode.entries.map { it.key })
+        assertNull(ApprovalMode.of("none"))
         assertNull(ApprovalMode.of("yolo"))
-    }
-
-    @Test fun riskConfirmationOnlyWhenTurningNoApprovalOnAndNotAcknowledged() {
-        assertTrue(ApprovalModeRules.needsRiskConfirmation(ApprovalMode.None, acknowledged = false))
-        assertFalse(ApprovalModeRules.needsRiskConfirmation(ApprovalMode.None, acknowledged = true))
-        for (mode in ApprovalMode.entries - ApprovalMode.None) assertFalse(ApprovalModeRules.needsRiskConfirmation(mode, acknowledged = false))
     }
 
     @Test fun switchingPerSessionDefaultAndBackToDefault() {
         val book = ApprovalBook()
         assertEquals(ApprovalMode.Manual, book.state("a").effective)
-        val a = book.set("a", ApprovalMode.None, ApprovalScope.Session)
-        assertTrue(a.noApproval); assertEquals(ApprovalMode.Manual, a.defaultMode); assertFalse(a.followsDefault)
+        val a = book.set("a", ApprovalMode.Auto, ApprovalScope.Session)
+        assertEquals(ApprovalMode.Auto, a.effective); assertEquals(ApprovalMode.Manual, a.defaultMode); assertFalse(a.followsDefault)
         assertEquals(ApprovalMode.Manual, book.state("b").effective)
         // Global default: sessions without an override follow it; the session setting it drops its override.
-        val b = book.set("b", ApprovalMode.None, ApprovalScope.Default)
-        assertTrue(b.noApproval); assertTrue(b.followsDefault)
-        assertTrue(book.state(null).noApproval)
-        // An explicit per-session manual still wins over a no-approval default.
+        val b = book.set("b", ApprovalMode.Auto, ApprovalScope.Default)
+        assertEquals(ApprovalMode.Auto, b.effective); assertTrue(b.followsDefault)
+        // An explicit per-session manual still wins over an automatic default.
         assertEquals(ApprovalMode.Manual, book.set("c", ApprovalMode.Manual, ApprovalScope.Session).effective)
-        assertEquals(ApprovalMode.None, book.set("c", ApprovalMode.Manual, ApprovalScope.FollowDefault).effective)
+        assertEquals(ApprovalMode.Auto, book.set("c", ApprovalMode.Manual, ApprovalScope.FollowDefault).effective)
         book.forget(listOf("a"))
         assertTrue(book.state("a").followsDefault)
         // Optimistic local preview agrees with the book.
-        val preview = ApprovalModeRules.apply(ApprovalState(), ApprovalMode.None, ApprovalScope.Session)
-        assertEquals(ApprovalMode.None, preview.effective); assertEquals(ApprovalMode.Manual, preview.defaultMode)
+        val preview = ApprovalModeRules.apply(ApprovalState(), ApprovalMode.Auto, ApprovalScope.Session)
+        assertEquals(ApprovalMode.Auto, preview.effective); assertEquals(ApprovalMode.Manual, preview.defaultMode)
         assertEquals(ApprovalMode.Rules, ApprovalModeRules.apply(preview.copy(defaultMode = ApprovalMode.Rules), ApprovalMode.Manual, ApprovalScope.FollowDefault).effective)
     }
 
-    @Test fun riskTextExplainsTierBoundariesAndSystemPrompts() {
-        assertTrue(ApprovalModeRules.RISK_TEXT.contains("只读"))
-        assertTrue(ApprovalModeRules.RISK_TEXT.contains("工作区"))
-        assertTrue(ApprovalModeRules.SYSTEM_LIMITS.contains("安装 APK"))
-        assertTrue(ApprovalModeRules.SYSTEM_LIMITS.contains("Shizuku"))
-        // M2.8: the risk text says which phone steps run unasked and which never do.
-        assertTrue(ApprovalModeRules.RISK_TEXT.contains(ApprovalModeRules.PHONE_LIMITS))
-        for (word in listOf("付款", "密码", "验证码", "不可逆")) assertTrue(word, ApprovalModeRules.PHONE_LIMITS.contains(word))
+    @Test fun systemLimitsSaySensitiveActionsNeedTheUser() {
+        assertTrue(ApprovalModeRules.SYSTEM_LIMITS.contains("确认"))
+        assertTrue(ApprovalModeRules.SYSTEM_LIMITS.contains("亲自"))
     }
 }
 

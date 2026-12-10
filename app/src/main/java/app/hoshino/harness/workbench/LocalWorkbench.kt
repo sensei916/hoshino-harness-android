@@ -140,7 +140,7 @@ internal class LocalWorkbench(
             val id = args.getString("id")
             require(trackers().any { it.id == id }) { "这个记录器已删除" }
             val zone = ZoneId.systemDefault()
-            val now = LocalDate.ofInstant(Instant.ofEpochMilli(clock()), zone)
+            val now = workbenchLocalDate(clock(), zone)
             val recent = entries(id)
             JSONObject().put("days", JSONArray(trackerDays(recent, now, zone).map { (day, total) ->
                 JSONObject().put("day", day.toString()).put("total", total)
@@ -180,8 +180,12 @@ internal class LocalWorkbench(
     }
 }
 
+// Instant.atZone and ZonedDateTime.toLocalDate are available on Android 10.
+internal fun workbenchLocalDate(epochMillis: Long, zone: ZoneId): LocalDate =
+    Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
+
 internal fun trackerDays(entries: List<TrackerEntry>, today: LocalDate, zone: ZoneId): Map<LocalDate, Double> {
-    val sums = entries.groupingBy { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() }
+    val sums = entries.groupingBy { workbenchLocalDate(it.at, zone) }
         .fold(0.0) { total, entry -> total + entry.value }
     return (6L downTo 0L).associate { ago -> today.minusDays(ago).let { it to (sums[it] ?: 0.0) } }
 }

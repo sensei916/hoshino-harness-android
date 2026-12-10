@@ -30,8 +30,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.hoshino.harness.ui.components.GlassFlightDropdown
+import app.hoshino.harness.ui.components.GlassFlightStaticLabel
+import app.hoshino.harness.ui.components.HDropdownMenuItem as DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +69,8 @@ import app.hoshino.harness.ui.nav.Routes
 import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoShapes
 import app.hoshino.harness.ui.theme.HoshinoTheme
+import app.hoshino.harness.ui.chat.chatActionGlass
+import app.hoshino.harness.ui.chat.chatGlass
 
 enum class SessionAction { Rename, Fork, Export, ExportJson, ExportReplay, Pin, Unpin, Archive, Unarchive, Delete }
 private data class SidebarNav(val route:String,val icon:ImageVector?,val label:String)
@@ -140,12 +143,17 @@ fun Sidebar(
     fun rowClick(s: SessionInfo) { if (selection.active) selection = selection.toggle(s.id) else onOpenSession(s.id) }
     fun rowLongClick(s: SessionInfo) { if (selection.active) selection = selection.toggle(s.id) else actionFor = s }
 
-    Column(modifier.fillMaxHeight().width(304.dp).background(c.bg).statusBarsPadding().navigationBarsPadding()) {
+    Column(
+        modifier.fillMaxHeight().width(304.dp).chatGlass(
+            androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 26.dp, bottomEnd = 26.dp),
+            c.surface, emphasized = true, original = Modifier.background(c.bg),
+        ).statusBarsPadding().navigationBarsPadding(),
+    ) {
         if (selection.active) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn(HIcons.Close, "退出多选", { selection = selection.clear() }, tint = c.text2)
                 Text("已选 ${selection.ids.size} 个", style = t.bodyMedium, color = c.text, modifier = Modifier.weight(1f))
-                Text("全选", style = t.caption, color = c.accent, modifier = Modifier.clip(HoshinoShapes.small).clickable { selection = selection.selectAll(visibleIds) }.padding(horizontal = 10.dp, vertical = 10.dp))
+                Text("全选", style = t.caption, color = c.accent, modifier = Modifier.chatGlass(HoshinoShapes.small, c.accent.copy(alpha = 0.27f), original = Modifier.clip(HoshinoShapes.small)).clickable { selection = selection.selectAll(visibleIds) }.padding(horizontal = 10.dp, vertical = 10.dp))
                 IconBtn(HIcons.Trash, "删除所选", { onDeleteSessions(sessions.filter { it.id in selection.ids }); }, tint = c.danger)
             }
         } else Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -158,8 +166,8 @@ fun Sidebar(
                 Row(
                     Modifier.padding(horizontal = 12.dp).fillMaxWidth().heightIn(min = 48.dp)
                         .pressScale(newInteraction)
-                        .clip(HoshinoShapes.pill)
-                        .background(c.fill).clickable(newInteraction, androidx.compose.foundation.LocalIndication.current, role = androidx.compose.ui.semantics.Role.Button, onClick = onNewSession).padding(horizontal = 14.dp),
+                        .chatGlass(HoshinoShapes.pill, c.accent.copy(alpha = 0.33f), emphasized = true, original = Modifier.clip(HoshinoShapes.pill).background(c.fill))
+                        .clickable(newInteraction, androidx.compose.foundation.LocalIndication.current, role = androidx.compose.ui.semantics.Role.Button, onClick = onNewSession).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     HIcon(HIcons.Edit2, size = 18.dp, tint = c.accent)
@@ -178,7 +186,7 @@ fun Sidebar(
                 ))+listOf(SidebarNav(Routes.M2,HIcons.Settings,"M2 配置"))
                 val columns=customization.raw.optInt("sidebarColumns",1).coerceIn(1,4)
                 if(columns==1)navItems.forEach{entry->NavEntry(entry.icon,entry.label){onNavigate(entry.route)}}
-                else navItems.chunked(columns).forEach{group->Row(Modifier.fillMaxWidth().padding(horizontal=12.dp)){group.forEach{entry->Column(Modifier.weight(1f).clickable{onNavigate(entry.route)}.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally){entry.icon?.let{HIcon(it)};Text(entry.label,style=t.caption,color=c.text2)}};repeat(columns-group.size){Spacer(Modifier.weight(1f))}}}
+                else navItems.chunked(columns).forEach{group->Row(Modifier.fillMaxWidth().padding(horizontal=12.dp)){group.forEach{entry->Column(Modifier.weight(1f).chatActionGlass().clickable{onNavigate(entry.route)}.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally){entry.icon?.let{HIcon(it)};Text(entry.label,style=t.caption,color=c.text2)}};repeat(columns-group.size){Spacer(Modifier.weight(1f))}}}
                 customization.raw.optJSONArray("pages")?.let{pages->for(i in 0 until pages.length()){val p=pages.getJSONObject(i);NavEntry(HIcons.Layers,p.optString("title")){onNavigate(p.getString("route"))}}}
                 NavEntry(HIcons.Terminal, stringResource(R.string.nav_tools), trailing = if (showTools) HIcons.ChevronUp else HIcons.ChevronDown) { showTools = !showTools }
                 if (showTools) {
@@ -199,26 +207,26 @@ fun Sidebar(
                 if(searching)Text("正在搜索历史内容…",style=t.caption,color=c.text3,modifier=Modifier.padding(horizontal=20.dp,vertical=4.dp))
                 searchError?.let{Text(it,style=t.caption,color=c.danger,modifier=Modifier.padding(horizontal=20.dp,vertical=4.dp))}
                 if(results.hasMore)Text("还有更多结果，请输入更具体的关键词",style=t.caption,color=c.text3,modifier=Modifier.padding(horizontal=20.dp,vertical=4.dp))
-                if(onlyRunning)Text("仅看运行中 · 点击清除此筛选",style=t.caption,color=c.accent,modifier=Modifier.clickable{onlyRunning=false}.padding(horizontal=20.dp,vertical=4.dp))
+                if(onlyRunning)Text("仅看运行中 · 点击清除此筛选",style=t.caption,color=c.accent,modifier=Modifier.chatActionGlass(emphasized = true).clickable{onlyRunning=false}.padding(horizontal=20.dp,vertical=4.dp))
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.workspaces), style = t.eyebrow, color = c.text2, modifier = Modifier.weight(1f))
-                    Box {
-                        IconBtn(HIcons.Sort, "排序与筛选", { sortMenu = true }, tint = c.text3, iconSize = 18.dp)
-                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                    GlassFlightDropdown(
+                        expanded = sortMenu, onDismissRequest = { sortMenu = false },
+                        anchor = { IconBtn(HIcons.Sort, "排序与筛选", { sortMenu = true }, tint = c.text3, iconSize = 18.dp) },
+                    ) {
                             SessionSort.entries.forEach { s ->
                                 DropdownMenuItem(
-                                    text = { Text(s.label, style = t.body, color = c.text) },
+                                    text = { GlassFlightStaticLabel(s.label, t.body, c.text) },
                                     trailingIcon = { if (s == sort) HIcon(HIcons.Check, size = 16.dp, tint = c.accent) },
                                     onClick = { sort = s; sortMenu = false },
                                 )
                             }
                             Hairline()
                             DropdownMenuItem(
-                                text = { Text("仅看运行中", style = t.body, color = c.text) },
+                                text = { GlassFlightStaticLabel("仅看运行中", t.body, c.text) },
                                 trailingIcon = { if (onlyRunning) HIcon(HIcons.Check, size = 16.dp, tint = c.accent) },
                                 onClick = { onlyRunning = !onlyRunning; sortMenu = false },
                             )
-                        }
                     }
                     IconBtn(HIcons.Plus, "添加工作区", { addWs = true }, tint = c.text3, iconSize = 18.dp)
                 }
@@ -251,7 +259,7 @@ fun Sidebar(
                     item(key = "ws-${ws.id}") {
                         val isCollapsed = ws.id in collapsed
                         Row(
-                            Modifier.fillMaxWidth().clickable { collapsed = if (isCollapsed) collapsed - ws.id else collapsed + ws.id }
+                            Modifier.fillMaxWidth().chatActionGlass().clickable { collapsed = if (isCollapsed) collapsed - ws.id else collapsed + ws.id }
                                 .padding(horizontal = 20.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -272,7 +280,7 @@ fun Sidebar(
             if (archived.isNotEmpty()) {
                 item {
                     Row(
-                        Modifier.fillMaxWidth().clickable { showArchived = !showArchived }.padding(horizontal = 20.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().chatActionGlass().clickable { showArchived = !showArchived }.padding(horizontal = 20.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         HIcon(HIcons.Archive, size = 15.dp, tint = c.text3)
@@ -292,7 +300,7 @@ fun Sidebar(
         Hairline()
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).heightIn(min = 44.dp).clip(HoshinoShapes.card).clickable { onNavigate(Routes.SETTINGS) }.padding(horizontal = 12.dp),
+                Modifier.weight(1f).heightIn(min = 44.dp).chatGlass(HoshinoShapes.card, original = Modifier.clip(HoshinoShapes.card)).clickable { onNavigate(Routes.SETTINGS) }.padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 app.hoshino.harness.ui.components.IconTile(HIcons.Settings, c.text2, size = 28.dp)
@@ -345,7 +353,9 @@ fun Sidebar(
 private fun NavEntry(icon: ImageVector?, label: String, indent: Boolean = false, trailing: ImageVector? = null, onClick: () -> Unit) {
     val c = HoshinoTheme.colors
     Row(
-        Modifier.padding(horizontal = 8.dp).fillMaxWidth().heightIn(min = 44.dp).clip(HoshinoShapes.small).clickable(onClick = onClick)
+        Modifier.padding(horizontal = 8.dp).then(if (HoshinoTheme.ambientGlass) Modifier.padding(vertical = 2.dp) else Modifier)
+            .fillMaxWidth().heightIn(min = 44.dp)
+            .chatGlass(HoshinoShapes.small, original = Modifier.clip(HoshinoShapes.small)).clickable(onClick = onClick)
             .padding(start = if (indent) 50.dp else 12.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -395,10 +405,14 @@ private fun SessionRowInner(
         enableDismissFromStartToEnd = false,
         backgroundContent = {
             // 只在真正左滑时画红色删除底：静止时也画（哪怕 35% 透明）会从当前会话的半透明强调底、圆角缝里透出红色。
-            if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) Row(Modifier.fillMaxSize().padding(horizontal = 8.dp).clip(HoshinoShapes.small).background(c.danger.copy(alpha = (0.35f + state.progress * 0.65f).coerceIn(0f, 1f))).padding(end = 18.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                HIcon(HIcons.Trash, size = 18.dp, tint = c.onAccent)
+            if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) Row(Modifier.fillMaxSize().padding(horizontal = 8.dp).chatGlass(
+                    HoshinoShapes.small, c.danger.copy(alpha = 0.52f), emphasized = true,
+                    original = Modifier.clip(HoshinoShapes.small).background(c.danger.copy(alpha = (0.35f + state.progress * 0.65f).coerceIn(0f, 1f))),
+                ).padding(end = 18.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                val dangerInk = if (HoshinoTheme.ambientGlass) c.danger else c.onAccent
+                HIcon(HIcons.Trash, size = 18.dp, tint = dangerInk)
                 Spacer(Modifier.width(6.dp))
-                Text("删除", style = HoshinoTheme.type.caption, color = c.onAccent)
+                Text("删除", style = HoshinoTheme.type.caption, color = dangerInk)
             }
         },
     ) { SessionRowContent(s, selected, onClick, onLongClick, selecting, checked) }
@@ -414,16 +428,26 @@ private fun SessionRowContent(s: SessionInfo, selected: Boolean, onClick: () -> 
         Modifier
             .padding(horizontal = 8.dp)
             .fillMaxWidth()
-            .clip(HoshinoShapes.small)
-            .background(rowBg)
+            .then(if (HoshinoTheme.ambientGlass) Modifier.padding(vertical = 2.dp) else Modifier)
+            .chatGlass(
+                HoshinoShapes.small, if (selected || checked) c.accent.copy(alpha = 0.37f) else c.surface,
+                emphasized = selected || checked,
+                original = Modifier.clip(HoshinoShapes.small).background(rowBg),
+            )
             .longPressClickable(onClick = onClick, onLongClick = onLongClick)
             .heightIn(min = 44.dp)
             .padding(start = if (selecting) 8.dp else 20.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selecting) {
-            Box(Modifier.size(20.dp).clip(HoshinoShapes.small).background(if (checked) c.accent else c.surface).border(1.5.dp, if (checked) c.accent else c.text3, HoshinoShapes.small), contentAlignment = Alignment.Center) {
-                if (checked) HIcon(HIcons.Check, size = 13.dp, tint = c.onAccent)
+            Box(
+                Modifier.size(20.dp).chatGlass(
+                    HoshinoShapes.small, if (checked) c.accent.copy(alpha = 0.48f) else c.surface, emphasized = checked,
+                    original = Modifier.clip(HoshinoShapes.small).background(if (checked) c.accent else c.surface)
+                        .border(1.5.dp, if (checked) c.accent else c.text3, HoshinoShapes.small),
+                ), contentAlignment = Alignment.Center,
+            ) {
+                if (checked) HIcon(HIcons.Check, size = 13.dp, tint = if (HoshinoTheme.ambientGlass) c.text else c.onAccent)
             }
             Spacer(Modifier.width(8.dp))
         }

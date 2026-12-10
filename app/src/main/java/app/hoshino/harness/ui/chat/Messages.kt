@@ -84,8 +84,8 @@ import app.hoshino.harness.ui.components.shareText
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.hoshino.harness.ui.components.HDropdownMenu
+import app.hoshino.harness.ui.components.HDropdownMenuItem as DropdownMenuItem
 import app.hoshino.harness.ui.components.formatDuration
 import app.hoshino.harness.ui.components.formatTokens
 import app.hoshino.harness.ui.components.futureTime
@@ -141,12 +141,14 @@ fun ChatItemView(item: ChatItem, actions: MessageActions, modifier: Modifier = M
         } }
         Column {
             if(frozen!=null) {
-                Text("完成选择",color=HoshinoTheme.colors.accent,style=HoshinoTheme.type.caption,modifier=Modifier.clickable { frozen=null }.padding(bottom=8.dp))
+                Text("完成选择",color=HoshinoTheme.colors.accent,style=HoshinoTheme.type.caption,modifier=Modifier.chatActionGlass(emphasized = true).clickable { frozen=null }.then(
+                    if (HoshinoTheme.ambientGlass) Modifier.padding(horizontal = 8.dp, vertical = 4.dp) else Modifier.padding(bottom=8.dp)
+                ))
                 // Freeze this item's display, while the real event stream keeps accumulating.
                 SelectionContainer { MessageContent() }
             } else app.hoshino.harness.ui.diy.DiySlot(when(item){is ChatItem.Tool->"tool";is ChatItem.Terminal->"terminal";is ChatItem.Thinking->"thinking";else->"message"}){MessageContent()}
         }
-        DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
+        HDropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
             // 已发出、模型还没取走的插话：撤回 / 编辑（打开菜单时读一次状态；真正能否撤回由内核裁决）。
             val steer=(item as? ChatItem.User)?.takeIf { menu && it.steer && app.hoshino.harness.core.Steering.states.value[it.id]?.withdrawable==true }
             if(steer!=null) {
@@ -194,8 +196,11 @@ private fun UserBubble(item: ChatItem.User) {
                 color = c.text,
                 modifier = Modifier
                     .widthIn(max = 300.dp)
-                    .clip(HoshinoShapes.userBubble)
-                    .background(if (item.steer) c.accentSoft else c.fill)
+                    .chatGlass(
+                        HoshinoShapes.userBubble, c.accent.copy(alpha = if (item.steer) 0.43f else 0.20f),
+                        emphasized = item.steer,
+                        original = Modifier.clip(HoshinoShapes.userBubble).background(if (item.steer) c.accentSoft else c.fill),
+                    )
                     .padding(horizontal = 15.dp, vertical = 10.dp),
             )
         }
@@ -210,7 +215,7 @@ fun AttachmentThumb(name: String, kind: AttachmentKind, size: String, onRemove: 
         Modifier.hairlineCard(c.surface, c.line, HoshinoShapes.small).padding(start = 6.dp, end = if (onRemove != null) 2.dp else 10.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(28.dp).clip(HoshinoShapes.small).background(c.surface2), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(28.dp).chatGlass(HoshinoShapes.small, c.accent.copy(alpha = 0.18f), original = Modifier.clip(HoshinoShapes.small).background(c.surface2)), contentAlignment = Alignment.Center) {
             HIcon(
                 when (kind) {
                     AttachmentKind.Image, AttachmentKind.Camera -> HIcons.Image
@@ -226,7 +231,7 @@ fun AttachmentThumb(name: String, kind: AttachmentKind, size: String, onRemove: 
             if (size.isNotEmpty()) Text(size, style = HoshinoTheme.type.codeSmall, color = c.text3)
         }
         if (onRemove != null) {
-            Box(Modifier.size(28.dp).clip(CircleShape).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(28.dp).chatGlass(CircleShape, original = Modifier.clip(CircleShape)).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
                 HIcon(HIcons.Close, size = 14.dp, tint = c.text3)
             }
         }
@@ -240,7 +245,12 @@ private fun AssistantMessage(item: ChatItem.Assistant) {
     if (item.streaming && item.content.isBlankText()) {
         ShimmerText("正在生成…", HoshinoTheme.type.body)
     } else {
-        MarkdownText(item.content, Modifier.fillMaxWidth())
+        val c = HoshinoTheme.colors
+        if (HoshinoTheme.ambientGlass) {
+            Box(Modifier.fillMaxWidth().chatGlass(HoshinoShapes.card, c.surface).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                MarkdownText(item.content, Modifier.fillMaxWidth())
+            }
+        } else MarkdownText(item.content, Modifier.fillMaxWidth())
     }
 }
 
@@ -291,7 +301,7 @@ internal fun FullOutputSheet(sessionId: String, callId: String, onDismiss: () ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     file?.let { f -> HButton("分享为文件", { runCatching { app.hoshino.harness.core.AppMedia(context).shareFile(f) } }, compact = true) }
                 }
-                androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp).background(c.surface2).padding(10.dp)) {
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp).chatGlass(HoshinoShapes.small, c.surface2, original = Modifier.background(c.surface2)).padding(10.dp)) {
                     items(chunks!!.size) { i -> Text(chunks!![i], style = HoshinoTheme.type.codeSmall, color = c.text) }
                 }
             }
@@ -316,7 +326,7 @@ internal fun SubagentCard(item: ChatItem.Subagents, onOpen: (SubTask) -> Unit) {
         item.tasks.forEach { task ->
             Hairline()
             Row(
-                Modifier.fillMaxWidth().clickable { onOpen(task) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().chatActionGlass().clickable { onOpen(task) }.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TaskStatusIcon(task.status)
@@ -407,15 +417,21 @@ internal fun QuestionBody(item: ChatItem.Question, onAnswer: (String, String) ->
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(HoshinoShapes.small)
-                            .background(if (sel) c.accentSoft else c.fill)
-                            .border(1.dp, if (sel) c.accent else Color.Transparent, HoshinoShapes.small)
+                            .chatGlass(
+                                HoshinoShapes.small, if (sel) c.accent.copy(alpha = 0.35f) else c.surface,
+                                emphasized = sel,
+                                original = Modifier.clip(HoshinoShapes.small).background(if (sel) c.accentSoft else c.fill)
+                                    .border(1.dp, if (sel) c.accent else Color.Transparent, HoshinoShapes.small),
+                            )
                             .clickable { selected = o.id; free = "" }
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
-                            Modifier.size(16.dp).clip(CircleShape).border(1.5.dp, if (sel) c.accent else c.text3, CircleShape),
+                            Modifier.size(16.dp).chatGlass(
+                                CircleShape, if (sel) c.accent.copy(alpha = 0.42f) else c.surface, emphasized = sel,
+                                original = Modifier.clip(CircleShape).border(1.5.dp, if (sel) c.accent else c.text3, CircleShape),
+                            ),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (sel) Box(Modifier.size(8.dp).clip(CircleShape).background(c.accent))
@@ -564,13 +580,13 @@ private fun ErrorCard(item: ChatItem.Notice, info: app.hoshino.harness.core.Stab
             if (info.action != app.hoshino.harness.core.StabilityErrors.Action.None) actions.onErrorAction?.let { act ->
                 HButton(info.action.label, { act(info.action, item) }, style = BtnStyle.Primary, compact = true)
             }
-            Text(if (open) "收起技术详情" else "查看技术详情", style = HoshinoTheme.type.caption, color = c.accent, modifier = Modifier.clickable { open = !open }.padding(vertical = 6.dp))
+            Text(if (open) "收起技术详情" else "查看技术详情", style = HoshinoTheme.type.caption, color = c.accent, modifier = Modifier.chatActionGlass(emphasized = open).clickable { open = !open }.padding(vertical = 6.dp))
         }
         if (open) {
             SelectionContainer { Text(info.technical, style = HoshinoTheme.type.codeSmall, color = c.text2) }
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("复制", style = HoshinoTheme.type.caption, color = c.accent, modifier = Modifier.clickable { copyToClipboard(context, info.technical) }.padding(vertical = 4.dp))
-                actions.onExportDiagnostics?.let { export -> Text("导出本机诊断报告", style = HoshinoTheme.type.caption, color = c.accent, modifier = Modifier.clickable { export() }.padding(vertical = 4.dp)) }
+                Text("复制", style = HoshinoTheme.type.caption, color = c.accent, modifier = Modifier.chatActionGlass().clickable { copyToClipboard(context, info.technical) }.padding(vertical = 4.dp))
+                actions.onExportDiagnostics?.let { export -> Text("导出本机诊断报告", style = HoshinoTheme.type.caption, color = c.accent, modifier = Modifier.chatActionGlass().clickable { export() }.padding(vertical = 4.dp)) }
             }
         }
     }
@@ -594,7 +610,8 @@ private fun UsageFooterRow(item: ChatItem.UsageFooter) {
     val u = item.usage
     Column(Modifier.animateContentSize()) {
         Row(
-            Modifier.clip(HoshinoShapes.small).clickable { expanded = !expanded }.padding(vertical = 4.dp, horizontal = 2.dp),
+            Modifier.chatGlass(HoshinoShapes.small, emphasized = expanded, original = Modifier.clip(HoshinoShapes.small)).clickable { expanded = !expanded }
+                .padding(vertical = 4.dp, horizontal = if (HoshinoTheme.ambientGlass) 8.dp else 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // m2.29：用时已在步骤流标题里（「已完成 N 步 · 用时」），这里只留用量。

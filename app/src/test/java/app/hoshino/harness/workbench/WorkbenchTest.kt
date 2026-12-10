@@ -60,6 +60,12 @@ class WorkbenchTest {
         assertTrue(LocalWorkbench(dir).entries(id).isEmpty())
     }
 
+    @Test fun dateBoundariesUseTheLocalDayOnEitherSideOfUtcMidnight() {
+        val instant = Instant.parse("2026-12-03T23:40:00Z").toEpochMilli()
+        assertEquals(LocalDate.of(2026, 12, 4), workbenchLocalDate(instant, ZoneId.of("Asia/Tokyo")))
+        assertEquals(LocalDate.of(2026, 12, 3), workbenchLocalDate(instant, ZoneId.of("America/Los_Angeles")))
+    }
+
     @Test fun onlyFalseToTrueDeviceTransitionQueuesAndNoticeMustMatchSource() {
         val r = LocalTrigger(kind = TriggerKind.Notice, appId = "com.example.mail", keyword = "收据")
         assertTrue(r.matchesNotice("com.example.mail", "十二月收据"))

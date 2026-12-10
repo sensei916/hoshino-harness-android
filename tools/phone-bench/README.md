@@ -81,3 +81,29 @@ Mika 不带这样的基准，但它的运行记录 `events.jsonl` 对每个动�
 - `benchstats.py`：P50/P90（最近秩法，与 `StepStats.kt` 一致；`python3 benchstats.py` 自检）
 - `flutter-fixture/`：可选 Flutter 夹具源码
 - `app/src/androidTest/java/app/hoshino/harness/bench/PhoneBenchTest.kt`、`DelayedRenderActivity.kt`；固定步骤在 `app/src/sharedTest/java/app/hoshino/harness/bench/SettingsPlan.kt`（JVM 单测覆盖）
+
+## 聊天主界面的帧时间对照
+
+用获准的真机，在同一个刷新率下对照旧版和候选版。聊天列表滚动、会话切换和键盘动画分别收集，不把几个场景混成一条结果。固定测试会话和手势。每次先清本应用的图形统计（`adb shell dumpsys gfxinfo dev.hoshino.app reset`），做完同样的短操作立即保存 `adb shell dumpsys gfxinfo dev.hoshino.app framestats` 的原始输出；它只含最近的渲染帧。记录实际刷新率和同一测试手机的匿名标签，不记录序列号。至少做三组独立配对。不同刷新率各做一份报告。
+
+把捕获文本存到清单同目录或下面的子目录。清单示例（窗口名取真实输出，去掉 `/android.view.ViewRootImpl@… (visibility=…)` 后缀）：
+
+```json
+{
+  "format": 1,
+  "scenario": "long-thread-scroll",
+  "window": "dev.hoshino.app/app.hoshino.harness.MainActivity",
+  "baseline": {
+    "device": "test-phone-A", "os_build": "same-build", "refresh_hz": 60,
+    "version_code": 255, "captures": ["old-1.txt", "old-2.txt", "old-3.txt"]
+  },
+  "candidate": {
+    "device": "test-phone-A", "os_build": "same-build", "refresh_hz": 60,
+    "version_code": 256, "captures": ["new-1.txt", "new-2.txt", "new-3.txt"]
+  }
+}
+```
+
+运行 `python3 tools/phone-bench/compare_chat_frames.py manifest.json`。结果包括每次抓取的 p95 渲染耗时、超过该帧记录截止时间的比例，以及逐对差值的中位数。它拒绝不匹配的环境、重复、歧义、多次配对不足或没有截止时间列的抓取。只统计指定窗口中有合法时间戳的普通帧，另记未计入的帧数。数据来源和字段含义见 [Android dumpsys 文档](https://developer.android.com/tools/dumpsys) 和 [AOSP 帧指标实现](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-s1-release/libs/hwui/FrameInfo.h)。
+
+这份报告只量应用渲染，不能证明键盘自身、屏幕合成、点击到反馈或冷启动的端到端延迟。另用系统帧时间或输入链路记录验收；脚本不输出「通过」或「更流畅」的结论。

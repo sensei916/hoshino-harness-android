@@ -1,3 +1,4 @@
+import { currentWireScope, sendWithOutputCapacity } from './wire-capacity.js';
 /**
  * Model-hosted web search and the Sign-in-with-ChatGPT request rules, applied at the fetch boundary under pi-ai.
  *
@@ -14,7 +15,7 @@
  */
 export const SEARCH_MARK = '🌐 ';
 export type SearchMode = 'auto' | 'on' | 'off';
-export interface RouteModel { mode: SearchMode; method?: string }
+export interface RouteModel { mode: SearchMode; method?: string; autoProbe?: boolean }
 export interface SearchRoute {
   /** dsh route key (provider id, or `<id>--responses` for a relay routed through Responses). */
   route: string;
@@ -54,6 +55,7 @@ export function decide(route: SearchRoute, model: string): { method?: string; pr
   const known = learned.get(route.provider + '\u0000' + model) ?? cfg.method ?? '';
   if (route.kind === 'chatgpt' || route.kind === 'responses') {
     if (known === 'none' && cfg.mode !== 'on') return {};
+    if (cfg.autoProbe === false && !known.startsWith('responses:') && cfg.mode !== 'on') return {};
     return { method: known.startsWith('responses:') ? known : 'responses:web_search' };
   }
   if (route.kind === 'anthropic') {
@@ -80,7 +82,7 @@ function withoutSearchReplay(input: any[]): any[] {
 export function rewriteRequest(route: SearchRoute, body: any, method: string | undefined, probe = false): { body: any; hosted: boolean } {
   const next = structuredClone(body);
   if ((route.kind === 'responses' || route.kind === 'chat' || route.kind === 'chatgpt') &&
-      /^gpt-[56](?:[.-]|$)/i.test(String(next.model ?? '').split('/').at(-1) ?? '')) {
+      /^(?:gpt-[56]|o[1-9])(?:[.-]|$)/i.test(String(next.model ?? '').split('/').at(-1) ?? '')) {
     for (const field of ['temperature', 'top_p', 'logprobs', 'top_logprobs']) delete next[field];
   }
   if (route.kind === 'chatgpt') {
@@ -388,7 +390,9 @@ function streamOf(gen: AsyncGenerator<Uint8Array>): ReadableStream<Uint8Array> {
 
 function findRoute(url: URL): { route: SearchRoute; path: string } | undefined {
   const raw = url.href.replace(/[?#].*$/, '');
-  for (const route of routes) {
+  const selected = currentWireScope()?.provider;
+  const candidates = selected ? routes.filter(route => route.route === selected) : routes;
+  for (const route of candidates) {
     if (!raw.startsWith(route.base + '/')) continue;
     const path = raw.slice(route.base.length);
     const ok = route.kind === 'anthropic' ? path === '/v1/messages' : route.kind === 'chat' ? path === '/chat/completions' : path === '/responses';
@@ -412,11 +416,15 @@ export async function hostedFetch(original: typeof fetch, input: any, init: any)
   const { route } = match; const model = String(parsed?.model ?? '');
   const decision = decide(route, model);
   let headers = new Headers(init.headers);
-  const send = (body: any) => { headers.delete('content-length'); return original(raw, { ...init, headers, body: JSON.stringify(body) }); };
+  const send = (body: any, retryLimit = false) => {
+    headers.delete('content-length');
+    return sendWithOutputCapacity(route.kind, raw, headers, body, init.signal,
+      next => original(raw, { ...init, headers, body: JSON.stringify(next) }), retryLimit);
+  };
 
   let attemptMethod = decision.method;
   let request = rewriteRequest(route, parsed, attemptMethod, decision.probe);
-  let response = await send(request.body);
+  let response = await send(request.body, true);
   let refreshed = false; let refusedHosted = false;
   for (let guard = 0; guard < 4 && !response.ok; guard++) {
     const status = response.status;

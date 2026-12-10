@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {Configuration,defaults,resolveApproval,scopePolicy,withApprovalMode,forgetSessionsInApproval,NO_APPROVAL_APPROVER} from '../dist/plugins/hoshino-m2/config.js';
+import {Configuration,defaults,resolveApproval,scopePolicy,withApprovalMode,forgetSessionsInApproval,safeApprovalConfig} from '../dist/plugins/hoshino-m2/config.js';
 import {approval} from '../dist/plugins/hoshino-m2/approval.js';
 import {tierGate} from '../dist/plugins/android-policy/tier.js';
 import {workspacePath} from '../dist/plugins/android-policy/paths.js';
@@ -19,42 +19,48 @@ test('shipped default stays manual: every action asks, high risk asks',()=>{
  for(const action of risky)assert.equal(resolveApproval(defaults['approval.json'],action).decision,'ask');
 });
 
-test('no-approval mode allows every action, including high risk, without asking',()=>{
- for(const action of risky){const r=resolveApproval({mode:'none',highRiskAsk:true},action);assert.equal(r.decision,'allow');assert.equal(r.approver,NO_APPROVAL_APPROVER);}
- // An `ask` rule cannot bring the card back; only the user's own deny guardrails stay.
- assert.equal(resolveApproval({mode:'none',rules:[{tool:'bash',decision:'ask'}]},{tool:'bash',command:'ls'}).decision,'allow');
- assert.equal(resolveApproval({mode:'none',rules:[{domain:'example.com',decision:'deny'}]},{tool:'web_fetch',url:'https://a.example.com'}).decision,'deny');
- // A broken user rule never blocks the mode.
- assert.equal(resolveApproval({mode:'none',rules:[{regex:'x'.repeat(600),decision:'deny'}]},{tool:'bash',command:'ls'}).decision,'allow');
+test('retired settings migrate at every scope; automatic and model cannot waive high-risk asks',()=>{
+ const legacy={mode:'none',highRiskAsk:false,scopes:{sessions:{p:{mode:'none'}},workspaces:{w:{mode:'none'}}}};
+ const safe=safeApprovalConfig(legacy);
+ assert.equal(safe.mode,'manual');
+ assert.equal(safe.scopes.sessions.p.mode,'manual');
+ assert.equal(safe.scopes.workspaces.w.mode,'manual');
+ assert.equal(safe.highRiskAsk,true);
+ assert.throws(()=>withApprovalMode(safe,'none','s'),/Unknown/);
+ assert.throws(()=>withApprovalMode(safe,'none'),/Unknown/);
+ for(const mode of ['auto','model','rules','none']) {
+   for(const action of risky.slice(0,5))
+     assert.equal(resolveApproval({mode,highRiskAsk:false,rules:[{tool:action.tool,decision:'allow'}]},action).decision,'ask');
+ }
+ assert.equal(resolveApproval({mode:'auto',rules:[{tool:'bash',decision:'deny'}]},{tool:'bash'}).decision,'deny');
+ assert.equal(resolveApproval({mode:'auto'},{tool:'web_fetch'}).decision,'allow');
+ assert.equal(resolveApproval({mode:'auto'},{tool:'unclassified_plugin_action'}).decision,'ask');
+});
+test('session override and clear work for supported modes',()=>{
+ const base=withApprovalMode(defaults['approval.json'],'auto');
+ const own=withApprovalMode(base,'rules','s');
+ assert.equal(scopePolicy(own,'s','/w','standard').mode,'rules');
+ assert.equal(scopePolicy(own,'other','/w','standard').mode,'auto');
+ assert.equal(scopePolicy(withApprovalMode(own,null,'s'),'s','/w','standard').mode,'auto');
+ assert.equal(scopePolicy(forgetSessionsInApproval(own,['s']),'s','/w','standard').mode,'auto');
+});
+test('persisted old mode cannot auto-answer real approval broker',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'approval-migration-'));
+ try{
+  const config=new Configuration(root);await config.reload();
+  await config.write('approval.json',{mode:'none'});
+  await config.reload();
+  let asked=0;
+  const ctx={mobilePolicy:{options:new Map()},androidBridge:{bootstrap:{workspace:'/work'}}};
+  const ask=async()=>{asked++;return {approved:false};};
+  const result=await approval(ctx,config,{sessionId:'s',tool:'bash',command:'ls'},ask);
+  assert.equal(asked,1);assert.equal(result.approved,false);
+  const audit=JSON.parse((await readFile(join(root,'audit/approvals.jsonl'),'utf8')).trim());
+  assert.equal(audit.mode,'manual');assert.equal(audit.decision,'deny');
+ }finally{await rm(root,{recursive:true,force:true});}
 });
 
-test('auto keeps asking for high risk; none does not',()=>{
- assert.equal(resolveApproval({mode:'auto'},{tool:'bash',command:'rm -rf x'}).decision,'ask');
- assert.equal(resolveApproval({mode:'none'},{tool:'bash',command:'rm -rf x'}).decision,'allow');
-});
-
-test('no-approval can be per session or global default, session override wins both ways',()=>{
- const base=structuredClone(defaults['approval.json']);
- const perSession=withApprovalMode(base,'none','s1');
- assert.equal(perSession.mode,'manual');
- assert.equal(scopePolicy(perSession,'s1','/w','standard').mode,'none');
- assert.equal(scopePolicy(perSession,'s2','/w','standard').mode,'manual');
- const global=withApprovalMode(perSession,'none');
- assert.equal(scopePolicy(global,'s2','/w','standard').mode,'none');
- const manualHere=withApprovalMode(global,'manual','s3');
- assert.equal(scopePolicy(manualHere,'s3','/w','standard').mode,'manual');
- const cleared=withApprovalMode(manualHere,null,'s3');
- assert.equal(cleared.scopes.sessions.s3,undefined);
- assert.equal(scopePolicy(cleared,'s3','/w','standard').mode,'none');
- assert.deepEqual(forgetSessionsInApproval(perSession,['s1']).scopes.sessions,{});
- assert.throws(()=>withApprovalMode(base,'yolo'),/Unknown/);
- assert.throws(()=>withApprovalMode(base,'none','../x'),/Invalid session/);
- // rules, model and other scopes survive a mode change
- const rich={...base,rules:[{tool:'bash',decision:'deny'}],model:{providerId:'p',modelId:'m'},scopes:{...base.scopes,workspaces:{w:{mode:'rules'}}}};
- const changed=withApprovalMode(rich,'none','s9');assert.deepEqual(changed.rules,rich.rules);assert.deepEqual(changed.model,rich.model);assert.deepEqual(changed.scopes.workspaces,rich.scopes.workspaces);
-});
-
-test('permission tier is decided before approval: read-only still refuses writes in no-approval mode',async()=>{
+test('permission tier is decided before approval: read-only still refuses writes in every mode',async()=>{
  assert.deepEqual(tierGate('read-only',false,'write').kind,'deny');
  assert.deepEqual(tierGate('read-only',false,'bash').kind,'deny');
  assert.deepEqual(tierGate('workspace-write',true,'edit').kind,'deny');
@@ -66,22 +72,6 @@ test('permission tier is decided before approval: read-only still refuses writes
  assert.ok(source.indexOf('tierGate(')>0&&source.indexOf('tierGate(')<source.indexOf("call<{approved:boolean;remember?:boolean}>('approve'"));
  // Workspace confinement is path based and independent of the approval mode.
  const root=await mkdtemp(join(tmpdir(),'hh-tier-'));try{await assert.rejects(workspacePath(root,'../outside.txt'),/Outside workspace/);}finally{await rm(root,{recursive:true,force:true});}
-});
-
-test('no-approval never calls the Android card and audits approver=auto-none',async()=>{
- const root=await mkdtemp(join(tmpdir(),'hh-none-'));
- try{
-  const config=new Configuration(root);await config.reload();await config.write('approval.json',withApprovalMode(config.get('approval.json'),'none','s'));
-  const ctx={mobilePolicy:{options:new Map()},androidBridge:{bootstrap:{workspace:'/work'},call:async()=>{throw Error('no Android call expected');}}};
-  let asked=0;const ask=async()=>{asked++;return {approved:false};};
-  const result=await approval(ctx,config,{sessionId:'s',tool:'bash',command:'rm -rf build'},ask);
-  assert.equal(result.approved,true);assert.equal(asked,0);
-  const other=await approval(ctx,config,{sessionId:'other',tool:'bash',command:'ls'},ask);
-  assert.equal(asked,1);assert.equal(other.approved,false);
-  const audit=(await readFile(join(root,'audit/approvals.jsonl'),'utf8')).trim().split('\n').map(l=>JSON.parse(l));
-  assert.equal(audit[0].approver,'auto-none');assert.equal(audit[0].decision,'allow');assert.equal(audit[0].mode,'none');
-  assert.equal(audit[1].approver,'ask');
- }finally{await rm(root,{recursive:true,force:true});}
 });
 
 const ev=(seq,type,data)=>({seq,time:seq,type,data});

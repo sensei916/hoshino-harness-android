@@ -32,6 +32,7 @@
     <string name="composer_files">Workspace files</string>
     <string name="queued_n">%1$d queued</string>
     <string name="steer">Follow-up</string>
+    <string name="attach_add">Add attachment</string>
     <string name="attach_file">File</string>
     <string name="attach_image">Image</string>
     <string name="attach_camera">Camera</string>

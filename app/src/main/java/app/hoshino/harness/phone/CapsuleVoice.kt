@@ -6,7 +6,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -36,6 +35,7 @@ class CapsuleVoice(
     private val onSend: (String) -> Unit,
     private val onEdit: (String) -> Unit,
     private val toast: (String) -> Unit,
+    private val glass: CapsuleGlass = CapsuleGlass(),
 ) {
     private val voice = VoiceInput.of(ctx)
     private val hold = HoldToTalk(clock = { android.os.SystemClock.elapsedRealtime() })
@@ -46,20 +46,22 @@ class CapsuleVoice(
 
     val active get() = hold.active
 
+    internal fun refreshGlass() = glass.refresh(card)
+
     private val status = TextView(ctx).apply { setTextColor(Color.parseColor("#B3FFFFFF")); textSize = 12f }
     private val text = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 15f; maxLines = 4 }
     private val hint = TextView(ctx).apply { setTextColor(Color.parseColor("#FFFFB74D")); textSize = 12f; visibility = View.GONE }
     private fun target(label: String) = TextView(ctx).apply {
         this.text = label; setTextColor(Color.WHITE); textSize = 14f; gravity = Gravity.CENTER
         setPadding(px(12), px(14), px(12), px(14))
-        background = GradientDrawable().apply { cornerRadius = px(14).toFloat(); setColor(Color.parseColor("#33FFFFFF")) }
+        background = glass.background(Color.parseColor("#33FFFFFF"), px(14).toFloat())
     }
     private val editTarget = target("改一改")
     private val cancelTarget = target("取消")
     private val card = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(px(14), px(10), px(14), px(12))
-        background = GradientDrawable().apply { cornerRadius = px(18).toFloat(); setColor(Color.parseColor("#F2202027")) }
+        background = glass.background(Color.parseColor("#F2202027"), px(18).toFloat())
         addView(status); addView(text); addView(hint)
         addView(LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -129,7 +131,7 @@ class CapsuleVoice(
     }
 
     private fun highlight(v: TextView, on: Boolean, color: String) {
-        (v.background as? GradientDrawable)?.setColor(Color.parseColor(if (on) color else "#33FFFFFF"))
+        CapsuleGlass.tint(v.background, Color.parseColor(if (on) color else "#33FFFFFF"))
     }
 
     private fun rect(v: View): IntArray? {

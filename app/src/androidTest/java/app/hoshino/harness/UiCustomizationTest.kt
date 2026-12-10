@@ -52,7 +52,10 @@ class UiCustomizationTest {
                 ui.onNodeWithText(InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.nav_plugins)).assertDoesNotExist()
                 ui.onNodeWithText(InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.nav_skills)).assertIsDisplayed()
 
-                scenario.onActivity{it.setContent{HoshinoTheme{KernelScreen(ConfigViewModel(),{})}}}
+                scenario.onActivity { activity ->
+                    val vm = androidx.lifecycle.ViewModelProvider(activity)[ConfigViewModel::class.java]
+                    activity.setContent { HoshinoTheme { KernelScreen(vm, {}) } }
+                }
                 ui.onNodeWithText("配置快照与回滚").performScrollTo().performClick()
                 ui.waitUntil(10000){ui.onAllNodesWithText(snapshot!!).fetchSemanticsNodes().isNotEmpty()}
                 ui.onNodeWithText(snapshot!!).performScrollTo().performClick()

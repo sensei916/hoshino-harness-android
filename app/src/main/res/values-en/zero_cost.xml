@@ -8,6 +8,10 @@
     <string name="background_system_optimized">Android can still restrict background activity</string>
     <string name="background_settings_unavailable">This device could not open the settings page</string>
     <string name="language_section">App language</string>
+    <string name="appearance_style">Interface style</string>
+    <string name="appearance_style_original">Original</string>
+    <string name="appearance_style_glass">Glass theme</string>
+    <string name="appearance_style_hint">Glass is used for floating menus, toolbars, search, selected tabs, and control thumbs. Dragging brings out the highlights. Reading surfaces, fixed cards, lists, and live previews stay plain.</string>
     <string name="appearance_motion">Animations</string>
     <string name="appearance_theme">Theme</string>
     <string name="appearance_font_size">Text size · %1$d</string>

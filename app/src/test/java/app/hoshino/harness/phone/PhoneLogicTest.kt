@@ -6,7 +6,6 @@ import app.hoshino.harness.phone.ocr.OcrLine
 import app.hoshino.harness.phone.ocr.OcrMerge
 import app.hoshino.harness.phone.ocr.Pixels
 import app.hoshino.harness.phone.ocr.TreeQuality
-import app.hoshino.harness.phone.setup.PhoneSetupFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -132,41 +131,5 @@ class OcrLogicTest {
         val out = Pixels.resize(src, 4, 4, 7, 3)
         assertEquals(21, out.size)
         assertTrue(out.all { it == 0xff336699.toInt() })
-    }
-}
-
-class PhoneSetupFlowTest {
-    private val base = PhoneSetupFlow.Input(
-        sdk = 35, consentConfirmed = false, shizukuReady = false, developerOptions = false, wirelessDebugging = false,
-        paired = false, helperRunning = false, accessibility = false, ocrReady = false,
-    )
-    private val flow = PhoneSetupFlow
-
-    @Test fun consentComesBeforeAnySystemChange() {
-        assertEquals(PhoneSetupFlow.Step.Consent, flow.current(base))
-        assertEquals(PhoneSetupFlow.Step.Developer, flow.current(base.copy(consentConfirmed = true)))
-    }
-
-    @Test fun unreadableSwitchesNeverBlock() {
-        val i = base.copy(consentConfirmed = true, developerOptions = null, wirelessDebugging = null, userSaysDeveloperOn = true)
-        assertEquals(PhoneSetupFlow.Step.Pairing, flow.current(i))
-    }
-
-    @Test fun shizukuSkipsPairingAndOcrIsOptional() {
-        val i = base.copy(consentConfirmed = true, shizukuReady = true, accessibility = true)
-        assertEquals(PhoneSetupFlow.Step.Done, flow.current(i))
-        assertEquals(PhoneSetupFlow.Mark.Optional, flow.marks(i)[PhoneSetupFlow.Step.Ocr])
-        assertNull(flow.likelyProblem(i))
-    }
-
-    @Test fun oldAndroidIsUnsupportedAndExplained() {
-        val i = base.copy(sdk = 31)
-        assertEquals(PhoneSetupFlow.Step.Version, flow.current(i))
-        assertTrue(flow.likelyProblem(i)!!.contains("Android 13"))
-    }
-
-    @Test fun likelyProblemPointsAtTheHelperWhenPaired() {
-        val i = base.copy(consentConfirmed = true, paired = true, wirelessDebugging = false)
-        assertTrue(flow.likelyProblem(i)!!.contains("无线调试关着"))
     }
 }

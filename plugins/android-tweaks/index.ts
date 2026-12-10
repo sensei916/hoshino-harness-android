@@ -20,7 +20,7 @@ type Data=Record<string,unknown>;
 const out=(v:unknown)=>JSON.stringify(v);
 
 export function apply(ctx:Context):void {
-  const call=async(op:string,args:Data,exec:{agent?:{id?:string};signal:AbortSignal})=>out(await ctx.androidBridge.call('tweaks',{op,sessionId:exec.agent?.id??'',...args},exec.signal));
+  const call=async(op:string,args:Data,exec:{agent?:{id?:string};signal:AbortSignal})=>out(await ctx.androidBridge.call('tweaks',{...args,op,sessionId:exec.agent?.id??''},exec.signal));
   const tool=(name:string,description:string,parameters:Data,op:string)=>ctx.tools.register(defineTool({
     name,description,parameters:parameters as any,
     output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
@@ -28,6 +28,33 @@ export function apply(ctx:Context):void {
   }));
   const apps={type:'array',items:{type:'string'},required:true,description:'App names as the user says them (微信, 抖音) or package names; one or more.'};
 
+  // dsh-tools implicitly emits an open root for the property-map DSL. Close the same
+  // object used by defineTool's execution validator, not just its provider projection.
+  const preview=defineTool({
+    name:'phone_app_configure_preview',
+    description:'Read permission states for one owner-selected app/profile.',
+    parameters:{
+      packageName:{type:'string',required:true,description:'Exact package, max 255; dotted ASCII identifiers starting with letters.'},
+      profile:{type:'string',required:true,enum:['mt_workspace','developer_tools','accessibility_helper']}
+    },
+    output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
+    execute:async({packageName,profile},exec)=>{
+      if(packageName.length>255 || !/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(packageName) || packageName.trim()!==packageName)
+        throw new TypeError('Invalid exact Android package name');
+      return call('app_configure_preview',{packageName,profile},exec);
+    }
+  });
+  preview.parameters.additionalProperties=false;
+  ctx.tools.register(preview);
+  const audit=defineTool({
+    name:'phone_device_security_audit',
+    description:'Compare the reported patch with an offline Android bulletin.',
+    parameters:{scope:{type:'string',required:true,enum:['patch_status']}},
+    output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
+    execute:async({scope},exec)=>call('device_security_audit',{scope},exec)
+  });
+  audit.parameters.additionalProperties=false;
+  ctx.tools.register(audit);
   tool('phone_apps','List or search apps installed on the phone with their state (frozen, suspended, system, uninstalled-but-restorable, in the auto-freeze list). Use before phone_tweak when unsure of the exact app. Read-only.',
     {query:{type:'string',description:'Name or package fragment; empty lists all.'},filter:{type:'string',enum:['all','user','system','frozen','suspended','removed','auto_freeze']},limit:{type:'number'}},'apps');
 
@@ -56,7 +83,7 @@ export function apply(ctx:Context):void {
     {action:{type:'string',enum:['list','inspect','enable','disable','default','restore'],required:true},
       package:{type:'string'},component:{type:'string'},offset:{type:'integer'}},'component_control');
 
-  const kcall=(op:string)=>async(args:Data,exec:any)=>out(await ctx.androidBridge.call('app-knowledge',{op,sessionId:exec.agent?.id??'',...args},exec.signal));
+  const kcall=(op:string)=>async(args:Data,exec:any)=>out(await ctx.androidBridge.call('app-knowledge',{...args,op,sessionId:exec.agent?.id??''},exec.signal));
   const ktool=(name:string,description:string,parameters:Data,op:string)=>ctx.tools.register(defineTool({
     name,description,parameters:parameters as any,
     output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
@@ -69,7 +96,7 @@ export function apply(ctx:Context):void {
   ktool('phone_app_note_forget','Delete notes of an app: those containing `match`, or all of the app\'s notes if match is empty. Use when a note is outdated or the user asks to forget.',
     {app:{type:'string',required:true},match:{type:'string'}},'app_notes_forget');
 
-  const ncall=(op:string)=>async(args:Data,exec:any)=>out(await ctx.androidBridge.call('notifications',{op,sessionId:exec.agent?.id??'',...args},exec.signal));
+  const ncall=(op:string)=>async(args:Data,exec:any)=>out(await ctx.androidBridge.call('notifications',{...args,op,sessionId:exec.agent?.id??''},exec.signal));
   const ntool=(name:string,description:string,parameters:Data,op:string)=>ctx.tools.register(defineTool({
     name,description,parameters:parameters as any,
     output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},

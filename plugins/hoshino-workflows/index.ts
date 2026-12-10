@@ -1,4 +1,4 @@
-import {defineTool} from '@deepseek-ai/dsh-tools';
+import {defineTool,type ResolvedToolSet} from '@deepseek-ai/dsh-tools';
 import type {ToolCallId,UserMessage} from '@deepseek-ai/dsh-llm';
 import type {Agent} from '@deepseek-ai/dsh-agent';
 import type {SessionId} from '@deepseek-ai/dsh-session';
@@ -7,23 +7,32 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {parseDocument,stringify as yamlStringify} from 'yaml';
 import type {Context} from '../../node-host/src/platform.js';
-import {executeWorkflow,record,validateWorkflow,type Args,type Workflow} from './plan.js';
+import type {} from '../hoshino-unified/index.js';
+import {AsyncLocalStorage} from 'node:async_hooks';
+import {performance} from 'node:perf_hooks';
+import {capabilityGroups,executeWorkflow,knownTarget,record,validateWorkflow,type Args,type Workflow} from './plan.js';
 
 export const name='hoshino-workflows';
-export const inject=['androidBridge','tools','agents'];
+export const inject=['androidBridge','tools','agents','hoshinoUnified'];
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    hoshinoWorkflows: { manage(op: string, request: Record<string,unknown>): unknown };
+    hoshinoWorkflows: {
+      manage(op: string, request: Record<string,unknown>): unknown;
+      currentStep(agentId: string | undefined, tool: string, callId: ToolCallId): { outerCallId?: ToolCallId } | undefined;
+    };
   }
 }
 type Audit = {
   id: string; revision?: string; started: number; run: string; state: string;
-  steps: {id:string;tool:string;ok:boolean}[];
+  steps: {id:string;tool:string;ok:boolean}[]; elapsedMs?:number;
 };
 
 const revision = (workflow: Workflow) => createHash('sha256').update(JSON.stringify(workflow)).digest('hex');
 
 export function apply(ctx: Context) {
+  const unregister=ctx.hoshinoUnified.component('capability-workflows','signals','任务能力目录与可组合的本地流程',
+    ['plugins/hoshino-workflows/index.ts','plugins/hoshino-workflows/plan.ts'],{status:()=>({domains:Object.keys(capabilityGroups).length})});
+  ctx.effect(()=>unregister);
   const home=ctx.androidBridge.bootstrap.selfHome??join(ctx.androidBridge.bootstrap.home,'hoshino');
   const directory=join(home,'workflows');
   const file=join(directory,'workflows.json');
@@ -129,25 +138,33 @@ export function apply(ctx: Context) {
     }
     throw Error('不支持这个流程操作');
   }
-  ctx.provide('hoshinoWorkflows',{manage});
+  const stepContext=new AsyncLocalStorage<{agentId:string;tool:string;callId:ToolCallId;outerCallId?:ToolCallId}>();
+  ctx.provide('hoshinoWorkflows',{manage,currentStep(agentId,tool,callId){
+    const step=stepContext.getStore();
+    return step?.agentId===agentId&&step?.tool===tool&&step?.callId===callId?step:undefined;
+  }});
   ctx.effect(()=>()=>jobs.forEach(job=>job.abort()));
   async function runWorkflow(
     workflow: Workflow, input: Args, agent: Agent, signal: AbortSignal, row: Audit,
-    reportContext?: (context: UserMessage) => void,
+    caller?: {outerCallId:ToolCallId; toolSet?:ResolvedToolSet; reportContext:(context:UserMessage)=>void},
   ) {
     persist(row);
+    const started = performance.now();
     running.add(row.run);
     try {
       const result=await executeWorkflow(workflow,input,signal,async(tool,params)=>{
-        const batch=await ctx.tools.execute({
-          agent,signal,
-          calls:[{type:'tool-call',id:randomUUID() as ToolCallId,name:tool,arguments:JSON.stringify(params)}],
-        });
+        const callId=randomUUID() as ToolCallId;
+        const batch=await stepContext.run({agentId:agent.id,tool,callId,outerCallId:caller?.outerCallId},
+          ()=>ctx.tools.execute({
+            agent,signal,toolSet:caller?.toolSet,
+            calls:[{type:'tool-call',id:callId,name:tool,arguments:JSON.stringify(params)}],
+          }));
+        signal.throwIfAborted();
         const result=batch.results[0]?.result;
         row.steps.push({id:workflow.steps[row.steps.length]!.id,tool,ok:result?.isError===false});
         persist(row);
         if(!result||result.isError)return {ok:false};
-        for(const context of batch.additionalContexts) reportContext?.(context);
+        for(const context of batch.additionalContexts) caller?.reportContext(context);
         return {ok:true,value:result.value};
       });
       row.steps=result.steps;
@@ -156,10 +173,20 @@ export function apply(ctx: Context) {
     } catch (error) {
       row.state=signal.aborted?'cancelled':'stopped';
       throw error;
-    } finally { running.delete(row.run); persist(row); }
+    } finally { row.elapsedMs=Math.round(performance.now()-started); running.delete(row.run); persist(row); }
   }
 
   const text={schema:{type:'string'} as const,render:(_:unknown,value:string)=>[{type:'text' as const,text:value}]};
+  ctx.tools.register(defineTool({
+    name:'workflow_capabilities', description:'List tools that can be chained in local workflows. File output references use ${step.artifact.path}; responsive render uses ${step.views.phone.artifact.path} or ${step.views.desktop.artifact.path}. Device battery uses ${step.sample.percent}; local tracker writes use ${step.receipt.trackerId} for readback. An exact enabled app-package lookup offers ${step.selected.package}; use that package for app and expect.app in phone_launch_app to confirm identity. Opening an SMS, email, or calendar draft via phone_intent must be last; a draft handoff is not sent or saved. Existing tool approvals still apply.',
+    parameters:{}, output:text, async execute(_args,exec){
+      const registered = ctx.tools.definitions(exec.agent,exec.toolSet).map(def=>def.name);
+      const available = new Set(registered);
+      const groups=Object.fromEntries(Object.entries(capabilityGroups).map(([domain,names])=>[domain,names.filter(n=>available.has(n))]));
+      const external=registered.filter(n=>/^(mcp|connector)__/.test(n)&&knownTarget(n));
+      return JSON.stringify({groups, external:external.slice(0,30), additionalExternal:Math.max(0,external.length-30)});
+    },
+  }));
   ctx.tools.register(defineTool({
     name:'m3_workflows',description:'List local workflows and run history.',
     parameters:{},output:text,async execute(){return JSON.stringify(manage('list',{}));},
@@ -182,7 +209,7 @@ export function apply(ctx: Context) {
     },
   }));
   ctx.tools.register(defineTool({
-    name:'m3_workflow_run',description:'Run a saved workflow with standard approvals. Stops on the first failure. Check history before retrying.',
+    name:'m3_workflow_run',description:'Run a saved workflow with standard approvals. Stops on the first failure. A native-draft handoff only opens a draft for the user; never claim it was sent or saved. Check history before retrying.',
     parameters:{id:{type:'string',required:true},input:{type:'json'}},output:text,
     async execute(args,exec){
       if(!exec.agent) throw Error('请在会话中运行流程');
@@ -190,7 +217,7 @@ export function apply(ctx: Context) {
       if(!workflow) throw Error('找不到这个流程');
       const row:Audit={id:workflow.id,revision:revision(workflow),started:Date.now(),run:randomUUID(),state:'running',steps:[]};
       return JSON.stringify(await runWorkflow(workflow,record(args.input)?args.input:{},exec.agent,exec.signal,row,
-        context => exec.deferContext(context)));
+        {outerCallId:exec.rootCallId,toolSet:exec.toolSet,reportContext:context=>exec.deferContext(context)}));
     },
   }));
 }

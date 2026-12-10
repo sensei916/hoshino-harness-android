@@ -28,10 +28,15 @@ class ProviderStore(private val context: Context) {
     }
     @Synchronized fun save(provider: Provider, apiKey: String) {
         require(provider.id.matches(Regex("[a-z][a-z0-9-]*"))) { "ID 仅支持小写字母、数字和连字符" }
-        require(provider.type in listOf("anthropic", "openai-compatible", "openai-codex"))
+        require(provider.type in listOf("anthropic", "openai-compatible", "openai-responses", "openai-codex", GEMINI_NATIVE))
         val uri = java.net.URI(provider.baseURL)
         require(uri.scheme in listOf("http", "https") && uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null) { "请输入有效的 API 地址" }
         require(provider.models.isNotEmpty() && provider.models.all { it.isNotBlank() })
+        if (provider.type == GEMINI_NATIVE) {
+            require(provider.id == GEMINI_ROUTE_ID) { "请通过 Google Gemini（原生）入口添加供应商" }
+            providerBaseURL(provider.type, provider.baseURL)
+            require(provider.models.all(::isGeminiModelId)) { "Gemini 模型请填写模型名称，不加 models/ 前缀" }
+        }
         if (apiKey.isNotEmpty()) putSecret(provider.credentialRef,normalizeApiKey(apiKey))
         writeConfig(list().filterNot { it.id == provider.id } + provider)
     }

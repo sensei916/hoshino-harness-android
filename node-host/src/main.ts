@@ -75,7 +75,9 @@ row('terminal-controller', 'api-terminal-controller', { shell: { path: '/bin/bas
 rows.push({ id: 'hoshino-unified', name: resolve(plugins, 'hoshino-unified', 'index.js') });
 for (const id of ['android-credentials', 'android-policy', 'android-device-info', 'android-ui', 'android-shizuku', 'hoshino-m2', 'hoshino-self', 'android-api']) rows.push({ id, name: resolve(plugins, id, 'index.js') });
 rows.push({ id: 'android-phone', name: resolve(plugins, 'android-phone', 'index.js') });
+rows.push({ id: 'hoshino-workspace-dav', name: resolve(plugins, 'hoshino-workspace-dav', 'index.js') });
 rows.push({ id: 'android-tweaks', name: resolve(plugins, 'android-tweaks', 'index.js') });
+if (bootstrap.tuningMasterEnabled !== false && (!bootstrap.safeMode || process.argv.includes('--self-document-only'))) rows.push({ id: 'hoshino-tuning-master', name: resolve(plugins, 'hoshino-tuning-master', 'index.js') });
 // m2.31 MCP client (stdio + Streamable HTTP / legacy SSE), official SDK bundled in plugins/hoshino-mcp/vendor.
 rows.push({ id: 'hoshino-mcp', name: resolve(plugins, 'hoshino-mcp', 'index.js') });
 rows.push({ id: 'hoshino-connectors', name: resolve(plugins, 'hoshino-connectors', 'index.js') });

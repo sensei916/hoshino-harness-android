@@ -5,8 +5,8 @@
 // a single-holder lease table (one task drives the virtual screen at a time), and long-artifact drafts
 // (write to a draft, validate the structure, publish atomically; a cut-off draft keeps its finished chunks).
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile, appendFile, rm, stat, readdir } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir, readFile, rename, writeFile, appendFile, rm, stat, readdir, realpath, lstat } from 'node:fs/promises';
+import { dirname, join, relative, resolve, isAbsolute, sep } from 'node:path';
 
 // ------------------------------------------------------------------------------------------------ layers
 export type LayerId = 'prefix' | 'dialect' | 'lifecycle' | 'agents' | 'signals' | 'executors';
@@ -111,7 +111,7 @@ export class HookBus {
  *  caller had (it is bound on the caller's own Cordis context, so load order and disposal are unchanged) while the
  *  kernel owns the registry: every tap is listed in kernel_status with its calls and errors. Errors are counted and
  *  rethrown unchanged — a tap never swallows a failure. */
-export const TAP_SEAMS = ['tools/pre-execute', 'tools/execute', 'tools/post-execute', 'agent/pre-step', 'agent/turn-stopping', 'agent/request-error', 'agent/disposed', 'session/event', 'fs/write-intent', 'fs/edit-intent'] as const;
+export const TAP_SEAMS = ['tools/pre-execute', 'tools/execute', 'tools/post-execute', 'agent/pre-step', 'agent/turn-stopping', 'agent/request', 'agent/request-error', 'agent/inbox/claimed', 'agent/disposed', 'session/event', 'fs/write-intent', 'fs/edit-intent'] as const;
 export type TapSeam = typeof TAP_SEAMS[number];
 export interface TapMeta { name: string; layer: LayerId; component: string; options?: unknown }
 interface TapEntry { seam: TapSeam; name: string; layer: LayerId; component: string; calls: number; errors: number; lastError?: string }
@@ -241,8 +241,38 @@ export function kindFor(path: string, declared?: string): DraftKind {
   return 'text';
 }
 
+/** Publish inside the selected workspace (or its assigned isolation root), not through links. */
+export async function artifactTarget(root: string, path: string): Promise<string> {
+  if (!path.trim() || path.includes('\0')) throw new Error('Invalid artifact target');
+  const canonicalRoot = await realpath(root);
+  const requested = resolve(root, path);
+  const rel = relative(resolve(root), requested);
+  if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel))
+    throw new Error('Artifact target must be inside the current workspace');
+  let current = canonicalRoot;
+  for (const part of rel.split(sep)) {
+    current = join(current, part);
+    const info = await lstat(current).catch(error => {
+      if (error?.code !== 'ENOENT') throw error;
+      return undefined;
+    });
+    if (info?.isSymbolicLink()) throw new Error('Artifact targets cannot use symbolic links');
+    if (info && (current === join(canonicalRoot, rel) ? !info.isFile() : !info.isDirectory()))
+      throw new Error('Artifact target is not a writable regular file');
+  }
+  return current;
+}
+
+const DRAFT_LIMIT = 8 * 1024 * 1024;
+const CHUNK_LIMIT = 512 * 1024;
 export class Drafts {
   constructor(private readonly root: string) {}
+  private readonly mutations = new Map<string, Promise<unknown>>();
+  private async serialize<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const pending = (this.mutations.get(id) ?? Promise.resolve()).catch(() => undefined).then(fn);
+    this.mutations.set(id, pending);
+    try { return await pending; } finally { if (this.mutations.get(id) === pending) this.mutations.delete(id); }
+  }
   private dir(id: string) { if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('Unknown draft id'); return join(this.root, id); }
   async meta(id: string): Promise<DraftMeta> {
     try { return JSON.parse(await readFile(join(this.dir(id), 'meta.json'), 'utf8')); }
@@ -256,18 +286,26 @@ export class Drafts {
     return m;
   }
   /** Append chunk `seq` (0,1,2…). A chunk already written is skipped (idempotent continuation); a gap is refused. */
-  async append(id: string, seq: number, content: string) {
+  append(id: string, seq: number, content: string) { return this.serialize(id, () => this.appendChunk(id, seq, content)); }
+  private async appendChunk(id: string, seq: number, content: string) {
     const m = await this.meta(id);
     if (m.published) throw new Error('Draft already published; start a new one to change it.');
+    const bytes = Buffer.byteLength(content);
+    if (bytes > CHUNK_LIMIT) throw new Error('Write this artifact in smaller chunks (512 KiB per chunk).');
     const sha = createHash('sha256').update(content).digest('hex');
     const done = m.chunks.find(c => c.seq === seq);
     if (done) return { meta: m, skipped: true, sameContent: done.sha256 === sha };
     if (seq !== m.chunks.length) throw new Error(`Next chunk is seq ${m.chunks.length}; got ${seq}.`);
+    if (m.chunks.length >= 256 || (await stat(join(this.dir(id), 'content'))).size + bytes > DRAFT_LIMIT) throw new Error('Draft exceeds 8 MiB or 256 chunks; split it into separate files.');
     await appendFile(join(this.dir(id), 'content'), content);
-    m.chunks.push({ seq, bytes: Buffer.byteLength(content), sha256: sha }); await this.save(m);
+    m.chunks.push({ seq, bytes, sha256: sha }); await this.save(m);
     return { meta: m, skipped: false, sameContent: true };
   }
-  async content(id: string) { return readFile(join(this.dir(id), 'content'), 'utf8'); }
+  async content(id: string) {
+    const file = join(this.dir(id), 'content');
+    if ((await stat(file)).size > DRAFT_LIMIT) throw new Error('Draft exceeds 8 MiB.');
+    return readFile(file, 'utf8');
+  }
   async validate(id: string) { const m = await this.meta(id); return validateStructure(m.kind, await this.content(id)); }
   /** Record a side effect done for this artifact (it is reported, never repeated, on continuation). */
   async effect(id: string, key: string, evidence: string) {
@@ -277,7 +315,8 @@ export class Drafts {
     return { meta: m, duplicate: false };
   }
   /** Validate, then atomically replace `resolvedTarget`. Nothing is written when validation fails. */
-  async publish(id: string, resolvedTarget: string, force = false) {
+  publish(id: string, resolvedTarget: string, force = false) { return this.serialize(id, () => this.publishFile(id, resolvedTarget, force)); }
+  private async publishFile(id: string, resolvedTarget: string, force: boolean) {
     const m = await this.meta(id);
     if (m.published) return { meta: m, issues: [] as string[], already: true };
     const text = await this.content(id);

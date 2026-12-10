@@ -36,9 +36,11 @@ class RenderInspectTest {
     }
 
     @Test fun probeResultsAreParsedStrictly() {
-        assertEquals(listOf("HTML_HORIZONTAL_OVERFLOW", "HTML_TEXT_CLIPPED:3"), OfflineRender.parseProbe("\"[\\\"HTML_HORIZONTAL_OVERFLOW\\\",\\\"HTML_TEXT_CLIPPED:3\\\",\\\"<script>\\\"]\""))
-        assertEquals(emptyList<String>(), OfflineRender.parseProbe("null"))
-        assertEquals(listOf("HTML_PROBE_FAILED"), OfflineRender.parseProbe("\"not json\""))
+        val raw = org.json.JSONObject.quote("""{"findings":["HTML_HORIZONTAL_OVERFLOW","HTML_TEXT_CLIPPED:3","<script>"],"cssWidth":390,"cssHeight":844}""")
+        assertEquals(OfflineRender.Geometry(listOf("HTML_HORIZONTAL_OVERFLOW", "HTML_TEXT_CLIPPED:3"), 390, 844), OfflineRender.parseGeometry(raw))
+        assertEquals(listOf("HTML_PROBE_FAILED"), OfflineRender.parseGeometry("null").findings)
+        assertEquals(listOf("HTML_PROBE_FAILED"), OfflineRender.parseGeometry("\"not json\"").findings)
+        assertEquals(listOf(OfflineRender.Viewport("phone", 390, 844), OfflineRender.Viewport("desktop", 1280, 800)), OfflineRender.responsiveViewports)
     }
 
     @Test fun visionImagesNeverExceed1024px() {

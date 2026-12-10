@@ -71,7 +71,9 @@ private fun UltraAgentGroup(groupId: String, task: SubTask, actions: MessageActi
     val open = userOpen ?: (task.status == TaskStatus.Running)
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 32.dp).clip(HoshinoShapes.small).clickable(role = Role.Button) { userOpen = !open }.padding(vertical = 4.dp),
+            Modifier.fillMaxWidth().heightIn(min = 32.dp).chatGlass(
+                HoshinoShapes.small, emphasized = open, original = Modifier.clip(HoshinoShapes.small),
+            ).clickable(role = Role.Button) { userOpen = !open }.padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {

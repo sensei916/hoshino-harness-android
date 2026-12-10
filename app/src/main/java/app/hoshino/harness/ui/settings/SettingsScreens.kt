@@ -40,6 +40,7 @@ import app.hoshino.harness.core.ApprovalPolicy
 import app.hoshino.harness.core.PermissionTier
 import app.hoshino.harness.ui.AppViewModel
 import app.hoshino.harness.ui.ConfigViewModel
+import app.hoshino.harness.ui.components.AppearanceMotionPreview
 import app.hoshino.harness.ui.components.HCard
 import app.hoshino.harness.ui.components.IconTile
 import app.hoshino.harness.ui.components.tileTint
@@ -56,8 +57,8 @@ import app.hoshino.harness.ui.components.HButton
 import app.hoshino.harness.ui.components.HDialog
 import app.hoshino.harness.ui.components.HIcon
 import app.hoshino.harness.ui.components.HSheet
-import app.hoshino.harness.ui.components.HSlider
-import app.hoshino.harness.ui.components.HSwitch
+import app.hoshino.harness.ui.components.HSettingsSlider
+import app.hoshino.harness.ui.components.HSettingsSwitch
 import app.hoshino.harness.ui.components.HTextField
 import app.hoshino.harness.ui.components.Hairline
 import app.hoshino.harness.ui.components.HoshinoMark
@@ -77,6 +78,7 @@ import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoShapes
 import app.hoshino.harness.ui.theme.HoshinoTheme
 import app.hoshino.harness.ui.theme.ThemeMode
+import app.hoshino.harness.ui.theme.ThemeStyle
 import app.hoshino.harness.ui.theme.MotionLevel
 
 /** 统一收集 ConfigViewModel 的 Toast */
@@ -92,7 +94,7 @@ private data class SettingsDestination(val route: String, val name: String, val 
 private fun SettingsSearch(query: String, onNavigate: (String) -> Unit) {
     val destinations = listOf(
         SettingsDestination(Routes.MODELS, stringResource(R.string.settings_models), "API 供应商 provider 模型"),
-        SettingsDestination(Routes.APPEARANCE, stringResource(R.string.settings_appearance), "主题 动效 语言 theme language"),
+        SettingsDestination(Routes.APPEARANCE, stringResource(R.string.settings_appearance), "主题 玻璃 动效 语言 theme glass language"),
         SettingsDestination(Routes.SECURITY, stringResource(R.string.settings_security), "Shizuku 权限 审批 permission"),
         SettingsDestination(Routes.PHONE_SETUP, "设置手机操作", "无线调试 Shizuku ADB accessibility"),
         SettingsDestination(Routes.VIRTUAL_SCREEN, "虚拟屏", "后台屏 手机操作 virtual screen"),
@@ -192,7 +194,7 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
             Segmented(app.hoshino.harness.core.SubagentFloor.entries, ultra.floor, { it.label }, { f -> ultra = ultra.copy(floor = f); reasoningPrefs.setUltra(ultra) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp))
         }
         SectionLabel("内核常驻")
-        GroupCard{ListRow("开机与更新后预热",subtitle="后台保留本地内核，重新打开立即连接",trailing={HSwitch(prewarm,{value->prewarm=value;app.hoshino.harness.core.KernelPrewarm.set(startupContext,value)})})}
+        GroupCard{ListRow("开机与更新后预热",subtitle="后台保留本地内核，重新打开立即连接",trailing={HSettingsSwitch(prewarm,{value->prewarm=value;app.hoshino.harness.core.KernelPrewarm.set(startupContext,value)})})}
         SectionLabel("网络与代理")
         GroupCard{
             Column(Modifier.padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -206,7 +208,7 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
                 },compact=true)
             }
             Hairline()
-            ListRow("继承系统代理",subtitle="未填应用内代理时，使用 Wi-Fi/系统设置里的 HTTP 代理",trailing={HSwitch(inheritProxy,{value->inheritProxy=value;dev.hoshino.bridge.KernelNetwork.setProxy(startupContext,dev.hoshino.bridge.KernelNetwork.normalizeProxy(dev.hoshino.bridge.KernelNetwork.appProxy(startupContext)),value)})})
+            ListRow("继承系统代理",subtitle="未填应用内代理时，使用 Wi-Fi/系统设置里的 HTTP 代理",trailing={HSettingsSwitch(inheritProxy,{value->inheritProxy=value;dev.hoshino.bridge.KernelNetwork.setProxy(startupContext,dev.hoshino.bridge.KernelNetwork.normalizeProxy(dev.hoshino.bridge.KernelNetwork.appProxy(startupContext)),value)})})
         }
         SectionLabel("权限与系统")
         GroupCard {
@@ -246,6 +248,23 @@ fun AppearanceScreen(app: AppViewModel, onBack: () -> Unit) {
     val t = HoshinoTheme.type
     val context = LocalContext.current
     PageScaffold(stringResource(R.string.settings_appearance), onBack) {
+        SectionLabel(stringResource(R.string.appearance_style))
+        val originalLabel = stringResource(R.string.appearance_style_original)
+        val glassLabel = stringResource(R.string.appearance_style_glass)
+        Segmented(
+            options = ThemeStyle.entries,
+            selected = prefs.themeStyle,
+            label = { if (it == ThemeStyle.Glass) glassLabel else originalLabel },
+            onSelect = app::setThemeStyle,
+            liquidSelection = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        )
+        Text(
+            stringResource(R.string.appearance_style_hint),
+            style = t.caption,
+            color = c.text2,
+            modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+        )
         SectionLabel(stringResource(R.string.appearance_motion))
         Segmented(
             options = MotionLevel.entries,
@@ -263,7 +282,8 @@ fun AppearanceScreen(app: AppViewModel, onBack: () -> Unit) {
             },
             style = t.caption, color = c.text2, modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
         )
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (HoshinoTheme.ambientGlass) AppearanceMotionPreview(Modifier.padding(horizontal = 16.dp))
+        else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             repeat(3) { i ->
                 HCard(Modifier.weight(1f).appear(i, key = "motion-${prefs.motion}"), onClick = {}, contentPadding = PaddingValues(12.dp)) {
                     IconTile(listOf(HIcons.Sparkle, HIcons.Palette, HIcons.Bolt)[i], tileTint("preview$i"), size = 28.dp)
@@ -282,12 +302,12 @@ fun AppearanceScreen(app: AppViewModel, onBack: () -> Unit) {
         )
         SectionLabel(stringResource(R.string.appearance_font_size, (15 * prefs.bodyScale).toInt()))
         Column(Modifier.padding(horizontal = 20.dp)) {
-            HSlider(prefs.bodyScale, { app.setBodyScale(it) }, 0.87f..1.2f, steps = 3)
+            HSettingsSlider(prefs.bodyScale, { app.setBodyScale(it) }, 0.87f..1.2f, steps = 3)
             Text(stringResource(R.string.appearance_text_preview), style = t.body, color = c.text)
         }
         SectionLabel(stringResource(R.string.appearance_code_size, (13 * prefs.codeScale).toInt()))
         Column(Modifier.padding(horizontal = 20.dp)) {
-            HSlider(prefs.codeScale, { app.setCodeScale(it) }, 0.85f..1.3f, steps = 3)
+            HSettingsSlider(prefs.codeScale, { app.setCodeScale(it) }, 0.85f..1.3f, steps = 3)
             Text(stringResource(R.string.appearance_code_preview), style = t.code, color = c.text)
         }
         SectionLabel(stringResource(R.string.language_section))
@@ -556,7 +576,7 @@ fun FeedbackScreen(vm: ConfigViewModel, onBack: () -> Unit) {
                     Text("附带内核日志", style = HoshinoTheme.type.body, color = c.text)
                     Text("不包含 API Key 与会话内容", style = HoshinoTheme.type.caption, color = c.text3)
                 }
-                HSwitch(logs, { logs = it })
+                HSettingsSwitch(logs, { logs = it })
             }
             HButton("提交", { vm.toast("感谢反馈（模拟提交）"); text = ""; onBack() }, Modifier.fillMaxWidth(), style = BtnStyle.Primary, enabled = text.isNotBlank())
         }
@@ -658,7 +678,7 @@ fun BallModeRow() {
                 Text("吸边半隐藏", style = app.hoshino.harness.ui.theme.HoshinoTheme.type.body, color = app.hoshino.harness.ui.theme.HoshinoTheme.colors.text)
                 Text("不碰它 3 秒后缩进屏幕边，只露半个；球上显示已做步数", style = app.hoshino.harness.ui.theme.HoshinoTheme.type.caption, color = app.hoshino.harness.ui.theme.HoshinoTheme.colors.text2)
             }
-            HSwitch(tucked, { tuck.set(it) }, enabled = mode != app.hoshino.harness.phone.BallMode.Off)
+            HSettingsSwitch(tucked, { tuck.set(it) }, enabled = mode != app.hoshino.harness.phone.BallMode.Off)
         }
     }
 }

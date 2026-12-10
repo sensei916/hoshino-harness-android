@@ -100,7 +100,7 @@ class ChatViewModel : ViewModel() {
     }
     private var startupRestored=false
 
-    // ---------- 审批档（含无审批） ----------
+    // ---------- 审批档 ----------
     private val _approval = MutableStateFlow(ApprovalState())
     /** 当前会话（或尚未创建的新会话）实际生效的审批档。 */
     val approval: StateFlow<ApprovalState> = _approval.asStateFlow()
@@ -109,12 +109,6 @@ class ChatViewModel : ViewModel() {
     private val _exports = MutableSharedFlow<ExportedSession>(extraBufferCapacity = 4)
     /** 导出完成：界面据此打开系统分享。 */
     val exports: SharedFlow<ExportedSession> = _exports.asSharedFlow()
-    private val uiPrefs get() = Hoshino.applicationContext?.getSharedPreferences("hoshino-ui", android.content.Context.MODE_PRIVATE)
-    /** 用户是否已在首次开启无审批时勾选「不再提示」。 */
-    val noApprovalAcknowledged: Boolean get() = uiPrefs?.getBoolean("no-approval-ack", false) == true
-    fun acknowledgeNoApproval(neverAskAgain: Boolean) { if (neverAskAgain) uiPrefs?.edit()?.putBoolean("no-approval-ack", true)?.apply() }
-    fun needsRiskConfirmation(mode: ApprovalMode) = ApprovalModeRules.needsRiskConfirmation(mode, noApprovalAcknowledged)
-
     /** 读与写审批档串行，避免较早发出的读取在写入之后返回、把界面盖回旧档。 */
     private val approvalLock = Mutex()
     fun refreshApproval() = viewModelScope.launch(errors) { approvalLock.withLock {
@@ -125,7 +119,7 @@ class ChatViewModel : ViewModel() {
         _approval.value = if (id == null && pending != null) ApprovalModeRules.apply(state, pending, ApprovalScope.Session) else state
     } }
 
-    /** 切换审批档；[scope] 为本会话 / 设为默认 / 跟随默认。开启无审批前的风险确认由界面先做。 */
+    /** 切换审批档；[scope] 为本会话 / 设为默认 / 跟随默认。 */
     fun setApprovalMode(mode: ApprovalMode, scope: ApprovalScope) = viewModelScope.launch(errors) { approvalLock.withLock {
         val id = _currentId.value
         if (id == null && scope != ApprovalScope.Default) {
@@ -136,8 +130,7 @@ class ChatViewModel : ViewModel() {
             _approval.value = client.setApprovalMode(id, mode, scope)
         }
         _messages.tryEmit(
-            if (_approval.value.noApproval) "已开启无审批：所有操作自动执行，权限档仍生效"
-            else "审批：${_approval.value.effective.label}" + if (scope == ApprovalScope.Default) "（已设为默认）" else "",
+            "审批：${_approval.value.effective.label}" + if (scope == ApprovalScope.Default) "（已设为默认）" else "",
         )
     } }
 

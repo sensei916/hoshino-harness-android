@@ -1,5 +1,7 @@
 package app.hoshino.harness.ui.tools
 
+import app.hoshino.harness.ui.appChrome
+import app.hoshino.harness.ui.appGlassOnly
 import android.annotation.SuppressLint
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -118,11 +120,11 @@ fun TerminalScreen(vm: ConfigViewModel, onBack: () -> Unit) {
             terminals.forEach { term ->
                 val sel = term.id == active?.id
                 Row(
-                    Modifier.clip(HoshinoShapes.pill).background(if (sel) c.surface2 else c.bg).clickable { activeId = term.id }.padding(start = 12.dp, end = 4.dp),
+                    Modifier.appChrome(HoshinoShapes.pill, if (sel) c.surface2 else c.bg, emphasized = sel).clickable { activeId = term.id }.padding(start = 12.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(term.title, style = t.codeSmall, color = if (sel) c.text else c.text2)
-                    Box(Modifier.size(28.dp).clip(CircleShape).clickable { scope.launch { vm.client.closeTerminal(term.id) } }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(28.dp).clip(CircleShape).appGlassOnly(CircleShape, c.fill).clickable { scope.launch { vm.client.closeTerminal(term.id) } }, contentAlignment = Alignment.Center) {
                         HIcon(HIcons.Close, size = 12.dp, tint = c.text3)
                     }
                 }
@@ -150,7 +152,7 @@ fun TerminalScreen(vm: ConfigViewModel, onBack: () -> Unit) {
         }
         Hairline()
         Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().appGlassOnly(HoshinoShapes.pill, c.fill).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("$", style = t.code, color = c.accent)
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f)) {
@@ -263,7 +265,7 @@ fun TrajectoryScreen(chat: ChatViewModel, onBack: () -> Unit) {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f).navigationBarsPadding(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
                     itemsIndexed(entries, key = { _, e -> e.id }) { i, e ->
                         val open = e.id in expanded
-                        Column(Modifier.fillMaxWidth().clickable { expanded = if (open) expanded - e.id else expanded + e.id }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Column(Modifier.fillMaxWidth().appGlassOnly(HoshinoShapes.card, c.surface).clickable { expanded = if (open) expanded - e.id else expanded + e.id }.padding(horizontal = 16.dp, vertical = 10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("#${i + 1}", style = t.codeSmall, color = c.text3, modifier = Modifier.width(36.dp))
                                 Tag(
@@ -281,7 +283,7 @@ fun TrajectoryScreen(chat: ChatViewModel, onBack: () -> Unit) {
                                 Text(fmt.format(Date(e.at)), style = t.codeSmall, color = c.text3)
                             }
                             AnimatedVisibility(open) {
-                                Box(Modifier.padding(top = 8.dp).fillMaxWidth().clip(HoshinoShapes.small).background(c.surface2).horizontalScroll(rememberScrollState()).padding(10.dp)) {
+                                Box(Modifier.padding(top = 8.dp).fillMaxWidth().appChrome(HoshinoShapes.small, c.surface2).horizontalScroll(rememberScrollState()).padding(10.dp)) {
                                     Text(e.payload.ifBlank { "(空)" }, style = t.codeSmall, color = c.text, softWrap = false)
                                 }
                             }
@@ -315,7 +317,7 @@ private fun InspectorTree(node: InspectorNode, depth: Int) {
     var open by remember { mutableStateOf(depth < 1) }
     Column {
         Row(
-            Modifier.fillMaxWidth().clickable(enabled = node.children.isNotEmpty()) { open = !open }
+            Modifier.fillMaxWidth().appGlassOnly(HoshinoShapes.small, HoshinoTheme.colors.surface).clickable(enabled = node.children.isNotEmpty()) { open = !open }
                 .heightIn(min = 40.dp).padding(start = (12 + depth * 18).dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

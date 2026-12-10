@@ -57,12 +57,12 @@ export const DISCUSS_DENIAL = 'The user is discussing or asking about this, not 
 // ---------------------------------------------------------------- RT11
 export const NUDGE = {
   empty: 'Your reply was empty. Continue the task with your tools, or reply with your final answer to the user in text.',
-  truncated: 'Your reply was cut off by the output limit before it was complete. Continue the task with your tools, or reply again with a shorter final answer.',
+  truncated: 'Your reply was cut off by the output limit before it was complete. Resume from the last confirmed result or saved file. For long deliverables, use the available file or draft tools in verified sections and keep the requested scope; do not replace it with a simplified answer or repeat completed side effects.',
   language: (answer: string, user: string) => `Before this answer goes to the user: it is written mostly in ${answer}, but the user's latest message is in ${user}. Rewrite the whole answer in the language of the user's latest message. Translate what you read; keep the original only for proper names, or for labels the user must find on the screen, written as "translation (original)". Do not change any value: numbers, dates, amounts, units and names stay exactly as read. This check happens once; your next answer goes to the user.`,
   readback: (tool: string) => `Before this goes to the user: your last action (${tool}) changed something outside this conversation, and nothing has read back its effect since. Check the result now (read or observe it), or say plainly in your answer that you could not confirm it. This check happens once.`,
   followUp: (what: string) => `Before this goes to the user: ${what}, and nothing has been done with it since. Carry it out now, or, if you are not going to, tell the user plainly why.`,
   answerOrFailure: 'If the result the task asks for needs a feature, setting, page, file or value that is not there, call end_not_done listing what you checked.',
-  progress: (used: number, max: number) => `Progress check: ${used} of ${max} steps used and the task is not finished. If what you have checked so far shows the target is not there or cannot be reached, stop now. If the result the task asks for needs something that is not there, call end_not_done listing what you checked. Continue only if you have a concrete, untried next place to look.`,
+  progress: (used: number, max: number) => `Progress check: ${used} of ${max} steps used and the task is not finished. If what you have checked so far shows the target is not there or cannot be reached, stop now. If the result the task asks for needs something that is not there, call end_not_done listing what you checked. Continue if you have a concrete next action, including improving a file or verifying its result. Do not remove requested details to fit a step count.`,
 };
 /** Tools whose effect lives outside the conversation and should be read back before answering. */
 export function needsReadback(name: string, args: string, extra: readonly string[]): boolean {
@@ -118,7 +118,7 @@ export function classify(f: FailureFacts): FailureKind {
   // pi-ai (OpenAI-compatible / Anthropic routes) drops the HTTP status and reports it as the message prefix ("503: {...}").
   const s = f.status ?? (/^\s*([1-5]\d\d)\b/.exec(String(f.message ?? '')) ? Number(/^\s*([1-5]\d\d)\b/.exec(String(f.message ?? ''))![1]) : undefined);
   if (code === 'CONTEXT_WINDOW_EXCEEDED' || ((s === 400 || s === 413) && has(lower, CONTEXT))) return 'context_too_long';
-  if (code === 'QUOTA' || code === 'ACCOUNT_QUOTA' || ((s === 402 || s === 429 || s === 403) && has(lower, QUOTA))) return 'quota';
+  if (s === 402 || code === 'QUOTA' || code === 'ACCOUNT_QUOTA' || ((s === 429 || s === 403) && has(lower, QUOTA))) return 'quota';
   if (code === 'INVALID_CREDENTIAL' || s === 401) return 'auth';
   if (s === 400 || s === 403 || s === 404) {
     if (has(lower, TOOLS_UNSUPPORTED)) return 'tools_unsupported';

@@ -6,14 +6,15 @@
 //  tools/post-execute    超大输出落盘 + 摘要回传
 //  stability 工具、/mobile/stability 端点：AI 与 App 都能查 / 调设置、导出本机脱敏诊断、按消息截断（删除/撤回/编辑/重试）
 import type { Context } from '../../node-host/src/platform.js';
-import type { GenerateOptions, TokenUsage, ToolSchema } from '@deepseek-ai/dsh-llm';
-import { completeStream, outputBudget, taskPhase, receiptSummary, taskMode, toolSnapshot, userText, type TaskMode } from './unified.js';
+import { createUserMessage, type ContextFormed, type GenerateOptions, type TokenUsage, type ToolSchema } from '@deepseek-ai/dsh-llm';
+import { completeStream, emptyReply, outputBudget, taskPhase, receiptSummary, taskMode, toolSnapshot, userText, visualBuild, splitVolatileSystemHint, VISUAL_BUILD_NOTE, type TaskMode } from './unified.js';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import type {} from '../hoshino-unified/index.js';
+import type {} from '../hoshino-context/index.js';
 import type {} from '@deepseek-ai/dsh-agent';
 import type {} from '@deepseek-ai/dsh-llm';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import {
   DEFAULT_STABILITY, mergeSettings, clampSettings, matchesAny, guardTranscript, reportTotal, shapeImages, sanitizeTools,
@@ -21,6 +22,11 @@ import {
   type StabilitySettings, type BreakerState,
 } from './core.js';
 
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    'hoshino-visual-build': { kind: 'hoshino-visual-build' } & ContextFormed;
+  }
+}
 export const name = 'hoshino-stability';
 export const inject = ['androidBridge', 'agents', 'tools', 'webServer', 'connection', 'llm', 'hoshinoUnified'];
 
@@ -37,6 +43,8 @@ export async function apply(ctx: Context) {
   const learned = { textOnly: new Set<string>(), noTemperature: new Set<string>(), strictSchema: new Set<string>(), alternate: new Set<string>() };
   const counters: Counters = { requests: 0, repairs: 0, orphanCalls: 0, orphanResults: 0, renamedTools: 0, imagesReplaced: 0, tempStripped: 0, argsRepaired: 0, namesFixed: 0, watchdogTimeouts: 0, breakerTrips: 0, outputsSpilled: 0, learnedRetries: 0, argsNormalized: 0 };
   const errors: any[] = [];
+  let mainRequestSeq = 0;
+  let lastUsage: Record<string, number | null> = {};
   let lastRequest: Record<string, unknown> = {};
   const breakers = new Map<string, BreakerState>();
   const cuts = new Map<string, Set<string>>();
@@ -57,7 +65,7 @@ export async function apply(ctx: Context) {
 
   // ------------------------------------------------------------------ 发包前三重安检 + 回流修复
   const rerouted = new WeakSet<object>();
-  const catalogs = new Map<string, { turn: string; mode: TaskMode; available: ToolSchema[]; selected: Set<string> }>();
+  const catalogs = new Map<string, { turn: string; mode: TaskMode; available: ToolSchema[]; selected: Set<string>; order: string[] }>();
   const completionAttempts = new Map<string, string>();
   const usage = Object.fromEntries(['turn', 'auxiliary', 'completion'].map(kind => [kind, {
     calls: 0, reported: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0,
@@ -116,6 +124,20 @@ export async function apply(ctx: Context) {
     },
   }));
 
+  ctx.on('agent/pre-step', async (payload, next) => {
+    const decision = await next();
+    if (decision.kind !== 'enter' || payload.step !== 1 || payload.signal.aborted) return decision;
+    const session = ctx.get('mobilePolicy')?.options.get(payload.agent.id);
+    if (session?.planMode || session?.tier === 'read-only' || session?.mode === 'chat') return decision;
+    const human = payload.messages.findLast(m => m.source.kind === 'user');
+    const request = human?.content.flatMap(b => b.type === 'text' ? [b.text] : []).join(' ') ?? '';
+    if (!visualBuild(request)) return decision;
+    const guidance = createUserMessage({
+      content: [{ type: 'text', text: VISUAL_BUILD_NOTE }],
+      source: { kind: 'hoshino-visual-build', form: 'notice', summary: 'Visual artifact review' },
+    });
+    return { ...decision, messages: [...decision.messages, guidance] };
+  });
   ctx.on('llm/stream', (options: any, next: () => AsyncIterable<any>) => {
     if (rerouted.has(options)) return next();
     let changed = false;
@@ -139,12 +161,13 @@ export async function apply(ctx: Context) {
     let requestToolHistory = options.toolHistory;
     if (kind === 'turn' && requestTools?.some(t => t.name === 'discover_tools')) {
       const previous = catalogs.get(session);
-      const entry = previous?.turn === turn ? previous : { turn, mode: taskMode(request), available: [], selected: new Set<string>() };
+      const entry = previous?.turn === turn ? previous : { turn, mode: taskMode(request), available: [], selected: new Set<string>(), order: previous?.order ?? [] };
       entry.available = requestTools;
       catalogs.delete(session);
       catalogs.set(session, entry);
       if (catalogs.size > 64) catalogs.delete(catalogs.keys().next().value!);
-      requestTools = toolSnapshot(requestTools, entry.mode, entry.selected).map(({ deferLoading: _deferred, ...tool }) => tool);
+      requestTools = toolSnapshot(requestTools, entry.mode, entry.selected, entry.order).map(({ deferLoading: _deferred, ...tool }) => tool);
+      entry.order = requestTools.map(tool => tool.name);
       requestToolHistory = undefined;
       patch.tools = requestTools;
       patch.toolHistory = undefined;
@@ -155,7 +178,7 @@ export async function apply(ctx: Context) {
     if (settings.guard.enabled && messages.length) {
       const exclude = options.sessionId ? cuts.get(String(options.sessionId)) : undefined;
       const merge = settings.guard.mergeSameRole === 'always' || (settings.guard.mergeSameRole === 'auto' && (strictSchema(options) || learned.alternate.has(modelKey(options))));
-      const { messages: fixed, report } = guardTranscript(messages, exclude ?? new Set(), { mergeSameRole: merge });
+      const { messages: fixed, report } = guardTranscript(messages, exclude ?? new Set(), { mergeSameRole: merge, preserveUserTextBoundary: profile?.protocol === 'gemini-native' });
       const total = reportTotal(report);
       if (total || report.excluded) { messages = fixed; changed = true; counters.repairs += total; counters.orphanCalls += report.orphanCalls; counters.orphanResults += report.orphanResults; }
     }
@@ -164,6 +187,17 @@ export async function apply(ctx: Context) {
     if (isTextOnly || settings.images.keepRecent > 0) {
       const { messages: shaped, replaced } = shapeImages(messages, isTextOnly, settings.images.keepRecent);
       if (replaced) { messages = shaped; changed = true; counters.imagesReplaced += replaced; }
+    }
+    if (kind === 'turn' && (profile?.protocol === 'responses' || profile?.protocol === 'chatgpt') && typeof options.system === 'string') {
+      const { durable, hint } = splitVolatileSystemHint(options.system);
+      if (hint) {
+        patch.system = durable;
+        messages = [...messages, createUserMessage({
+          content: [{ type: 'text', text: hint }],
+          source: { kind: 'hoshino-visual-build', form: 'notice', summary: 'Available delegation tools' },
+        })];
+        changed = true;
+      }
     }
     // 3) 参数剥离
     if (options.temperature !== undefined && noTemperature(options)) { patch.temperature = undefined; changed = true; counters.tempStripped++; }
@@ -187,7 +221,12 @@ export async function apply(ctx: Context) {
       }
     } else if (requestTools?.length) { known = requestTools.map(t => t.name); for (const t of requestTools) schemaOf.set(t.name, t.parameters); }
     if (changed) patch.messages = messages;
-    lastRequest = { at: new Date().toISOString(), provider: options.provider, model: options.model, purpose: options.purpose ?? 'turn', messages: messages.length, tools: (requestTools ?? requestToolHistory?.tools ?? []).length, family: profile?.family ?? 'generic', phase, maxTokens: budget,
+    const mainRequest = kind === 'turn' ? ++mainRequestSeq : 0;
+    if (mainRequest) lastUsage = {};
+    if (mainRequest) lastRequest = { at: new Date().toISOString(), provider: options.provider, model: options.model, purpose: options.purpose ?? 'turn', messages: messages.length, tools: (requestTools ?? requestToolHistory?.tools ?? []).length, family: profile?.family ?? 'generic', protocol: profile?.protocol ?? null, outputSource: profile?.outputSource ?? null, phase, maxTokens: budget, reasoningEffort: options.reasoningEffort ?? null,
+      toolPrefixFingerprint: createHash('sha256').update(JSON.stringify(patch.tools ?? requestTools ?? [])).digest('hex').slice(0, 16),
+      hasInspectRender: requestTools?.some(t => t.name === 'inspect_render') ?? false,
+      hasDeliverFile: requestTools?.some(t => t.name === 'deliver_file') ?? false,
       approxChars: (() => { try { return JSON.stringify(messages).length; } catch { return -1; } })(), images: messages.reduce((n: number, m: any) => n + (m.content ?? []).filter((b: any) => b?.type === 'image').length, 0), textOnly: isTextOnly };
 
     let source: AsyncIterable<any>;
@@ -202,7 +241,15 @@ export async function apply(ctx: Context) {
       let latestUsage: TokenUsage | undefined;
       for await (const chunk of source) {
         if (chunk?.type === 'usage') latestUsage = chunk.usage;
-        if (chunk?.type === 'finish') recordUsage(kind, latestUsage);
+        if (chunk?.type === 'finish') {
+          recordUsage(kind, latestUsage);
+          if (mainRequest && mainRequest === mainRequestSeq) {
+            const cached = latestUsage?.cacheReadTokens, direct = latestUsage?.inputTokens, inserted = latestUsage?.cacheWriteTokens;
+            const total = (direct ?? 0) + (cached ?? 0) + (inserted ?? 0);
+            lastUsage = { cachedTokens: cached ?? null, inputTokens: total || null,
+              cacheHitRatio: cached === undefined || !total ? null : Math.min(1, cached / total) };
+          }
+        }
         if (chunk?.type === 'tool-call-delta' && chunk.name && reverse.has(chunk.name) && reverse.get(chunk.name) !== chunk.name) { yield { ...chunk, name: reverse.get(chunk.name) }; continue; }
         if (chunk?.type === 'block-end' && chunk.block?.type === 'tool-call') {
           let block = chunk.block; let touched = false;
@@ -224,10 +271,14 @@ export async function apply(ctx: Context) {
         yield chunk;
       }
     })();
-    return completeStream(repaired, options.signal, async () => {
+    return completeStream(repaired, options.signal, async reason => {
       if (kind !== 'turn' || options.signal?.aborted) return;
       const summary = receiptSummary(originalMessages);
-      if (!summary) return;
+      if (!summary) {
+        // An explicitly enabled legacy chat retry is still handled by turn-policy.
+        if (ctx.get?.('hoshinoContext')?.settings.turnPolicy.empty) return;
+        return emptyReply(originalMessages, reason);
+      }
       if (settings.completion.repairWithModel && completionAttempts.get(session) !== turn) {
         completionAttempts.set(session, turn);
         if (completionAttempts.size > 64) completionAttempts.delete(completionAttempts.keys().next().value!);
@@ -258,7 +309,7 @@ export async function apply(ctx: Context) {
     if ((learnedTried.get(tryKey) ?? 0) >= 1) return next();
     learnedTried.set(tryKey, 1); if (learnedTried.size > 256) learnedTried.delete(learnedTried.keys().next().value as string);
     if (kind === 'image_unsupported') learned.textOnly.add(key);
-    else if (kind === 'param_unsupported') learned.noTemperature.add(key);
+    else if (kind === 'param_unsupported' && /\btemperature\b/i.test(facts.message)) learned.noTemperature.add(key);
     else if (kind === 'tool_schema') learned.strictSchema.add(key);
     else if (kind === 'role_order') learned.alternate.add(key);
     else return next();
@@ -345,7 +396,7 @@ export async function apply(ctx: Context) {
   // ------------------------------------------------------------------ 状态 / 诊断 / 截断
   const status = () => ({
     settings, learned: { textOnly: [...learned.textOnly], noTemperature: [...learned.noTemperature], strictSchema: [...learned.strictSchema], alternate: [...learned.alternate] },
-    counters, usage, lastRequest, recentErrors: errors.slice(-10),
+    counters, usage, lastRequest, lastWire: ctx.get?.('androidWireCapacity')?.(), lastUsage, recentErrors: errors.slice(-10),
     breakers: Object.fromEntries([...breakers].map(([k, v]) => [k, { ...v, open: v.openUntil > Date.now() }])),
     cutSessions: cuts.size,
   });
@@ -362,7 +413,7 @@ export async function apply(ctx: Context) {
     })();
     const report = {
       generatedAt: new Date().toISOString(), app: 'Hoshino Harness', note: '本报告在手机本地生成，已自动擦除 API Key、Token、Cookie、邮箱、手机号；不会上传到任何地方。',
-      verdict, errorDistribution: dist, recentErrors: errors.slice(-10), lastRequest, counters,
+      verdict, errorDistribution: dist, recentErrors: errors.slice(-10), lastRequest, lastWire: ctx.get?.('androidWireCapacity')?.(), lastUsage, counters,
       breakers: status().breakers, learned: status().learned, settings,
       kernel: { uptimeSec: Math.round((Date.now() - startedAt) / 1000), node: process.versions.node, rssMb: Math.round(process.memoryUsage().rss / 1048576), heapMb: Math.round(process.memoryUsage().heapUsed / 1048576), platform: `${process.platform}/${process.arch}` },
     };
@@ -418,6 +469,15 @@ export async function apply(ctx: Context) {
       let value: unknown;
       switch (input.action) {
         case 'status': value = status(); break;
+        case 'model_health': {
+          const wire = ctx.get?.('androidWireCapacity')?.();
+          const provider = typeof input.provider === 'string' ? input.provider : '';
+          const model = typeof input.model === 'string' ? input.model : '';
+          const same = (p: unknown, m: unknown) => typeof p === 'string' && p.replace(/--responses$/, '') === provider && (!model || m === model);
+          const request = same(lastRequest.provider, lastRequest.model) ? lastRequest : null;
+          value = { request, wire: request && wire && same(wire.provider,wire.model) && wire.at >= String(request.at) ? wire : null, usage: request ? lastUsage : null };
+          break;
+        }
         case 'settings': value = input.settings === undefined ? settings : await saveSettings(input.settings); break;
         case 'defaults': value = DEFAULT_STABILITY; break;
         case 'diagnose': value = await diagnose(); break;

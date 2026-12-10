@@ -18,7 +18,7 @@ export const defaults:Record<string,Data>={
  'prompts.json':{base:{operation:'append',text:''},global:{operation:'append',text:''},sessions:{},variables:{},injectTools:true,templates:[]},
  'search.json':{sources:['duckduckgo','bing','baidu','wikipedia','github','arxiv','npm','stackexchange','hackernews'],searxng:[],timeoutMs:18000,cacheSeconds:300,proxy:'system'},
  'build.json':{repository:'',workflow:'m2.yml',branch:'hoshino/self-update',allowLocal:false},
- 'routing.json':{main:null,compact:null,approval:null,vision:null,fallback:[]},
+ 'routing.json':{main:null,compact:null,approval:null,vision:null,phases:{},fallback:[]},
  'market.json':{sources:[],hidden:[],installs:{}},
  'preferences.json':{process:'collapsed',typeDefaults:{},concurrency:2},
 };
@@ -28,12 +28,12 @@ export class Configuration {
  async reload(){
   for(const [name,fallback] of Object.entries(defaults)){
    const path=join(this.root,'config',name);await mkdir(dirname(path),{recursive:true});
-   try{const v=JSON.parse(await readFile(path,'utf8'));if(!v || typeof v!=='object' || Array.isArray(v))throw Error('Expected object');this.values.set(name,v);this.errors.delete(name);}
+   try{const v=JSON.parse(await readFile(path,'utf8'));if(!v || typeof v!=='object' || Array.isArray(v))throw Error('Expected object');this.values.set(name,name==='approval.json'?safeApprovalConfig(v):v);this.errors.delete(name);}
    catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT'){await this.write(name,fallback);}else{this.errors.set(name,'Invalid JSON; last valid configuration remains active');if(!this.values.has(name))this.values.set(name,structuredClone(fallback));}}
   }
  }
  get(name:string):Data{return this.values.get(name) ?? structuredClone(defaults[name] ?? {});}
- async write(name:string,value:Data){if(!(name in defaults))throw Error('Unknown configuration');assertPublic(value);await atomic(join(this.root,'config',name),value);this.values.set(name,value);}
+ async write(name:string,value:Data){if(!(name in defaults))throw Error('Unknown configuration');const safe=name==='approval.json'?safeApprovalConfig(value):value;assertPublic(safe);await atomic(join(this.root,'config',name),safe);this.values.set(name,safe);}
 }
 export function assertPublic(value:unknown){if(Array.isArray(value)){value.forEach(assertPublic);return;}if(value&&typeof value==='object')for(const [k,v]of Object.entries(value)){if(/^(api[_-]?key|authorization|access[_-]?token|password)$/i.test(k)&&typeof v==='string'&&!/^(KEY_|HEADER_|\$\{)/.test(v))throw Error('Import credentials through Android Keystore, not public configuration');assertPublic(v);}}
 export async function atomic(path:string,value:unknown){await mkdir(dirname(path),{recursive:true});const tmp=path+'.tmp';await writeFile(tmp,JSON.stringify(value,null,2));await rename(tmp,path);}
@@ -85,11 +85,20 @@ export function matchRule(rule:Data,action:Data):boolean{
  }
  return ['tool','prefix','regex','path','domain','app'].some(k=>rule[k]);
 }
-/** Approval levels shown in the Android quick switch. `none` is opt-in only; the shipped default stays `manual`. */
-export const APPROVAL_MODES=['manual','rules','model','auto','none'] as const;
+/** Approval levels offered to the user. Unknown legacy settings fail closed. */
+export const APPROVAL_MODES=['manual','rules','model','auto'] as const;
 export type ApprovalMode=typeof APPROVAL_MODES[number];
-/** Audit label for decisions made by the user-enabled no-approval mode. */
-export const NO_APPROVAL_APPROVER='auto-none';
+/** Convert retired or invalid modes to manual, at each supported scope. */
+export function safeApprovalConfig(raw:Data):Data{
+ const value=structuredClone(raw) as Data;
+ function safeMode(p:Data){if(!p || typeof p!=='object'||Array.isArray(p))return;
+  if(p.mode!=null&&!(APPROVAL_MODES as readonly string[]).includes(p.mode))p.mode='manual';
+  p.highRiskAsk=true;}
+ safeMode(value);
+ for(const kind of ['modes','workspaces','sessions'])
+  for(const p of Object.values(value.scopes?.[kind]??{}))safeMode(p as Data);
+ return value;
+}
 /** Approval action name android-phone uses for one irreversible phone step (bound to that step on that screen, never remembered). */
 export const PHONE_IRREVERSIBLE_TOOL='phone_irreversible';
 /** Audit-safe risk label for an approval action: no step text, typed text or screen content, only the kind and the app package. */
@@ -100,18 +109,17 @@ export function riskOf(action:Data):Data|undefined{
 }
 export type ApprovalResult={decision:'allow'|'deny'|'ask'|'model';reason:string;approver?:string};
 export function resolveApproval(policy:Data,action:Data):ApprovalResult{
- // 无审批：用户主动开启后不再弹卡，工具/文件/shell/联网/高危一律放行。
- // 只有用户自己写的 deny 规则仍然生效（那是用户自设的护栏，不是确认卡）；权限档（只读/工作区/完全访问）在 android-policy 里先于审批判定，不受影响。
- if(policy.mode==='none'){
-  for(const rule of policy.rules ?? []){if(rule?.decision!=='deny')continue;let hit=false;try{hit=matchRule(rule,action);}catch{}if(hit)return {decision:'deny',reason:String(rule.reason ?? 'Matched deny rule'),approver:'rule'};}
-  return {decision:'allow',reason:'No-approval mode enabled by the user',approver:NO_APPROVAL_APPROVER};
- }
- // 手机不可逆步骤（发送/删除/下单/提交，android-phone 的 phone_irreversible）算高危：开着「高危确认」时，自动档或 allow 规则也要逐步问一次。
- // 付款不在这里：付款步骤永远不会被送来审批（android-phone 直接交给用户，Android 侧也不接受付款授权）。
- const risky=/\b(rm|reboot|shutdown|mkfs|dd|su|pm\s+uninstall|git\s+reset|chmod)\b|self_update|self_build|plugin_install|plugin_market_(?:install|update|uninstall)/.test(String(action.command ?? '')+' '+String(action.tool ?? ''))||action.tool===PHONE_IRREVERSIBLE_TOOL||action.tool==='phone_tweak_destructive';
- if(policy.highRiskAsk!==false && risky)return {decision:'ask',reason:'High-risk confirmation is enabled'};
+ // These requests are not delegable to a model, wildcard rule or historical preference.
+ const tool=String(action.tool??'');
+ const risky=tool===PHONE_IRREVERSIBLE_TOOL||tool==='phone_tweak_destructive'||
+  /^(?:system_shell|shell|bash|exec|self_(?:build|update)|plugin_install|plugin_market_(?:install|update|uninstall)|phone_package_control|phone_component_control|phone_firewall|share_text|share_file)$/.test(tool)||
+  /\b(rm|reboot|shutdown|mkfs|dd|su|pm\s+uninstall|git\s+reset|chmod)\b/.test(String(action.command??''));
+ for(const rule of policy.rules ?? [])if(rule?.decision==='deny'&&matchRule(rule,action))
+  return {decision:'deny',reason:String(rule.reason??'Matched deny rule')};
+ if(risky)return {decision:'ask',reason:'This action requires a fresh, specific confirmation'};
+ if(!(APPROVAL_MODES as readonly string[]).includes(policy.mode??'manual'))return {decision:'ask',reason:'Retired approval setting; using manual confirmation'};
  for(const rule of policy.rules ?? [])if(matchRule(rule,action))return {decision:['allow','deny','ask'].includes(rule.decision)?rule.decision:'ask',reason:String(rule.reason ?? 'Matched rule')};
- if(policy.mode==='auto')return {decision:'allow',reason:'User selected automatic approval'};
+ if(policy.mode==='auto' && ['read','read_image','grep','glob','list','web_search','web_fetch','phone_status'].includes(tool))return {decision:'allow',reason:'Low-risk read under automatic approval'};
  if(policy.mode==='model' || policy.mode==='rules' && policy.model)return {decision:'model',reason:'Approval model'};
  return {decision:'ask',reason:'Manual approval'};
 }

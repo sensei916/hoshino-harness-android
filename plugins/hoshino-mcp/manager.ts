@@ -18,6 +18,7 @@ export interface Hooks{
  registerTools(server:Server,tools:McpTool[]):()=>void;
  /** 资源/提示词能力有无变化时通知（index 决定要不要挂通用工具）。 */
  capabilitiesChanged?():void;
+ connected?(server:Server):void;
  resourceUpdated?(server:Server,uri:string):void;
  /** OAuth 等需要持久化的秘密（App 侧 Keystore 加密存）。 */
  secret:{get(server:string,key:string):Promise<string|undefined>;put(server:string,key:string,value:string|undefined):Promise<void>};
@@ -143,6 +144,8 @@ export class Server{
     if(last)throw last;
    }
    this.attempt=0;this.status='connected';this.authUrl='';this.touch();
+   // Discovery runs while still connecting; persisted subscriptions must wait for the live session.
+   this.hooks.connected?.(this);
    this.log(`已连接（${this.kind}，协议 ${this.client?.getNegotiatedProtocolVersion?.()??''}）${this.serverInfo?.name?' · '+this.serverInfo.name+' '+(this.serverInfo.version??''):''}，工具 ${this.tools.length} 个`);
   }catch(e){
    await this.dropClient();

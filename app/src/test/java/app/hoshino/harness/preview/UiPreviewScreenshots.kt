@@ -17,6 +17,21 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assert
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,6 +74,12 @@ import app.hoshino.harness.ui.settings.SettingsHomeScreen
 import app.hoshino.harness.ui.ConfigViewModel
 import app.hoshino.harness.ui.theme.HoshinoTheme
 import app.hoshino.harness.ui.theme.ThemeMode
+import app.hoshino.harness.ui.theme.ThemeStyle
+import app.hoshino.harness.ui.theme.hoshinoBackdrop
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import app.hoshino.harness.core.ModelInfo
@@ -67,6 +88,7 @@ import app.hoshino.harness.core.Provider
 import app.hoshino.harness.core.ProviderProtocol
 import app.hoshino.harness.core.ReasoningEffort
 import app.hoshino.harness.ui.chat.ModelPickerSheet
+import app.hoshino.harness.ui.chat.ReasoningSlider
 import dev.hoshino.bridge.KernelStartLevel
 import dev.hoshino.bridge.StartupReport
 import dev.hoshino.bridge.StartupTimeline
@@ -117,15 +139,17 @@ class UiPreviewScreenshots {
         Hoshino.resetStore()
     }
 
+    private val previewStyle get() = ThemeStyle.parse(System.getProperty("hoshino.previewStyle"))
+
     private fun theme(dark: Boolean) {
         RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
-        app.getSharedPreferences("hoshino-ui", Context.MODE_PRIVATE).edit().putString("theme", if (dark) "Dark" else "Light").putString("motion", "standard").commit()
+        app.getSharedPreferences("hoshino-ui", Context.MODE_PRIVATE).edit().putString("theme", if (dark) "Dark" else "Light").putString("motion", "standard").putString("themeStyle", previewStyle.storageKey).commit()
     }
 
     private fun page(dark: Boolean, content: @Composable () -> Unit) {
         compose.setContent {
-            HoshinoTheme(mode = if (dark) ThemeMode.Dark else ThemeMode.Light) {
-                Box(Modifier.fillMaxSize().background(HoshinoTheme.colors.bg)) { content() }
+            HoshinoTheme(mode = if (dark) ThemeMode.Dark else ThemeMode.Light, style = previewStyle) {
+                Box(Modifier.fillMaxSize().hoshinoBackdrop()) { content() }
             }
         }
         settle()
@@ -298,7 +322,8 @@ class UiPreviewScreenshots {
     @Test fun settingsDark() = settings(true)
     private fun settings(dark: Boolean) {
         theme(dark)
-        page(dark) { SettingsHomeScreen(ConfigViewModel(), {}, {}) }
+        val vm = compose.runOnUiThread { androidx.lifecycle.ViewModelProvider(compose.activity)[ConfigViewModel::class.java] }
+        page(dark) { SettingsHomeScreen(vm, {}, {}) }
         shot("04-settings-home", dark)
     }
 
@@ -317,7 +342,8 @@ class UiPreviewScreenshots {
         val previous = Hoshino.client
         Hoshino.client = DshHarnessClient(app)
         try {
-            page(dark) { KernelScreen(ConfigViewModel(), {}) }
+            val vm = compose.runOnUiThread { androidx.lifecycle.ViewModelProvider(compose.activity)[ConfigViewModel::class.java] }
+            page(dark) { KernelScreen(vm, {}) }
             shot("05-kernel-startup", dark)
         } finally { Hoshino.client = previous }
     }
@@ -325,7 +351,9 @@ class UiPreviewScreenshots {
     // ---------- 7 模型选择面板（ModelPickerSheet：推理等级 Segmented + 供应商/模型列表；ModalBottomSheet 是独立窗口，整屏截图） ----------
     @Test fun modelPickerLight() = modelPicker(false)
     @Test fun modelPickerDark() = modelPicker(true)
-    private fun modelPicker(dark: Boolean) {
+    @Test fun modelPickerLensLight() = modelPicker(false, lens = true)
+    @Test fun modelPickerLensDark() = modelPicker(true, lens = true)
+    private fun modelPicker(dark: Boolean, lens: Boolean = false) {
         theme(dark)
         fun m(id: String, name: String, ctx: Int, reasoning: Boolean = true) = ModelInfo(id, name, ctx, 32_000, vision = true, reasoning = reasoning, defaultEffort = ReasoningEffort.Medium)
         val providers = listOf(
@@ -334,11 +362,119 @@ class UiPreviewScreenshots {
             Provider("deepseek", "DeepSeek", "deepseek", ProviderProtocol.OpenAICompatible, "https://api.deepseek.com", "sk-***", emptyList(), true,
                 listOf(m("deepseek-chat", "DeepSeek V3.2", 128_000, reasoning = false), m("deepseek-reasoner", "DeepSeek R1", 128_000))),
         )
+        val effort = mutableStateOf(ReasoningEffort.Medium)
         page(dark) {
-            ModelPickerSheet(providers, ModelRef("anthropic", "claude-sonnet-4-5"), ReasoningEffort.Medium, {}, {}, {}, {})
+            ModelPickerSheet(providers, ModelRef("anthropic", "claude-sonnet-4-5"), effort.value,
+                {}, { effort.value = it }, {}, {})
         }
         settle(500)
-        captureScreenRoboImage(File(out, "07-model-picker-${if (dark) "dark" else "light"}.png").path)
+        val palette = if(dark) "dark" else "light"
+        if (!lens) {
+            captureScreenRoboImage(File(out, "07-model-picker-$palette.png").path)
+            return
+        }
+        val snapshots = System.getProperty("hoshino.previewOut") != null
+        val control = compose.onNodeWithContentDescription("推理等级")
+        val bounds = control.fetchSemanticsNode().boundsInRoot
+        fun render(n: Int, label: String) {
+            if (snapshots) captureScreenRoboImage(File(out, "reasoning-$palette-%02d-$label.png".format(n)).path)
+        }
+        compose.mainClock.autoAdvance = false
+        try {
+            render(0, "rest")
+            control.performTouchInput { down(Offset(width * .337f, height * .47f)) }
+            for (i in 1..4) {
+                compose.mainClock.advanceTimeBy(48)
+                compose.waitForIdle()
+                render(i, if (i==4) "pressed" else "expanding")
+            }
+            for ((j,x) in listOf(.401f,.471f,.537f,.619f).withIndex()) {
+                control.performTouchInput { moveTo(Offset(width*x, height*.47f), delayMillis = 48) }
+                compose.mainClock.advanceTimeBy(64)
+                compose.waitForIdle()
+                render(5+j, "drag")
+            }
+            control.performTouchInput { up() }
+            for ((j,ms) in listOf(40L,48L,80L,430L).withIndex()) {
+                compose.mainClock.advanceTimeBy(ms)
+                compose.waitForIdle()
+                render(9+j, if (j==3) "released" else "retracting")
+            }
+            compose.mainClock.advanceTimeBy(320)
+            compose.waitForIdle()
+            render(13, "idle")
+            compose.runOnIdle { assertEquals(ReasoningEffort.XHigh, effort.value) }
+            // The same slider remains the semantically exposed control after release.
+            assertEquals(bounds.width, control.fetchSemanticsNode().boundsInRoot.width, .01f)
+        } finally { compose.mainClock.autoAdvance = true }
+    }
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun originalReasoningRetainsKeyboardAndDisabledSemantics() {
+        val value = mutableStateOf(ReasoningEffort.Medium)
+        val enabled = mutableStateOf(true)
+        compose.setContent {
+            HoshinoTheme(mode = ThemeMode.Light, style = ThemeStyle.Original) {
+                Box(Modifier.fillMaxSize()) {
+                    ReasoningSlider(value.value, { value.value = it }, enabled = enabled.value)
+                }
+            }
+        }
+        compose.waitForIdle()
+        val track = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus), useUnmergedTree = true).onFirst()
+        track.performSemanticsAction(SemanticsActions.RequestFocus)
+        track.performKeyInput { pressKey(Key.DirectionRight) }
+        compose.runOnIdle { assertEquals(ReasoningEffort.High, value.value) }
+        track.performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.runOnIdle { assertEquals(ReasoningEffort.Medium, value.value); enabled.value = false }
+        val passive = compose.onNodeWithContentDescription("推理等级")
+        passive.assertIsNotEnabled()
+        passive.assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetProgress))
+        passive.performTouchInput { down(Offset(width*.76f, height*.46f)); up() }
+        compose.runOnIdle { assertEquals(ReasoningEffort.Medium, value.value) }
+    }
+
+    @Test fun settingsSwitchLensDark() = settingsSwitchLens(true)
+    @Test fun settingsSwitchLensLight() = settingsSwitchLens(false)
+    private fun settingsSwitchLens(dark: Boolean) {
+        theme(dark)
+        val vm = ConfigViewModel()
+        page(dark) { SettingsHomeScreen(vm, {}, {}) }
+        val label = compose.onNodeWithText("开机与更新后预热")
+        label.performScrollTo()
+        compose.onRoot().performTouchInput {
+            swipe(Offset(width * .48f, height * .83f), Offset(width * .48f, height * .54f), durationMillis = 420L)
+        }
+        compose.waitForIdle()
+        val rowY = label.fetchSemanticsNode().boundsInRoot.center.y
+        val toggles = compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch), useUnmergedTree = true)
+        val i = toggles.fetchSemanticsNodes().withIndex().minByOrNull {
+            kotlin.math.abs(it.value.boundsInRoot.center.y - rowY)
+        }!!.index
+        val node = toggles[i]
+        val before = node.fetchSemanticsNode().config[SemanticsProperties.ToggleableState]
+        val photos = System.getProperty("hoshino.previewOut") != null
+        fun frame(n: Int, label: String) {
+            if (photos) shot("settings-switch-%02d-$label".format(n),dark)
+        }
+        compose.mainClock.autoAdvance = false
+        try {
+            frame(0,"rest-glass")
+            node.performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(272)
+            compose.waitForIdle()
+            frame(1,"held")
+            val toRight = before == ToggleableState.Off
+            node.performTouchInput { moveTo(Offset(width*(if(toRight) .95f else .06f),centerY),delayMillis = 180L) }
+            compose.mainClock.advanceTimeBy(168)
+            compose.waitForIdle()
+            frame(2,"drag")
+            node.performTouchInput { up() }
+            compose.mainClock.advanceTimeBy(620)
+            compose.waitForIdle()
+            frame(3,"settled")
+            assertTrue("The actual switch toggled once after the optical effect.", node.fetchSemanticsNode().config[SemanticsProperties.ToggleableState] != before)
+        } finally { compose.mainClock.autoAdvance = true }
     }
 
     // ---------- 6 悬浮球迷你对话卡 / 8 悬浮球（View 系统，经反射取 PhoneCapsule.Host 的视图离屏绘制） ----------
@@ -605,6 +741,48 @@ class UiPreviewScreenshots {
         theme(dark)
         page(dark) { AppearanceScreen(androidx.lifecycle.viewmodel.compose.viewModel<AppViewModel>(), {}) }
         shot("11-settings-appearance", dark)
+        if (previewStyle != ThemeStyle.Glass) return
+        // Move the thumb along the actual appearance slider, not a standalone optical demo.
+        val slider = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress), useUnmergedTree = true)[0]
+        compose.mainClock.autoAdvance = false
+        try {
+            slider.performTouchInput { down(Offset(width * .41f, centerY)); moveTo(Offset(width * .59f, centerY), delayMillis = 70L) }
+            compose.mainClock.advanceTimeBy(240)
+            compose.waitForIdle()
+            shot("11c-settings-thumb-held", dark)
+            slider.performTouchInput { up() }
+            compose.mainClock.advanceTimeBy(500)
+            compose.waitForIdle()
+            shot("11d-settings-thumb-released", dark)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun appearanceStyleSwitchAndRestore() {
+        theme(false)
+        val prefs = app.getSharedPreferences("hoshino-ui", Context.MODE_PRIVATE)
+        prefs.edit().putString("themeStyle", "original").putFloat("bodyScale", 1.12f).commit()
+        lateinit var state: AppViewModel
+        compose.setContent {
+            state = androidx.lifecycle.viewmodel.compose.viewModel<AppViewModel>()
+            val live = state.prefs.collectAsState().value
+            HoshinoTheme(mode = live.themeMode, bodyScale = live.bodyScale, style = live.themeStyle, motion = live.motion) {
+                AppearanceScreen(state, {})
+            }
+        }
+        settle(200)
+        compose.onNodeWithText(app.getString(R.string.appearance_style_glass)).performClick()
+        settle(300)
+        assertEquals(ThemeStyle.Glass, state.prefs.value.themeStyle)
+        assertEquals(ThemeStyle.Glass, AppViewModel().prefs.value.themeStyle)
+        assertEquals(ThemeMode.Light, state.prefs.value.themeMode)
+        assertEquals(1.12f, state.prefs.value.bodyScale, .001f)
+        shot("11b-selected-glass", false)
+        compose.onNodeWithText(app.getString(R.string.appearance_style_original)).performClick()
+        settle(300)
+        assertEquals(ThemeStyle.Original, state.prefs.value.themeStyle)
+        assertEquals(ThemeStyle.Original, AppViewModel().prefs.value.themeStyle)
     }
 
     @Test fun virtualScreenLight() = virtualScreen(false)

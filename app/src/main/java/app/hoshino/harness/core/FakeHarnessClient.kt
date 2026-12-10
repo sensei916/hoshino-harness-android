@@ -480,6 +480,7 @@ client.send(sessionId, "你好", emptyList(), options)
         CatalogProvider("openai", "OpenAI", ProviderProtocol.OpenAIResponses, "https://api.openai.com/v1"),
         CatalogProvider("deepseek", "DeepSeek", ProviderProtocol.OpenAICompatible, "https://api.deepseek.com"),
         CatalogProvider("openrouter", "OpenRouter", ProviderProtocol.OpenAICompatible, "https://openrouter.ai/api/v1"),
+        CatalogProvider("gemini-native", "Google Gemini（原生）", ProviderProtocol.GeminiNative, dev.hoshino.bridge.GEMINI_NATIVE_URL),
         CatalogProvider("gemini", "Google Gemini", ProviderProtocol.OpenAICompatible, "https://generativelanguage.googleapis.com/v1beta/openai"),
         CatalogProvider("moonshot", "Moonshot", ProviderProtocol.OpenAICompatible, "https://api.moonshot.cn/v1"),
         CatalogProvider("zhipu", "智谱", ProviderProtocol.OpenAICompatible, "https://open.bigmodel.cn/api/paas/v4"),
@@ -743,7 +744,7 @@ client.send(sessionId, "你好", emptyList(), options)
     override val shizuku: StateFlow<ShizukuStatus> = _shizuku.asStateFlow()
     private val _systemAccess = MutableStateFlow(SystemAccessRoute.None)
     override val systemAccess: StateFlow<SystemAccessRoute> = _systemAccess.asStateFlow()
-    override suspend fun refreshSystemAccess(): SystemAccessRoute { _systemAccess.value = SystemAccess.route(_shizuku.value == ShizukuStatus.Ready, false, false); return _systemAccess.value }
+    override suspend fun refreshSystemAccess(): SystemAccessRoute { _systemAccess.value = SystemAccess.route(_shizuku.value == ShizukuStatus.Ready); return _systemAccess.value }
 
     override suspend fun refreshShizuku() {
         delay(500)

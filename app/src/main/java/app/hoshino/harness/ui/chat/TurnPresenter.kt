@@ -99,10 +99,13 @@ class TurnPresenter {
     private var lastTurnCount = -1
     private var lastTurnKey: String? = null
     private var placement: Map<String, List<DeliveredFile>> = emptyMap()
+    private var indexedMarks: List<TurnMark>? = null
+    private var marksByGroup: Map<String, TurnMark> = emptyMap()
 
     /** 计算过的轮次数（测试/诊断用）。 */
     var turnsComputed: Long = 0; private set
     var placementsComputed: Long = 0; private set
+    internal var markIndexesComputed: Long = 0; private set
 
     fun present(state: SessionState, collapseApprovals: Boolean): List<TurnPresentation> {
         val turns = state.turns
@@ -116,16 +119,22 @@ class TurnPresenter {
         turns.lastOrNull()?.let { last -> if (cache[last] == null) cache.entries.firstOrNull { it.key.key == last.key }?.let { previousByKey[last.key] = it.value.presentation } }
         val next = IdentityHashMap<TurnItems, Entry>(turns.size * 2)
         val out = ArrayList<TurnPresentation>(turns.size)
-        // 一组可能对应多个 dsh 轮次（插话）：开始取最早，结束取最晚。
-        val marksByGroup = HashMap<String, TurnMark>(state.turnMarks.size * 2)
-        for (mark in state.turnMarks) {
-            val previous = marksByGroup[mark.groupKey]
-            marksByGroup[mark.groupKey] = if (previous == null) mark else previous.copy(
-                startedAt = minOf(previous.startedAt, mark.startedAt),
-                finishedAt = maxOf(previous.finishedAt, mark.finishedAt),
-                elapsedStart = mark.elapsedStart ?: previous.elapsedStart,
-                elapsedMs = if (previous.elapsedMs != null && mark.elapsedMs != null) previous.elapsedMs + mark.elapsedMs else null,
-            )
+        // Token streaming replaces items, not immutable history marks. Rebuild only when that snapshot changes.
+        if (indexedMarks !== state.turnMarks) {
+            // 一组可能对应多个 dsh 轮次（插话）：开始取最早，结束取最晚。
+            val index = HashMap<String, TurnMark>(state.turnMarks.size * 2)
+            for (mark in state.turnMarks) {
+                val previous = index[mark.groupKey]
+                index[mark.groupKey] = if (previous == null) mark else previous.copy(
+                    startedAt = minOf(previous.startedAt, mark.startedAt),
+                    finishedAt = maxOf(previous.finishedAt, mark.finishedAt),
+                    elapsedStart = mark.elapsedStart ?: previous.elapsedStart,
+                    elapsedMs = if (previous.elapsedMs != null && mark.elapsedMs != null) previous.elapsedMs + mark.elapsedMs else null,
+                )
+            }
+            marksByGroup = index
+            indexedMarks = state.turnMarks
+            markIndexesComputed++
         }
         val lastKey = turns.lastOrNull()?.key
         for (group in turns) {
@@ -265,4 +274,28 @@ fun flattenRowsReversed(turns: List<TurnPresentation>): List<ChatRow> {
     val out = ArrayList<ChatRow>(turns.sumOf { it.rows.size })
     for (t in turns.indices.reversed()) { val rows = turns[t].rows; for (r in rows.indices.reversed()) out.add(rows[r]) }
     return out
+}
+
+
+internal data class TurnJump(val listIndex: Int, val turnNumber: Int)
+internal const val MAX_TURN_JUMPS = 24
+
+/** Chronological guides over reverse-layout message rows. Sampling affects only the rail, never the conversation. */
+internal fun turnJumps(rows: List<ChatRow>, maxVisible: Int): List<TurnJump> {
+    val count = rows.count { it is ChatRow.UserRow }
+    val size = minOf(count, maxVisible, MAX_TURN_JUMPS)
+    if (size < 3) return emptyList()
+    val out = ArrayList<TurnJump>(size)
+    var number = count
+    for (i in rows.indices) {
+        if (rows[i] !is ChatRow.UserRow) continue
+        // Pick both ends and evenly spaced positions. Long multiplication also avoids overflow.
+        val latestOffset = (out.size.toLong() * (count - 1) / (size - 1)).toInt()
+        if (count - number == latestOffset) {
+            out.add(TurnJump(i + 1, number)) // +1 for the bottom LazyColumn spacer
+            if (out.size == size) break
+        }
+        number--
+    }
+    return out.asReversed()
 }

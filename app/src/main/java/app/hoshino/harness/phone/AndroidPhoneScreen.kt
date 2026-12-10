@@ -3,6 +3,7 @@ package app.hoshino.harness.phone
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Display
@@ -494,8 +495,10 @@ class AndroidPhoneScreen(
     }
 
     private fun pressEnter(field: AccessibilityNodeInfo) {
-        val ime = AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
-        if (!field.performAction(ime)) key(KeyEvent.KEYCODE_ENTER)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        ) return
+        key(KeyEvent.KEYCODE_ENTER)
     }
 
     private suspend fun pollUntil(capMs: Long, done: () -> Boolean) {

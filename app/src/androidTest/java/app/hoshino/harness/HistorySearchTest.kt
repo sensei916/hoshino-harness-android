@@ -1,6 +1,8 @@
 package app.hoshino.harness
 
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -54,7 +56,9 @@ class HistorySearchTest {
                 assertTrue(runBlocking{probe.searchSessions(marker)}.items.any{it.sessionId==sid && it.snippet.contains(marker)})
                 val searched=AtomicBoolean();var opened:String?=null
                 scenario.onActivity{activity->activity.setContent{HoshinoTheme{
-                    Sidebar(probe.sessions.value,probe.workspaces.value,null,false,{}, {opened=it}, {}, {_,_->}, {_,_->}, {},onSearchSessions={query->probe.searchSessions(query).also{searched.set(true)}})
+                    val sessions by probe.sessions.collectAsStateWithLifecycle()
+                    val workspaces by probe.workspaces.collectAsStateWithLifecycle()
+                    Sidebar(sessions,workspaces,null,false,{}, {opened=it}, {}, {_,_->}, {_,_->}, {},onSearchSessions={query->probe.searchSessions(query).also{searched.set(true)}})
                 }}}
                 ui.onNode(hasSetTextAction()).performScrollTo().performTextReplacement(marker)
                 ui.waitUntil(10000){searched.get()}

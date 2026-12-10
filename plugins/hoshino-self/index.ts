@@ -1,4 +1,5 @@
 import type {} from '../hoshino-workflows/index.js';
+import type {} from '../hoshino-workspace-dav/index.js';
 import type { Context } from '../../node-host/src/platform.js';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { mkdir, readFile, writeFile, readdir, cp, rm, rename, lstat, realpath } from 'node:fs/promises';
@@ -59,6 +60,8 @@ export async function apply(ctx: Context): Promise<void> {
   }
   const invoke=async(action:string,request:Record<string,unknown>):Promise<Json> => {
     switch(action) {
+      case 'workspace-dav-start': case 'workspace-dav-stop': case 'workspace-dav-export':
+        return ctx.get('workspaceDav')?.invoke(action,request) ?? Promise.reject(Error('Workspace sharing unavailable'));
       case 'inspect': {
         const manifest=await readJson(join(root,'self','manifest.json'),{});
         const plugins=(await readdir(join(root,'plugins'),{withFileTypes:true})).filter(e=>e.isDirectory()).map(e=>({id:e.name,enabled:fibers.has(e.name),invalid:invalid.has(e.name)}));

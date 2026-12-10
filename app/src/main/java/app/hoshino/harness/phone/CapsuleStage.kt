@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.MotionEvent
+import app.hoshino.harness.appearance.GlassViewLight
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -24,7 +25,9 @@ import kotlin.math.roundToInt
  * 被这个轮廓裁剪。形变、拖动、缩放时只改轮廓（RenderNode 属性）、子视图位移和布局尺寸，永不逐帧 updateViewLayout。
  */
 @SuppressLint("ViewConstructor")
-class CapsuleShell(context: Context, private val st: CapsuleStyle) : FrameLayout(context) {
+class CapsuleShell(
+    context: Context, private val st: CapsuleStyle, private val glass: CapsuleGlass? = null,
+) : FrameLayout(context) {
     private val dp = context.resources.displayMetrics.density
     /** 当前形状（本视图坐标）。 */
     var shape: Box = Box(0f, 0f, 0f, 0f); private set
@@ -33,6 +36,14 @@ class CapsuleShell(context: Context, private val st: CapsuleStyle) : FrameLayout
     private var label: String? = null
     private var labelAlpha = 0f
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    // Observe without intercepting the existing child/button/drag/voice gesture.
+    private val optical = GlassViewLight(this) { glass?.lightingEnabled() == true }
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        optical.observe(event)
+        return super.dispatchTouchEvent(event)
+    }
+    override fun onDetachedFromWindow() { optical.reset(); super.onDetachedFromWindow() }
+    private val lens = CapsuleLens()
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = maxOf(1f, dp / 2f) }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
     private val rect = RectF()
@@ -67,8 +78,13 @@ class CapsuleShell(context: Context, private val st: CapsuleStyle) : FrameLayout
         rect.set(shape.l, shape.t, shape.r, shape.b)
         // 软件画布（截图）不执行 outline 裁剪：只有这时补一次 clipPath；硬件加速下只靠 outline 裁一次。
         val save = if (!canvas.isHardwareAccelerated) canvas.save().also { clip.reset(); clip.addRoundRect(rect, radius, radius, Path.Direction.CW); canvas.clipPath(clip) } else -1
-        fillPaint.color = fillColor
+        val glassActive = glass?.lightingEnabled() == true
+        // Keep the existing readable matte even during the ball-to-panel morph.
+        // The lens draws its own perimeter; it never samples the live viewport or body.
+        val color = fillColor
+        fillPaint.color = color
         canvas.drawRoundRect(rect, radius, radius, fillPaint)
+        if (glassActive) lens.draw(canvas, rect, radius, color, oval = false, alpha = color ushr 24, aim = optical.aim(canvas, rect), rimWidthPx = 6f * dp)
         super.dispatchDraw(canvas)
         // 一圈极淡描边，画在形状内侧（半线宽内缩），与轮廓同心，不会被裁成半条。
         val h = strokePaint.strokeWidth / 2f

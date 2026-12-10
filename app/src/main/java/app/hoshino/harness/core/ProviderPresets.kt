@@ -9,6 +9,7 @@ internal val providerPresets = listOf(
     compatible("openai", "OpenAI", "https://api.openai.com/v1"),
     compatible("deepseek", "DeepSeek", "https://api.deepseek.com/v1"),
     compatible("openrouter", "OpenRouter", "https://openrouter.ai/api/v1"),
+    CatalogProvider("gemini-native", "Google Gemini（原生）", ProviderProtocol.GeminiNative, dev.hoshino.bridge.GEMINI_NATIVE_URL),
     compatible("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
     compatible("qwen-cn", "阿里云百炼", "https://dashscope.aliyuncs.com/compatible-mode/v1"),
     compatible("qwen-sg", "Qwen Model Studio (Singapore)", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"),

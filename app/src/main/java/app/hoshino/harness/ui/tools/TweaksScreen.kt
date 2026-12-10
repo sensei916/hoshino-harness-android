@@ -1,5 +1,6 @@
 package app.hoshino.harness.ui.tools
 
+import app.hoshino.harness.ui.appGlassOnly
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -92,6 +93,12 @@ private enum class Tab(val label: String) { Apps("应用管理"), System("系统
 @Composable
 fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
     val context = LocalContext.current
+    var auditPackage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    auditPackage?.let { pkg ->
+        androidx.activity.compose.BackHandler { auditPackage = null }
+        DeviceSecurityAuditScreen(pkg) { auditPackage = null }
+        return
+    }
     val c = HoshinoTheme.colors
     val scope = rememberCoroutineScope()
     val channel by PhoneServices.of(context).channel.collectAsState()
@@ -190,7 +197,7 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
     }
 
     PageScaffold("玩机工具箱", onBack, subtitle = if (ready) "通道：${channel.name}（shell 权限，免 root）" else "系统通道未就绪", scrollable = false, actions = {
-        Box(Modifier.clickable { reload++ }.padding(12.dp)) { Text("刷新", color = c.accent, style = HoshinoTheme.type.caption) }
+        Box(Modifier.appGlassOnly(app.hoshino.harness.ui.theme.HoshinoShapes.pill).clickable { reload++ }.padding(12.dp)) { Text("刷新", color = c.accent, style = HoshinoTheme.type.caption) }
     }) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Segmented(Tab.entries, tab, { it.label }, { tab = it }, Modifier.fillMaxWidth())
@@ -201,11 +208,13 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
         message?.let { m ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(m, style = HoshinoTheme.type.caption, color = c.text2, modifier = Modifier.weight(1f))
-                Text("知道了", color = c.accent, style = HoshinoTheme.type.caption, modifier = Modifier.clickable { message = null }.padding(8.dp))
+                Text("知道了", color = c.accent, style = HoshinoTheme.type.caption, modifier = Modifier.appGlassOnly(app.hoshino.harness.ui.theme.HoshinoShapes.pill).clickable { message = null }.padding(8.dp))
             }
         }
         when (tab) {
             Tab.Apps -> {
+                ListRow("本机体检", subtitle = "查看补丁、单个应用权限和配置标记，无需系统通道", icon = HIcons.Shield,
+                    showChevron = true, onClick = { auditPackage = context.packageName })
                 PackageInspectionRow()
                 ListRow("本地应用防火墙", subtitle = "按应用拦截 Wi-Fi、蜂窝数据或息屏流量", icon = HIcons.Shield,
                     showChevron = true, onClick = { showFirewall = true })
@@ -296,6 +305,10 @@ fun TweaksScreen(onBack: () -> Unit, onSetup: () -> Unit) {
                         manageAccess = a
                     })
                 }
+                if (a.installed) ListRow("只读权限预览", subtitle = "无需系统通道；回到此页重新读取", icon = HIcons.Shield, showChevron = true, onClick = {
+                    sheetApp = null
+                    auditPackage = a.pkg
+                })
                 if (a.installed) ListRow("组件和安全检查", icon = HIcons.Shield, showChevron = true, onClick = {
                     componentPackage = a.pkg
                     sheetApp = null
@@ -368,7 +381,7 @@ private fun matches(a: TweakApp, f: AppFilter, auto: List<String>) = when (f) {
 private fun AppRow(a: TweakApp, checked: Boolean, auto: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val c = HoshinoTheme.colors
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().appGlassOnly(app.hoshino.harness.ui.theme.HoshinoShapes.card).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (checked) { HCheckbox(true, { onLongClick() }); Spacer(Modifier.width(8.dp)) }

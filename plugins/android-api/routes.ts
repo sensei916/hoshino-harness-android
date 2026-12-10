@@ -1,15 +1,16 @@
 import type { Provider } from '../../node-host/src/platform.js';
+import { defaultReasoning, modelFamily, modelProfile } from './model-profile.js';
 import { providerBaseURL } from './provider-config.js';
 import type { SearchMode, SearchRoute } from './hosted-search.js';
 
 /** Suffix of the extra Responses route for an OpenAI-compatible provider whose models search through Responses. */
 export const RESPONSES_ROUTE_SUFFIX = '--responses';
 type ModelMeta = NonNullable<NonNullable<Provider['metadata']>['models']>[number];
-const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+const LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 /** Reasoning levels a model offers, as pi-ai efforts (key = selectable level, value = wire spelling). */
-export function reasoningEfforts(p: Provider, model: ModelMeta | undefined, responses: boolean): Record<string, string | null> | undefined {
-  const reasoning = model?.reasoning ?? p.type === 'anthropic';
+export function reasoningEfforts(p: Provider, model: ModelMeta | undefined, responses: boolean, id = model?.id ?? ''): Record<string, string | null> | undefined {
+  const reasoning = model?.reasoning ?? (Boolean(model?.reasoningLevels?.length) || defaultReasoning(p, id));
   if (!reasoning) return undefined;
   const levels = model?.reasoningLevels?.map(l => l.toLowerCase());
   if (levels?.length) {
@@ -17,27 +18,37 @@ export function reasoningEfforts(p: Provider, model: ModelMeta | undefined, resp
     for (const level of LEVELS) if (levels.includes(level)) efforts[level] = level;
     return efforts;
   }
-  // No declared levels: the long-standing set. xhigh is offered as its own level only on Responses routes; elsewhere it
-  // is the strongest level that protocol already accepts.
-  return { off: null, low: 'low', medium: 'medium', high: 'high', xhigh: responses ? 'xhigh' : 'high', max: 'max' };
+  // Do not alias xhigh to high. A gateway may still reject an unadvertised level;
+  // surface that rejection rather than silently resending with a weaker effort.
+  const base = { off: null, low: 'low', medium: 'medium', high: 'high',
+    ...(model?.defaultEffort?.toLowerCase() === 'max' || /^gpt-6(?:[-.]|$)/i.test(id.split('/').at(-1)!) ? { max: 'max' } : {}) };
+  const nativeHigh = modelFamily(p.baseURL, id) === 'openai' && /^(?:gpt-6|gpt-5\.[1245])(?:[-.]|$)/i.test(id.split('/').at(-1)!);
+  return (responses || p.type === 'openai-compatible') && nativeHigh ? { ...base, xhigh: 'xhigh' } : base;
 }
 
 function modelEntry(p: Provider, id: string, responses: boolean) {
   const model = p.metadata?.models?.find(m => m.id === id);
-  const efforts = reasoningEfforts(p, model, responses);
-  const host = new URL(p.baseURL).hostname.toLowerCase();
-  const idSuffix = id.split('/').at(-1) ?? id;
+  const efforts = reasoningEfforts(p, model, responses, id);
+  const family = modelFamily(p.baseURL, id);
   const completionCompat = p.type === 'openai-compatible' && !responses;
-  const thirdPartyThinking = completionCompat && /^glm-/i.test(idSuffix) && /^(?:api\.|open\.)?(?:bigmodel\.cn|z\.ai)$/.test(host) ? 'zai' :
-    completionCompat && /^(qwen|qwq)/i.test(idSuffix) && /^dashscope(?:-intl)?\.aliyuncs\.com$/.test(host) ? 'qwen' : undefined;
+  const profile = modelProfile(p, id, p.type === 'openai-codex' ? 'chatgpt' : responses ? 'responses' :
+    p.type === 'gemini-native' ? 'gemini-native' : p.type === 'anthropic' ? 'anthropic' : 'chat');
+  // Model name is evidence of family, not all features of the relay. Only turn on
+  // specialized wire fields for recognized reasoning models or explicit user metadata.
+  const thoughtFormat = completionCompat && efforts
+    ? family === 'deepseek' ? 'deepseek' : family === 'glm' ? 'zai' : family === 'qwen' ? 'qwen' : undefined
+    : undefined;
   return {
-    id, input: model?.vision ? ['text', 'image'] : ['text'],
+    id, input: profile.vision ? ['text', 'image'] : ['text'],
     ...(efforts ? { reasoningEfforts: efforts } : {}),
     ...(p.type === 'anthropic' && (model?.defaultEffort?.toLowerCase() === 'max' || /^deepseek(?:[-_.]|$)/i.test(id)) ? { compat: { forceAdaptiveThinking: true } } :
-      p.type === 'openai-compatible' && !responses && /^deepseek(?:[-_.]|$)/i.test(id) ? { compat: { thinkingFormat: 'deepseek', supportsReasoningEffort: true, maxTokensField: 'max_tokens' } } :
-      thirdPartyThinking ? { compat: { thinkingFormat: thirdPartyThinking, maxTokensField: 'max_tokens' } } :
+      thoughtFormat ? { compat: { thinkingFormat: thoughtFormat, ...(thoughtFormat === 'deepseek' ? { supportsReasoningEffort: true } : {}), maxTokensField: 'max_tokens' } } :
+      completionCompat && family === 'openai' && efforts ? { compat: { supportsReasoningEffort: true, maxTokensField: 'max_completion_tokens' } } :
+      completionCompat && model?.reasoning === true && efforts && (family === 'generic' || family === 'local') ? { compat: { supportsReasoningEffort: true } } :
       responses && p.type === 'openai-codex' ? { compat: { supportsMaxOutputTokens: false } } : {}),
-    contextWindow: model?.contextLength ?? 128000, maxTokens: model?.maxOutput ?? 4096,
+    contextWindow: model?.contextLength && model.contextLength > 0 ? model.contextLength : 128000,
+    maxTokens: profile.maxOutput,
+
   };
 }
 
@@ -59,18 +70,26 @@ export function buildProviderRoutes(providers: Provider[]): { map: Record<string
   for (const p of providers) {
     if (!/^[a-z][a-z0-9-]*$/.test(p.id) || !p.models.length) throw new Error('Invalid provider configuration');
     const chatgpt = p.type === 'openai-codex';
+    const responseRoute = chatgpt || p.type === 'openai-responses';
+    const gemini = p.type === 'gemini-native';
+    if (gemini && p.id !== 'google') throw new Error('Native Gemini uses the installed google catalog route');
+    if (gemini && p.models.some(id => !/^[A-Za-z0-9][A-Za-z0-9._-]{0,511}$/.test(id))) {
+      throw new Error('Invalid Gemini model ID; use an unprefixed model ID');
+    }
     const base = chatgpt ? p.baseURL.replace(/\/+$/, '') : providerBaseURL(p.type, p.baseURL);
     const common = { apiKeyEnv: p.apiKey, headers: p.headers ?? {}, displayName: p.metadata?.name ?? p.id, retryPolicy: { mode: 'normal', maxRetries: 0 } };
     map[p.id] = {
       ...common,
-      api: chatgpt ? 'openai-responses' : p.type === 'anthropic' ? 'anthropic-messages' : 'openai-completions',
+      // The installed google catalog owns the native API. Pinned DSH does not permit declaring it explicitly.
+      ...(gemini ? {} : { api: responseRoute ? 'openai-responses' : p.type === 'anthropic' ? 'anthropic-messages' : 'openai-completions' }),
       baseURL: base,
-      models: p.models.map(id => modelEntry(p, id, chatgpt)),
+      models: p.models.map(id => modelEntry(p, id, responseRoute)),
       // Only session/selectModel's explicit effort may enable thinking.
       ...(p.type === 'anthropic' ? { thinkingBudgets: { low: 1024, medium: 2048, high: 3072 } } : {}),
     };
-    const models = Object.fromEntries(p.models.map(id => { const m = p.metadata?.models?.find(x => x.id === id); return [id, { mode: searchMode(m), method: m?.webSearchMethod || undefined }]; }));
-    search.push({ route: p.id, provider: p.id, kind: chatgpt ? 'chatgpt' : p.type === 'anthropic' ? 'anthropic' : 'chat', base, models });
+    if (gemini) continue; // The OpenAI/Anthropic hosted-search wrapper does not speak native Gemini.
+    const models = Object.fromEntries(p.models.map(id => { const m = p.metadata?.models?.find(x => x.id === id); return [id, { mode: searchMode(m), method: m?.webSearchMethod || undefined, ...(p.type === "openai-responses" ? { autoProbe: false } : {}) }]; }));
+    search.push({ route: p.id, provider: p.id, kind: chatgpt ? 'chatgpt' : responseRoute ? 'responses' : p.type === 'anthropic' ? 'anthropic' : 'chat', base, models });
     if (p.type === 'openai-compatible') {
       const viaResponses = p.models.filter(id => { const m = p.metadata?.models?.find(x => x.id === id); return searchMode(m) !== 'off' && (m?.webSearchMethod ?? '').startsWith('responses:'); });
       if (viaResponses.length) {

@@ -1,3 +1,4 @@
+import type {} from '../hoshino-workflows/index.js';
 import {defineTool} from '@deepseek-ai/dsh-tools';
 import type {Context} from '../../node-host/src/platform.js';
 import {createServer,type Server as HttpServer} from 'node:http';
@@ -42,9 +43,9 @@ export async function apply(ctx:Context){
  let disposed=false;
  const viewControl=new ViewportControl();
  const resourceRules=new ResourceTriggers(join(dir,'resource-triggers.json'));
- const applyRules=()=>{for(const server of servers.values()){
+ const applyRules=(server:Server)=>{
   void resourceRules.activate(server).catch(()=>server.log('无法恢复资源触发规则'));
- }};
+ };
  const onResourceUpdate=(server:Server,uri:string)=>{
   try {
    const rule=resourceRules.reserve(server.name,uri,Date.now());
@@ -117,6 +118,12 @@ export async function apply(ctx:Context){
     const result=await life(server).run(run) as Data;
     const rendered=renderContent(result);
     if(rendered.isError)throw Error(rendered.text.slice(0,4000));
+    const workflow=exec?.callId?ctx.get('hoshinoWorkflows')?.currentStep(exec.agent?.id,id,exec.callId):undefined;
+    if (workflow && result.structuredContent != null) {
+      const structured=JSON.stringify(result.structuredContent);
+      if (Buffer.byteLength(structured)>96_000) throw Error('MCP 返回的结构化数据太大，未继续执行流程');
+      return structured;
+    }
     await rememberPreview(server,id,result.content);
     return rendered.text;
    }) as any;
@@ -129,7 +136,7 @@ export async function apply(ctx:Context){
   }
   return ()=>{for(const r of releases.splice(0))try{r();}catch{}};
  };
- const hooks={registerTools,capabilitiesChanged:()=>{syncGeneric();applyRules();},resourceUpdated:onResourceUpdate,secret,registry,oauthPort:OAUTH_PORT,clientVersion:'0.2.1-m2.31',
+ const hooks={registerTools,capabilitiesChanged:()=>{syncGeneric();for(const server of servers.values())applyRules(server);},connected:applyRules,resourceUpdated:onResourceUpdate,secret,registry,oauthPort:OAUTH_PORT,clientVersion:'0.2.1-m2.31',
   openUrl:async(url:string)=>{await bridge.call('mcp-open-url',{url});},
   pids:({add,remove}:{add?:number;remove?:number})=>{if(add)pids[add]=cmdline(add);if(remove)delete pids[remove];savePids();},
   killDescendants:(pid:number)=>{for(const c of descendants(pid))kill(c);}};

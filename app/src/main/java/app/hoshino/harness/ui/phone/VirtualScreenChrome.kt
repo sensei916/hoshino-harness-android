@@ -6,9 +6,19 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -16,17 +26,60 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.hoshino.harness.phone.CapsuleStyle
 import app.hoshino.harness.phone.OverlayMotion
 import app.hoshino.harness.phone.PhoneTaskState
+import app.hoshino.harness.appearance.LiquidSurface
 import app.hoshino.harness.ui.theme.HoshinoColors
 import app.hoshino.harness.ui.theme.HoshinoMotion
 import app.hoshino.harness.ui.theme.MotionLevel
+import app.hoshino.harness.ui.theme.HoshinoTheme
+import app.hoshino.harness.ui.theme.chromeGlass
+
+/** One independent shell for the app-owned controls. The view and all hit areas are separate. */
+@Composable
+internal fun VirtualChromeGroup(
+    modifier: Modifier = Modifier,
+    shape: Shape,
+    verticalInset: Dp = 0.dp,
+    content: @Composable () -> Unit,
+) {
+    val motion = HoshinoTheme.motion
+    val allowed = HoshinoTheme.allowsLiquid(LiquidSurface.VirtualControlChrome) && motion.enabled
+    var pressed by remember { mutableStateOf(false) }
+    val pulse by animateFloatAsState(
+        if (allowed && pressed) 1f else 0f,
+        HoshinoMotion.spring(motion, stiffness = 256f, damping = if (motion == MotionLevel.Subtle) .92f else .60f),
+        label = "virtual control glass spring",
+    )
+    val observation = if (allowed) Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            try {
+                pressed = true
+                do { val event = awaitPointerEvent(PointerEventPass.Initial) } while (event.changes.any { it.pressed })
+            } finally { pressed = false }
+        }
+    } else Modifier
+    Box(modifier.then(observation)) {
+        if (allowed) Spacer(Modifier.matchParentSize().padding(vertical = verticalInset)
+            .graphicsLayer {
+                val p = pulse.coerceIn(0f, 1.15f)
+                scaleX = 1f + .010f * p
+                scaleY = 1f + .022f * p
+            }.chromeGlass(LiquidSurface.VirtualControlChrome, shape, strength = .73f))
+        content()
+    }
+}
 
 /**
  * m2.25 虚拟屏三处界面（悬浮卡、对话小窗、虚拟屏页）共用的外观与过渡：同一个画面圆角、同一种接管描边、同一个缩放把手、

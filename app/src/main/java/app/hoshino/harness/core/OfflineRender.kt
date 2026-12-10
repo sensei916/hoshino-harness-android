@@ -1,6 +1,7 @@
 package app.hoshino.harness.core
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
@@ -17,7 +18,7 @@ import androidx.webkit.WebViewAssetLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
@@ -32,6 +33,10 @@ internal object OfflineRender {
     private const val ORIGIN = "https://appassets.androidplatform.net"
     private const val DOCUMENT = "/preview/document"
     private const val MAX_BYTES = 2 * 1024 * 1024
+    internal data class Viewport(val name: String, val width: Int, val height: Int)
+    internal val responsiveViewports = listOf(Viewport("phone", 390, 844), Viewport("desktop", 1280, 800))
+    internal data class Geometry(val findings: List<String>, val cssWidth: Int? = null, val cssHeight: Int? = null)
+    private data class Frame(val image: Bitmap?, val geometry: Geometry)
 
     suspend fun inspect(context: Context, file: File, args: JSONObject): JSONObject {
         val snapshot = withContext(Dispatchers.IO) {
@@ -50,35 +55,62 @@ internal object OfflineRender {
         }
         val isSvg = file.extension.equals("svg", ignoreCase = true)
         val checks = if (isSvg) inspectSvg(snapshot.toString(Charsets.UTF_8)) else emptyList()
-        val width = args.optInt("width", 800).coerceIn(240, 1024)
-        val height = args.optInt("height", 600).coerceIn(240, 1024)
+        val screenshot = args.optBoolean("screenshot", true)
+        val vision = screenshot && args.optBoolean("vision", false)
+        if (args.optBoolean("responsive", false)) {
+            val density = Configuration(context.resources.configuration).apply { densityDpi = 160 }
+            val cssContext = context.createConfigurationContext(density)
+            val views = JSONObject()
+            for ((index, view) in responsiveViewports.withIndex()) {
+                views.put(view.name, inspectView(cssContext, snapshot, isSvg, checks, view, screenshot, vision && index == 0, probeWithoutImage = true))
+            }
+            return JSONObject().put("views", views)
+        }
+        val view = Viewport("custom", args.optInt("width", 800).coerceIn(240, 1024), args.optInt("height", 600).coerceIn(240, 1024))
+        return inspectView(context, snapshot, isSvg, checks, view, screenshot, vision, probeWithoutImage = false)
+    }
+
+    private suspend fun inspectView(
+        context: Context, bytes: ByteArray, isSvg: Boolean, checks: List<String>, view: Viewport,
+        screenshot: Boolean, vision: Boolean, probeWithoutImage: Boolean,
+    ): JSONObject {
         val findings = checks.toMutableList()
-        val result = JSONObject().put("width", width).put("height", height)
-        if (!args.optBoolean("screenshot", true) || "SVG_INVALID" in checks) return result.put("findings", JSONArray(findings))
-        // A crashed renderer is rebuilt once with a fresh WebView; a second crash is reported as a finding, not thrown.
+        val result = JSONObject().put("width", view.width).put("height", view.height)
+        fun finish() = result.put("findings", JSONArray(findings))
+        if ((!screenshot && (!probeWithoutImage || isSvg)) || "SVG_INVALID" in checks) return finish()
+        // Retry a renderer crash once, but don't turn a timeout into a green check.
         val rendered = try {
-            render(context, snapshot, isSvg, width, height)
+            render(context, bytes, isSvg, view.width, view.height, screenshot)
         } catch (gone: RenderGone) {
             try {
-                render(context, snapshot, isSvg, width, height).also { findings.add("RENDER_PROCESS_RECOVERED") }
+                render(context, bytes, isSvg, view.width, view.height, screenshot)?.also { findings.add("RENDER_PROCESS_RECOVERED") }
             } catch (again: RenderGone) {
                 findings.add("RENDER_PROCESS_GONE")
-                return result.put("findings", JSONArray(findings))
+                return finish()
             }
         }
-        val image = rendered.first
-        findings.addAll(rendered.second)
-        result.put("findings", JSONArray(findings))
+        if (rendered == null) {
+            findings.add("RENDER_TIMEOUT")
+            return finish()
+        }
+        val geometry = rendered.geometry
+        findings.addAll(geometry.findings)
+        geometry.cssWidth?.let { result.put("cssWidth", it) }
+        geometry.cssHeight?.let { result.put("cssHeight", it) }
+        if (probeWithoutImage && !isSvg && (geometry.cssWidth != view.width || geometry.cssHeight != view.height)) {
+            findings.add("HTML_VIEWPORT_MISMATCH")
+        }
+        val image = rendered.image ?: return finish()
         try {
-            if (args.optBoolean("vision", false)) {
-                val key = sha256(snapshot)
-                if (!visionReviewed.add(key)) findings.add("VISION_REVIEW_USED").also { result.put("findings", JSONArray(findings)) }
+            if (vision) {
+                val key = sha256(bytes)
+                if (!visionReviewed.add(key)) findings.add("VISION_REVIEW_USED")
                 else withContext(Dispatchers.IO) {
                     val dir = File(context.filesDir, "workspace/web-captures").apply { mkdirs() }
                     val jpg = File(dir, "vision-${UUID.randomUUID()}.jpg")
-                    val bytes = visionJpeg(image)
-                    if (bytes == null) findings.add("VISION_TOO_LARGE").also { result.put("findings", JSONArray(findings)) }
-                    else { jpg.writeBytes(bytes); result.put("visionImage", "/root/workspace/web-captures/${jpg.name}").put("visionBytes", bytes.size) }
+                    val encoded = visionJpeg(image)
+                    if (encoded == null) findings.add("VISION_TOO_LARGE")
+                    else { jpg.writeBytes(encoded); result.put("visionImage", "/root/workspace/web-captures/${jpg.name}").put("visionBytes", encoded.size) }
                 }
             }
             val path = withContext(Dispatchers.IO) {
@@ -92,7 +124,7 @@ internal object OfflineRender {
                     throw failure
                 }
             }
-            return result.put("screenshot", path)
+            return finish().put("screenshot", path)
         } finally {
             image.recycle()
         }
@@ -139,17 +171,20 @@ internal object OfflineRender {
         "if((s.overflow==='hidden'||s.overflowX==='hidden'||s.textOverflow==='ellipsis')&&(e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1)&&e.children.length===0&&e.textContent.trim())t++;" +
         "if(e.tagName==='IMG'&&(!e.complete||e.naturalWidth===0))im++;}" +
         "if(n)c.push('HTML_ELEMENT_OFFSCREEN:'+n);if(t)c.push('HTML_TEXT_CLIPPED:'+t);if(im)c.push('HTML_IMAGE_BROKEN:'+im);" +
-        "if(b&&!b.innerText.trim()&&!document.querySelector('svg,img,canvas'))c.push('HTML_BLANK');return JSON.stringify(c);})()"
+        "if(b&&!b.innerText.trim()&&!document.querySelector('svg,img,canvas'))c.push('HTML_BLANK');" +
+        "return JSON.stringify({findings:c,cssWidth:innerWidth,cssHeight:innerHeight});})()"
 
-    internal fun parseProbe(raw: String?): List<String> = runCatching {
-        val inner = org.json.JSONTokener(raw ?: "null").nextValue() as? String ?: return emptyList()
-        val array = JSONArray(inner)
-        (0 until array.length()).map { array.getString(it) }.filter { Regex("^HTML_[A-Z_]+(:\\d+)?$").matches(it) }
-    }.getOrElse { listOf("HTML_PROBE_FAILED") }
+    internal fun parseGeometry(raw: String?): Geometry = runCatching {
+        val inner = org.json.JSONTokener(raw ?: "null").nextValue() as? String ?: return Geometry(listOf("HTML_PROBE_FAILED"))
+        val data = JSONObject(inner)
+        val array = data.getJSONArray("findings")
+        val codes = (0 until array.length()).map { array.getString(it) }.filter { Regex("^HTML_[A-Z_]+(:[0-9]+)?$").matches(it) }
+        Geometry(codes, data.getInt("cssWidth").takeIf { it > 0 }, data.getInt("cssHeight").takeIf { it > 0 })
+    }.getOrElse { Geometry(listOf("HTML_PROBE_FAILED")) }
 
-    private suspend fun render(context: Context, bytes: ByteArray, svg: Boolean, width: Int, height: Int): Pair<Bitmap, List<String>> =
+    private suspend fun render(context: Context, bytes: ByteArray, svg: Boolean, width: Int, height: Int, screenshot: Boolean): Frame? =
         withContext(Dispatchers.Main) {
-            withTimeout(12_000) {
+            withTimeoutOrNull(12_000) {
                 suspendCancellableCoroutine { continuation ->
                     val view = WebView(context)
                     val frame = "$ORIGIN$DOCUMENT"
@@ -189,7 +224,16 @@ internal object OfflineRender {
 
                         override fun onPageFinished(view: WebView, url: String) {
                             if (closed || url != frame) return
-                            var probe: List<String> = emptyList()
+                            var probe = Geometry(emptyList())
+                            if (!screenshot && !svg) {
+                                view.evaluateJavascript(HTML_PROBE) { raw ->
+                                    if (closed || !continuation.isActive) return@evaluateJavascript
+                                    val geometry = parseGeometry(raw)
+                                    cleanup()
+                                    continuation.resume(Frame(null, geometry))
+                                }
+                                return
+                            }
                             val snapshot = { view.postVisualStateCallback(1, object : WebView.VisualStateCallback() {
                                 override fun onComplete(requestId: Long) {
                                     if (closed || !continuation.isActive) return
@@ -203,10 +247,10 @@ internal object OfflineRender {
                                         return
                                     }
                                     cleanup()
-                                    continuation.resume(image to probe) { _, value, _ -> value.first.recycle() }
+                                    continuation.resume(Frame(image, probe)) { _, value, _ -> value.image?.recycle() }
                                 }
                             }) }
-                            if (svg) snapshot() else view.evaluateJavascript(HTML_PROBE) { raw -> probe = parseProbe(raw); if (!closed) snapshot() }
+                            if (svg) snapshot() else view.evaluateJavascript(HTML_PROBE) { raw -> probe = parseGeometry(raw); if (!closed) snapshot() }
                         }
 
                         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

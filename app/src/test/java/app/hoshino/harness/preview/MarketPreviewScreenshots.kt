@@ -8,8 +8,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
 import app.hoshino.harness.core.Plugin
@@ -17,6 +23,9 @@ import app.hoshino.harness.core.PluginCategory
 import app.hoshino.harness.core.PluginSource
 import app.hoshino.harness.market.MarketNetSettings
 import app.hoshino.harness.market.MarketTask
+import app.hoshino.harness.ui.components.GlassMenuFlight
+import app.hoshino.harness.ui.components.GlassMenuFlightHost
+import app.hoshino.harness.ui.components.LocalGlassMenuFlight
 import app.hoshino.harness.ui.extensions.InstalledPlugin
 import app.hoshino.harness.ui.extensions.MarketCard
 import app.hoshino.harness.ui.extensions.MarketDetail
@@ -29,8 +38,14 @@ import app.hoshino.harness.ui.extensions.MarketSource
 import app.hoshino.harness.ui.extensions.MarketSourcesContent
 import app.hoshino.harness.ui.extensions.MarketVersion
 import app.hoshino.harness.ui.theme.HoshinoTheme
+import app.hoshino.harness.ui.theme.MotionLevel
 import app.hoshino.harness.ui.theme.ThemeMode
+import app.hoshino.harness.ui.theme.ThemeStyle
+import app.hoshino.harness.ui.theme.hoshinoBackdrop
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -58,7 +73,7 @@ class MarketPreviewScreenshots {
     private fun render(name: String, dark: Boolean, content: @Composable () -> Unit) {
         RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
         app.getSharedPreferences("hoshino-ui", Context.MODE_PRIVATE).edit().putString("motion", "off").commit()
-        compose.setContent { HoshinoTheme(mode = if (dark) ThemeMode.Dark else ThemeMode.Light) { content() } }
+        compose.setContent { HoshinoTheme(mode = if (dark) ThemeMode.Dark else ThemeMode.Light, style = ThemeStyle.parse(System.getProperty("hoshino.previewStyle"))) { content() } }
         compose.waitForIdle(); compose.mainClock.advanceTimeBy(1_500); compose.waitForIdle()
         compose.onRoot().captureRoboImage(File(out, "market-$name-${if (dark) "dark" else "light"}.png").path)
     }
@@ -86,7 +101,7 @@ class MarketPreviewScreenshots {
     private val tasks = mapOf("dsh-mcp-tunnel" to MarketTask("dsh-mcp-tunnel", MarketTask.Phase.Downloading, 61_000, 216_949, "cdn.npmmirror.com"))
 
     @Composable private fun screen(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) =
-        Column(Modifier.fillMaxSize().background(HoshinoTheme.colors.bg).statusBarsPadding(), content = content)
+        Column(Modifier.fillMaxSize().hoshinoBackdrop().statusBarsPadding(), content = content)
 
     @Test fun discoverLight() = discover(false)
     @Test fun discoverDark() = discover(true)
@@ -135,6 +150,82 @@ class MarketPreviewScreenshots {
         Plugin("android-phone", "android-phone", "@hoshino/android-phone", "0.2.1", true, PluginSource.BuiltIn, PluginCategory.Tool, ""),
         Plugin("hoshino-m2", "hoshino-m2", "@hoshino/m2", "0.2.1", true, PluginSource.BuiltIn, PluginCategory.Tool, ""),
     )
+
+    @Test fun changingSourceUsesOnlyTheOptedInFlightAndClosesCleanly() {
+        val fixture = sources.take(2)
+        var chosen: String? = null
+        var flight: GlassMenuFlight? = null
+        compose.setContent {
+            HoshinoTheme(mode = ThemeMode.Light, style = ThemeStyle.Glass, motion = MotionLevel.Standard) {
+                GlassMenuFlightHost {
+                    val host = LocalGlassMenuFlight.current
+                    SideEffect { flight = host }
+                    screen {
+                        MarketDiscoverContent(
+                            fixture, fixture.first().url, "", "", "popular", null, cards, false,
+                            null, emptyMap(), false, onSource = { chosen = it },
+                        )
+                    }
+                }
+            }
+        }
+        val key = compose.onNodeWithText("dshfind")
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText(fixture.first().title).performClick()
+            menuFrames("source", 0..27)
+            compose.runOnIdle { assertTrue(flight?.pose != null) }
+            key.assertIsDisplayed().assertIsEnabled().performClick()
+            menuFrames("source", 28..39)
+            key.assertDoesNotExist()
+            compose.runOnIdle { assertEquals(fixture.last().url, chosen) }
+            menuFrames("source", 30..52)
+            repeat(22) { compose.mainClock.advanceTimeBy(16); compose.waitForIdle() }
+            compose.runOnIdle { assertEquals(null, flight?.pose) }
+        } finally { compose.mainClock.autoAdvance = true }
+    }
+
+    @Test fun installedPlainMenuOpensAndUpdatesTheCorrectRow() {
+        var configured: String? = null
+        var flight: GlassMenuFlight? = null
+        compose.setContent {
+            HoshinoTheme(mode = ThemeMode.Dark, style = ThemeStyle.Glass, motion = MotionLevel.Standard) {
+                GlassMenuFlightHost {
+                    val host = LocalGlassMenuFlight.current
+                    SideEffect { flight = host }
+                    screen { MarketInstalledContent(installed.take(2), plugins.take(2), emptyMap(), onConfig = { configured = it.id }) }
+                }
+            }
+        }
+        val config = compose.onNodeWithText("配置文件")
+        val buttons = compose.onAllNodesWithContentDescription("更多")
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        try {
+            buttons[1].assertIsDisplayed().performClick()
+            menuFrames("installed", 0..27)
+            compose.runOnIdle { assertEquals(null, flight?.pose) }
+            config.assertIsDisplayed().assertIsEnabled().performClick()
+            menuFrames("installed", 28..39)
+            config.assertDoesNotExist()
+            compose.runOnIdle { assertEquals(plugins[1].id, configured); assertEquals(null, flight?.pose) }
+            buttons[0].assertIsDisplayed().performClick()
+            repeat(22) { compose.mainClock.advanceTimeBy(16); compose.waitForIdle() }
+            config.assertIsDisplayed().performClick()
+            repeat(14) { compose.mainClock.advanceTimeBy(16); compose.waitForIdle() }
+            compose.runOnIdle { assertEquals(plugins[0].id, configured) }
+        } finally { compose.mainClock.autoAdvance = true }
+    }
+
+    private fun menuFrames(menu: String, range: IntRange) {
+        val capture = System.getProperty("hoshino.previewOut") != null
+        for (i in range) {
+            compose.mainClock.advanceTimeBy(16)
+            compose.waitForIdle()
+            if (capture) captureScreenRoboImage(File(out, "market-flight-$menu-%02d.png".format(i)).path)
+        }
+    }
 
     @Test fun installedLight() = installed(false)
     @Test fun installedDark() = installed(true)

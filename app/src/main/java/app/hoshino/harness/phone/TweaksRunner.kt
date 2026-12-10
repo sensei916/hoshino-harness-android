@@ -70,10 +70,8 @@ object TweaksRunner {
     suspend fun freeze(ctx: Context, pkg: String): Result {
         val info = runCatching { @Suppress("DEPRECATION") ctx.packageManager.getApplicationInfo(pkg, android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS) }.getOrNull()
         val system = info?.let { it.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0 } ?: false
-        val hideCmd = dev.hoshino.bridge.phone.shell.PackageOps.command(ctx.applicationInfo.sourceDir, pkg)
         val mode = freezeMode(ctx)
-        val useInstaller = mode == AppTweaks.FreezeMode.Hide || RomFamily.current() == RomFamily.HyperOs
-        val steps = AppTweaks.freezeSteps(mode, pkg, system, hideCmd.takeIf { useInstaller })
+        val steps = AppTweaks.freezeSteps(mode, pkg, system)
         if (steps.isEmpty()) return Result(false, "包名无效")
         val reasons = mutableListOf<String>()
         for (step in steps) {
@@ -83,8 +81,7 @@ object TweaksRunner {
                 ctx.getSharedPreferences("tweaks", Context.MODE_PRIVATE).edit().putString("mode:$pkg", step.mode.name).apply()
                 return Result(true, "已${step.mode.label}" + if (reasons.isNotEmpty()) "（系统不让禁用，已自动改用${step.mode.label}）" else "")
             }
-            reasons += dev.hoshino.bridge.phone.shell.PackageOps.parse(r.output)?.let { (code, msg) -> "安装器接口返回 $code $msg".trim() }
-                ?: AppTweaks.explain(r.output) ?: "${step.mode.label}没有生效"
+            reasons += AppTweaks.explain(r.output) ?: "${step.mode.label}没有生效"
         }
         return Result(false, reasons.distinct().joinToString("；"))
     }

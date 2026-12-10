@@ -24,8 +24,10 @@ test('ChatGPT route: Responses with hosted web search, per-request Android crede
     if (req.headers.authorization !== 'Bearer test-callback-secret') { res.writeHead(401).end(); return; }
     let raw = ''; for await (const b of req) raw += b; const body = JSON.parse(raw || '{}'); let result = {};
     if (req.url === '/providers') result = [{ id: 'openai-codex', type: 'openai-codex', baseURL: `http://127.0.0.1:${mockPort}/v1`, apiKey: 'KEY_OPENAI_CODEX', models: ['gpt-6.1-terra'],
-      metadata: { name: 'ChatGPT', models: [{ id: 'gpt-6.1-terra', reasoning: true, vision: true, contextLength: 1050000, maxOutput: 128000, defaultEffort: 'Medium', reasoningLevels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] }] } }];
-    if (req.url === '/credential') { credentialCalls++; assert.equal(body.ref, 'KEY_OPENAI_CODEX'); result = { value: token, source: 'chatgpt-sign-in' }; }
+      metadata: { name: 'ChatGPT', models: [{ id: 'gpt-6.1-terra', reasoning: true, vision: true, contextLength: 1050000, maxOutput: 128000, defaultEffort: 'Medium', reasoningLevels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] }] } },
+      { id:'private-relay', type:'openai-responses', baseURL:`http://127.0.0.1:${mockPort}/v1/responses`, apiKey:'KEY_RELAY',
+        models:['gpt-6.2-sol-cap-fixture'], metadata:{models:[{id:'gpt-6.2-sol-cap-fixture',webSearchMode:'off',contextLength:128000,maxOutput:32768}]} }];
+    if (req.url === '/credential') { credentialCalls++; assert.ok(['KEY_OPENAI_CODEX','KEY_RELAY'].includes(body.ref)); result = { value: body.ref === 'KEY_RELAY' ? 'sk-relay-fixture' : token, source: 'test-memory' }; }
     if (req.url === '/approve') result = { approved: true };
     if (req.url === '/web-search-capability') reports.push(body);
     if (req.url === '/ready') ready(body);
@@ -80,6 +82,26 @@ test('ChatGPT route: Responses with hosted web search, per-request Android crede
   await turn('thanks');
   const replay = mock.requests.filter(r => r.path === '/v1/responses').at(-1).body.input;
   assert.equal(replay.some(item => item.type === 'reasoning' && (item.hoshino_web_search || String(item.id).startsWith('ws_'))), false, JSON.stringify(replay));
+  // A custom Responses provider colocated on the same base must not inherit
+  // ChatGPT-plan caps or credentials. Exercise the real SDK and retry boundary.
+  await rpc('session/selectModel', {sessionId,provider:'private-relay',model:'gpt-6.2-sol-cap-fixture',reasoningEffort:'xhigh'});
+  const relay = () => mock.requests.filter(r=>r.body.model==='gpt-6.2-sol-cap-fixture');
+  await turn('Create a rich HTML pelican riding a bicycle animation.');
+  assert.deepEqual(relay().map(row=>row.body.max_output_tokens),[32768,8192], 'explicit rejected cap retries exactly once with the stated maximum');
+  await turn('Create a richer HTML pelican riding a bicycle animation.');
+  assert.deepEqual(relay().map(row=>row.body.max_output_tokens),[32768,8192,8192]);
+  assert.equal(relay().every(r=>r.authorization==='Bearer sk-relay-fixture' && r.body.reasoning.effort==='xhigh'),true);
+  assert.equal(relay()[0].body.input[0].role,'developer');
+  assert.deepEqual(relay()[0].body.input[0],relay()[2].body.input[0], 'the leading reusable instruction is stable');
+  assert.deepEqual(relay()[0].body.tools,relay()[2].body.tools,'unchanged capabilities are byte stable');
+  const health = await fetch(base+'/mobile/stability',{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json'},
+    body:JSON.stringify({action:'model_health',provider:'private-relay'})}).then(r=>r.json());
+  assert.equal(health.wire.protocol,'responses',JSON.stringify(health));
+  assert.equal(health.wire.effort,'xhigh');
+  assert.equal(health.wire.maxOutput,8192);
+  assert.equal(health.request.hasInspectRender,true);
+  assert.equal(health.wire.learned,true);
+  assert.ok(relay()[2].body.input.some(item=>item.type==='reasoning' && item.encrypted_content==='opaque_fixture_only'));
   // Tokens never reach the session log.
   const sessionsDir = join(root, 'home'); const files = [];
   const walk = async dir => { for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) { const p = join(dir, e.name); if (e.isDirectory()) await walk(p); else if (e.name.endsWith('.jsonl')) files.push(p); } };
