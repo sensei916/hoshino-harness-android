@@ -33,22 +33,23 @@ internal class SquadPresentation(
     }
     private val emptyRooms = MutableStateFlow<List<SquadRoom>>(emptyList())
     private val noProblem = MutableStateFlow<String?>("此版本未连接到真实内核")
-    private data class Offered(val reference: ModelRef, val choice: SquadModelChoice, val defaultEffort: ReasoningEffort)
+    private data class Offered(val reference: ModelRef, val choice: SquadModelChoice)
     private val offer = client.providers.map { providers ->
         providers.filter { it.enabled }.flatMap { p -> p.models.map { m ->
             val ref = ModelRef(p.id, m.id)
             val key = Base64.encodeToString(JSONArray(listOf(p.id, m.id)).toString().encodeToByteArray(),
                 Base64.NO_WRAP or Base64.NO_PADDING or Base64.URL_SAFE)
-            val declared = m.reasoningLevels.mapNotNull { ReasoningEffort.parse(it) }.filter { it != ReasoningEffort.Ultra }
-            val efforts = (listOf(ReasoningEffort.Off) + declared.ifEmpty {
-                ReasoningEffort.modelDefaults
-            }).distinct()
-            Offered(ref, SquadModelChoice(key, m.displayName.ifBlank { m.id }, p.name, efforts.map { it.key }), m.defaultEffort.takeIf { it in efforts } ?: ReasoningEffort.Off)
+            Offered(ref, SquadModelChoice(key, m.displayName.ifBlank { m.id }, p.name, SquadReasoning.choices(m, p)))
         } }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     override val state = combine(engine?.rooms ?: emptyRooms, engine?.streaming ?: flowOf(emptyMap()), offer, errors, engine?.problem ?: noProblem) { rooms, live, models, err, load ->
-        SquadState(rooms.map { r -> present(r, models, live[r.id].orEmpty()) }, models.map { it.choice }, tools = emptyList(), error = err ?: load)
+        val projected = rooms.map { room ->
+            presentSquadRoom(room, live[room.id].orEmpty()) { ref ->
+                models.firstOrNull { it.reference == ref }?.choice?.id
+            }
+        }
+        SquadState(projected, models.map { it.choice }, tools = emptyList(), error = err ?: load)
     }.stateIn(scope, SharingStarted.Eagerly, SquadState())
 
     override suspend fun perform(action: SquadAction): Result<String?> = try {
@@ -57,6 +58,7 @@ internal class SquadPresentation(
             SquadAction.Refresh -> { kernel?.startKernel(); null }
             is SquadAction.Create -> e.create(action.name, action.members.map(::select), mode(action.mode), action.rounds)
             is SquadAction.Configure -> { e.configure(action.roomId, action.members.map(::select)); null }
+            is SquadAction.EditMember -> { e.editMember(action.roomId, action.memberId, action.name, action.avatar, action.effort); null }
             is SquadAction.Route -> { e.chooseMode(action.roomId, mode(action.mode), action.rounds); null }
             is SquadAction.Send -> { e.submit(action.roomId, action.text, action.memberIds.toSet(), action.files.map{fileStorage.forDispatch(it)}); null }
             is SquadAction.Rename -> { e.rename(action.roomId,action.name); null }
@@ -87,10 +89,9 @@ internal class SquadPresentation(
 
     private fun select(spec: SquadMemberSpec): RoomMember {
         val model = offer.value.firstOrNull { it.choice.id == spec.modelId } ?: error("选择一个已启用的模型")
-        val effort = if (spec.effort.isBlank()) model.defaultEffort else ReasoningEffort.parse(spec.effort)
-        require(effort != null && effort.key in model.choice.efforts && spec.tools.isEmpty()) { "当前档位或工具不可用" }
-        return RoomMember(Seat(spec.id, spec.name.trim(), spec.role.trim().take(120)), model.reference, effort,
-            brief = spec.brief.take(1000))
+        require((spec.effort.isEmpty() || spec.effort in model.choice.efforts) && spec.tools.isEmpty()) { "当前档位或工具不可用" }
+        return RoomMember(Seat(spec.id, spec.name.trim(), spec.role.trim().take(120)), model.reference, ReasoningEffort.Off,
+            brief = spec.brief.take(1000), avatar = spec.avatar.also { require(SquadAvatars.valid(it)) { "无效的成员头像" } }).withSquadEffort(spec.effort)
     }
 
     private fun mode(mode: SquadMode) = when (mode) {
@@ -98,54 +99,66 @@ internal class SquadPresentation(
         SquadMode.DISCUSS -> RoomMode.Brainstorm
         SquadMode.MENTION -> RoomMode.Mention
     }
+}
 
-    private fun present(room: SquadRoom, models: List<Offered>, live: List<RoomLine>): UiRoom {
-        val members = room.members.map { m ->
-            val choice = models.firstOrNull { it.reference == m.model }?.choice
-            val steps = room.steps.filter { it.member == m.seat.id }
-            val phase = when {
-                room.paused -> SquadPhase.PAUSED
-                steps.any { it.status == RoomStepStatus.Running && it.phase == RoundRole.Critique } -> SquadPhase.CHECKING
-                steps.any { it.status == RoomStepStatus.Running } -> SquadPhase.WORKING
-                steps.any { it.status == RoomStepStatus.Waiting } -> SquadPhase.QUEUED
-                steps.any { it.status == RoomStepStatus.Blocked } -> SquadPhase.BLOCKED
-                else -> SquadPhase.IDLE
-            }
-            val tokens = room.lines.lastOrNull { it.member == m.seat.id }?.sample?.toLong()
-            SquadMember(SquadMemberSpec(m.seat.id,m.seat.name,m.seat.role,choice?.id.orEmpty(),m.effort.key,m.brief),
-                phase, steps.map { it.detail }.filter { it.isNotBlank() }.takeLast(4), tokens)
+internal fun presentSquadRoom(room: SquadRoom, live: List<RoomLine>, modelId: (ModelRef) -> String?): UiRoom {
+    // Never store a separate wait flag: the opener's terminal or paused snapshot
+    // immediately clears every follower's wait, even without a successful handoff.
+    val opening = if (room.paused) null else
+        singlePassOpener(room.steps, RoomStep::phase, RoomStep::member)?.takeIf {
+            it.status == RoomStepStatus.Waiting || it.status == RoomStepStatus.Running
         }
-        val tasks = room.steps.map { s ->
-            val task = when (s.phase) {
-                RoundRole.Plan -> "需求与约束"
-                RoundRole.Draft -> "分工方案"
-                RoundRole.Critique -> "交叉审阅"
-                RoundRole.Synthesis -> "汇总结论"
-                RoundRole.Statement -> "补充视角"
-                RoundRole.Directed -> "回应点名"
-            }
-            val stage = when (s.status) {
-                RoomStepStatus.Waiting -> SquadStage.TODO
-                RoomStepStatus.Running -> SquadStage.ACTIVE
-                RoomStepStatus.Responded -> SquadStage.REVIEW
-                RoomStepStatus.Blocked, RoomStepStatus.Cancelled -> SquadStage.BLOCK
-            }
-            SquadTask(s.id, task, s.member, stage, dependencies = s.after, note = s.detail)
-        }
-        val finished = room.lines.mapTo(hashSetOf()) { it.id }
-        val open = live.filterNot { it.id in finished }
-        val openIds = open.mapTo(hashSetOf()) { it.id }
-        val posts = (room.lines + open).sortedBy { it.at }.map { l ->
-            val role = room.members.firstOrNull { it.seat.id == l.member }?.seat?.role
-            SquadPost(l.id, if (l.member != null) SquadAuthor.MEMBER else if (l.note) SquadAuthor.SYSTEM else SquadAuthor.USER,
-                l.body,l.member,timestamp=l.at,roleLabel=role,modelLabel=l.model,effortLabel=l.effort,
-                streaming=l.id in openIds, interrupted=l.interrupted, files=l.files)
-        }
-        return UiRoom(room.id,room.title,members, when(room.mode) {
-            RoomMode.Managed -> SquadMode.MANAGED
-            RoomMode.Brainstorm -> SquadMode.DISCUSS
-            RoomMode.Mention -> SquadMode.MENTION
-        },room.paused,posts,tasks,room.rounds,
-            busy=room.steps.any { it.status in setOf(RoomStepStatus.Running,RoomStepStatus.Waiting) })
+    val openingNote = opening?.let { opener ->
+        room.members.firstOrNull { it.seat.id == opener.member }?.seat?.name?.let { "等待「$it」结束开场" }
     }
+    fun waitNote(step: RoomStep) = openingNote?.takeIf {
+        step.id != opening?.id && step.status == RoomStepStatus.Waiting
+    }
+    val members = room.members.map { m ->
+        val steps = room.steps.filter { it.member == m.seat.id }
+        val phase = when {
+            room.paused -> SquadPhase.PAUSED
+            steps.any { it.status == RoomStepStatus.Running && it.phase == RoundRole.Critique } -> SquadPhase.CHECKING
+            steps.any { it.status == RoomStepStatus.Running } -> SquadPhase.WORKING
+            steps.any { waitNote(it) != null } -> SquadPhase.WAITING_FOR_OPENING
+            steps.any { it.status == RoomStepStatus.Waiting } -> SquadPhase.QUEUED
+            steps.any { it.status == RoomStepStatus.Blocked } -> SquadPhase.BLOCKED
+            else -> SquadPhase.IDLE
+        }
+        val tokens = room.lines.lastOrNull { it.member == m.seat.id }?.sample?.toLong()
+        SquadMember(SquadMemberSpec(m.seat.id,m.seat.name,m.seat.role,modelId(m.model).orEmpty(),m.squadEffortKey,m.brief,avatar=m.avatar),
+            phase, steps.map { waitNote(it) ?: it.detail }.filter { it.isNotBlank() }.takeLast(4), tokens)
+    }
+    val tasks = room.steps.map { s ->
+        val task = when (s.phase) {
+            RoundRole.Plan -> "需求与约束"
+            RoundRole.Draft -> "分工方案"
+            RoundRole.Critique -> "交叉审阅"
+            RoundRole.Synthesis -> "汇总结论"
+            RoundRole.Statement -> "补充视角"
+            RoundRole.Directed -> "回应点名"
+        }
+        val stage = when (s.status) {
+            RoomStepStatus.Waiting -> SquadStage.TODO
+            RoomStepStatus.Running -> SquadStage.ACTIVE
+            RoomStepStatus.Responded -> SquadStage.REVIEW
+            RoomStepStatus.Blocked, RoomStepStatus.Cancelled -> SquadStage.BLOCK
+        }
+        SquadTask(s.id, task, s.member, stage, dependencies = s.after, note = waitNote(s) ?: s.detail)
+    }
+    val finished = room.lines.mapTo(hashSetOf()) { it.id }
+    val open = live.filterNot { it.id in finished }
+    val openIds = open.mapTo(hashSetOf()) { it.id }
+    val posts = (room.lines + open).sortedBy { it.at }.map { l ->
+        val role = room.members.firstOrNull { it.seat.id == l.member }?.seat?.role
+        SquadPost(l.id, if (l.member != null) SquadAuthor.MEMBER else if (l.note) SquadAuthor.SYSTEM else SquadAuthor.USER,
+            l.body,l.member,timestamp=l.at,roleLabel=role,modelLabel=l.model,effortLabel=l.effort,
+            streaming=l.id in openIds, interrupted=l.interrupted, files=l.files)
+    }
+    return UiRoom(room.id,room.title,members, when(room.mode) {
+        RoomMode.Managed -> SquadMode.MANAGED
+        RoomMode.Brainstorm -> SquadMode.DISCUSS
+        RoomMode.Mention -> SquadMode.MENTION
+    },room.paused,posts,tasks,room.rounds,
+        busy=room.steps.any { it.status in setOf(RoomStepStatus.Running,RoomStepStatus.Waiting) })
 }

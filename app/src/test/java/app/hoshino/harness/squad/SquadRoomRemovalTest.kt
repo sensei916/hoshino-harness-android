@@ -40,7 +40,7 @@ class SquadRoomRemovalTest {
         var opened=0
         override fun available(model:ModelRef)=true
         override suspend fun openForRoom(roomId:String,title:String)="member${++opened}".also { directory.claim(roomId,it) }
-        override suspend fun send(id:String,body:String,model:ModelRef,effort:ReasoningEffort) {
+        override suspend fun send(id:String,body:String,model:ModelRef,effort:SquadEffortDecision) {
             events.emit(HarnessEvent.TurnStarted(id,"t"));sent.complete(id)
         }
         override suspend fun retireRoom(roomId:String,candidates:Set<String>,protected:Set<String>){

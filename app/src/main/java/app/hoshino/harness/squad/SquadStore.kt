@@ -16,6 +16,8 @@ internal data class RoomMember(
     val effort: ReasoningEffort,
     val session: String? = null,
     val brief: String = "",
+    val reasoningChoice: String? = null, // absent in 278; empty is a saved automatic policy
+    val avatar: String = "",
 )
 
 internal enum class RoomStepStatus { Waiting, Running, Responded, Blocked, Cancelled }
@@ -82,7 +84,9 @@ internal class SquadStore(target: File) {
                 RoomMember(Seat(it.getString("id"), it.getString("name"), it.getString("role")),
                     ModelRef(it.getString("provider"), it.getString("model")),
                     ReasoningEffort.parse(it.getString("effort")) ?: error("群聊成员推理档位无法识别"),
-                    it.optional("session"), it.optString("brief"))
+                    it.optional("session"), it.optString("brief"),
+                    reasoningChoice = it.optional("reasoningChoice"),
+                    avatar = it.optString("avatar").takeIf(app.hoshino.harness.ui.squad.SquadAvatars::valid).orEmpty())
             }
             val lines = room.getJSONArray("lines").objects(60).map {
                 RoomLine(it.getString("id"), it.optional("member"), it.getString("body"), it.getLong("time"),
@@ -121,7 +125,8 @@ internal class SquadStore(target: File) {
             room.members.forEach { a -> members.put(JSONObject()
                 .put("id", a.seat.id).put("name", a.seat.name).put("role", a.seat.role)
                 .put("provider", a.model.providerId).put("model", a.model.modelId).put("effort", a.effort.key)
-                .put("session", a.session ?: JSONObject.NULL).put("brief", a.brief)) }
+                .apply { a.reasoningChoice?.let { put("reasoningChoice", it) } }
+                .put("session", a.session ?: JSONObject.NULL).put("brief", a.brief).put("avatar",a.avatar)) }
             val lines = JSONArray()
             room.lines.takeLast(60).forEach { a -> lines.put(JSONObject()
                 .put("id", a.id).put("member", a.member ?: JSONObject.NULL).put("body", a.body)

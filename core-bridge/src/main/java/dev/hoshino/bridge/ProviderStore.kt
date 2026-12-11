@@ -75,7 +75,7 @@ class ProviderStore(private val context: Context) {
     fun runtimeJson(provider: Provider): JSONObject {
         val headers=JSONObject();val refs=provider.metadata.optJSONArray("headerRefs") ?: JSONArray()
         for(i in 0 until refs.length()) { val row=refs.getJSONObject(i);headers.put(row.getString("name"),resolve(row.getString("ref")) ?: "") }
-        return provider.json().put("headers",headers)
+        return provider.json().put("metadata",runtimeReasoningCatalog(provider.metadata)).put("headers",headers)
     }
     fun redact(text: String): String {
         // Structured secrets (the ChatGPT session JSON) are redacted field by field as well as whole.

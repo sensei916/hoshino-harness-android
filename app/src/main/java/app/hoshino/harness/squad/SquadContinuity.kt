@@ -40,7 +40,8 @@ internal object SquadContinuity {
 
     /** Only the people taking part now and their public roles. Never expose providers,
      * private member briefs, member session IDs or attachments from another room. */
-    fun roster(plan: RunPlan): JSONArray = JSONArray(plan.rounds.groupBy { it.seat }.map { (seat, rounds) ->
+    fun roster(plan: RunPlan, current: Map<String, Seat> = emptyMap()): JSONArray = JSONArray(plan.rounds.groupBy { it.seat.id }.map { (id, rounds) ->
+        val seat = current[id] ?: rounds.first().seat
         JSONObject().put("成员",seat.name).put("职责",excerpt(seat.role,120))
             .put("本轮环节",JSONArray(rounds.map { it.phase.handoffLabel() }.distinct()))
     })

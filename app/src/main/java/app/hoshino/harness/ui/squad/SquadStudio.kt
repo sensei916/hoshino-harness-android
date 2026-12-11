@@ -64,6 +64,7 @@ fun SquadStudioScreen(controller: SquadController, onBack: () -> Unit, onModels:
             is SquadAction.Pause -> "pause:${action.roomId}"; is SquadAction.Send -> "send:${action.roomId}"
             is SquadAction.Route -> "route:${action.roomId}"; is SquadAction.Configure -> "cfg:${action.roomId}"
             is SquadAction.Delete -> "delete:${action.roomId}"; is SquadAction.Rename -> "name:${action.roomId}"
+            is SquadAction.EditMember -> "member:${action.roomId}:${action.memberId}"
             is SquadAction.Create -> "create"; SquadAction.Refresh -> "refresh"
         }
         if(key !in pending) {
@@ -218,17 +219,6 @@ fun SquadStudioScreen(controller: SquadController, onBack: () -> Unit, onModels:
     Row(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
         CircularProgressIndicator(Modifier.size(15.dp),color=HoshinoTheme.colors.accent,strokeWidth=2.dp)
         Text(label,style=HoshinoTheme.type.caption,color=HoshinoTheme.colors.text2)
-    }
-}
-@Composable internal fun RoleAvatar(seed:String,name:String,modifier:Modifier=Modifier) {
-    val c=HoshinoTheme.colors
-    val palette=if(c.isDark) listOf(Color(0xff8abbff),Color(0xff65d3b0),Color(0xffffbd85),Color(0xffc6aaff),Color(0xffff99bd))
-        else listOf(Color(0xff265fab),Color(0xff146951),Color(0xff935020),Color(0xff6f4da2),Color(0xffa23c60))
-    val fg=palette[Math.floorMod(seed.hashCode(),palette.size)]
-    val initial=name.takeIf{it.isNotBlank()}?.let { String(Character.toChars(it.codePointAt(0))).uppercase() } ?: "?"
-    Box(modifier.size(35.dp).background(fg.copy(alpha=if(c.isDark).17f else .105f),CircleShape)
-        .border(1.dp,fg.copy(alpha=.24f),CircleShape),contentAlignment=Alignment.Center) {
-        Text(initial,color=fg,style=HoshinoTheme.type.bodyMedium,maxLines=1)
     }
 }
 @Composable internal fun StudioHeader(label:String,end:String?=null) {

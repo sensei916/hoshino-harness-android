@@ -30,13 +30,14 @@ internal interface SquadTransport {
     val events: SharedFlow<HarnessEvent>
     val connectionState: StateFlow<ConnectionState>? get() = null
     fun available(model: ModelRef): Boolean
+    fun effortChoices(model: ModelRef): List<String> = emptyList()
     suspend fun open(title: String): String = error("创建群成员必须指定群聊")
     suspend fun openForRoom(roomId: String, title: String): String = open(title)
     /** Only marks exclusively owned local member logs for collection; never replays a request. */
     suspend fun retireRoom(roomId: String, candidates: Set<String>, protected: Set<String>) {}
-    suspend fun send(id: String, body: String, model: ModelRef, effort: ReasoningEffort)
+    suspend fun send(id: String, body: String, model: ModelRef, effort: SquadEffortDecision)
     fun canSee(model: ModelRef): Boolean = false
-    suspend fun sendVisual(id: String, body: String, model: ModelRef, effort: ReasoningEffort, images: List<SquadFileInfo>) {
+    suspend fun sendVisual(id: String, body: String, model: ModelRef, effort: SquadEffortDecision, images: List<SquadFileInfo>) {
         check(images.isEmpty())
         send(id,body,model,effort)
     }
@@ -53,15 +54,19 @@ internal class KernelSquadTransport(private val client: DshHarnessClient) : Squa
     override fun available(model: ModelRef) = client.providers.value.any { p ->
         p.enabled && p.id == model.providerId && p.models.any { it.id == model.modelId }
     }
+    override fun effortChoices(model: ModelRef): List<String> {
+        val p = client.providers.value.firstOrNull { it.enabled && it.id == model.providerId } ?: return emptyList()
+        return SquadReasoning.choices(p.models.firstOrNull { it.id == model.modelId }, p)
+    }
     override suspend fun openForRoom(roomId:String,title: String) = client.createSquadMemberSession(roomId,title)
     override suspend fun retireRoom(roomId:String,candidates:Set<String>,protected:Set<String>) =
         client.retireSquadRoom(roomId,candidates,protected)
-    override suspend fun send(id: String, body: String, model: ModelRef, effort: ReasoningEffort) =
+    override suspend fun send(id: String, body: String, model: ModelRef, effort: SquadEffortDecision) =
         client.promptSquadMember(id, body, model, effort)
     override fun canSee(model: ModelRef) = client.providers.value.any { p ->
         p.enabled && p.id == model.providerId && p.models.any { it.id == model.modelId && it.vision }
     }
-    override suspend fun sendVisual(id: String, body: String, model: ModelRef, effort: ReasoningEffort, images: List<SquadFileInfo>) =
+    override suspend fun sendVisual(id: String, body: String, model: ModelRef, effort: SquadEffortDecision, images: List<SquadFileInfo>) =
         client.promptSquadMember(id, body, model, effort, images)
     override suspend fun steer(id: String, body: String) = client.steerSquadMember(id, body)
     override suspend fun stop(id: String) = client.stopSquadMember(id)
@@ -155,6 +160,26 @@ internal class SquadEngine(
         require(title.length in 1..60 && title.none{it.isISOControl()}) { "群名需为 1–60 个可显示字符" }
         replace(id) { it.copy(title=title) }
     }
+    /** Atomic, by stable seat id, and available while a reply is in flight. Never drops a
+     * session, restarts a turn, or restores a stale copy of another member. */
+    suspend fun editMember(id: String, memberId: String, name: String, avatar: String, effort: String) = lock.withLock {
+        val before = room(id)
+        val old = before.members.firstOrNull { it.seat.id == memberId } ?: error("该成员已不存在")
+        val clean = name.trim()
+        require(clean.length in 1..24 && clean.all { it.isLetterOrDigit() || it in "-_" }) { "成员称呼需为 1–24 个字符，仅限字母、汉字、数字、短横线、下划线" }
+        require(app.hoshino.harness.ui.squad.SquadAvatars.valid(avatar)) { "头像格式无效，请重新选择" }
+        // Permit independent name/avatar edits to a historical or disabled model. Never
+        // silently substitute another model or resurrect a now-unsupported requested tier.
+        require(effort == old.squadEffortKey || effort.isEmpty() || effort in transport.effortChoices(old.model)) {
+            "该模型未声明此推理档位；可以改用自动"
+        }
+        val value = (if (effort == old.squadEffortKey) old else old.withSquadEffort(effort))
+            .copy(seat = old.seat.copy(name = clean), avatar = avatar)
+        val members = before.members.map { if (it.seat.id == memberId) value else it }
+        require(members.none { it.seat.id != memberId && it.seat.name.equals(clean, true) }) { "这个群里已有同名成员" }
+        replace(id) { it.copy(members = members) }
+    }
+
     suspend fun chooseMode(id: String, mode: RoomMode, rounds: Int) = lock.withLock {
         require(rounds in 1..2)
         check(id !in active) { "先暂停当前轮次再切换模式" }
@@ -168,7 +193,7 @@ internal class SquadEngine(
         SquadPlan.from("", members.map { it.seat }, emptySet(), RoomMode.Managed, before.rounds)
         replace(id) { room -> room.copy(members = members.map { value ->
             val same = before.members.firstOrNull { it.seat.id == value.seat.id && it.model == value.model &&
-                it.seat == value.seat && it.effort == value.effort && it.brief == value.brief }
+                it.seat.role == value.seat.role && it.brief == value.brief }
             value.copy(session = same?.session)
         }) }
     }
@@ -278,7 +303,6 @@ internal class SquadEngine(
                                 requirements: Map<String, List<String>>, files: List<SquadFile>, history: List<JSONObject>) {
         val evidence = linkedMapOf<String, String>()
         val accepted = mutableSetOf<String>()
-        val roster = SquadContinuity.roster(plan)
         for (batch in plan.independentWaves()) {
             currentCoroutineContext().ensureActive()
             val preceding = plan.rounds.takeWhile { it.id != batch.first().id }
@@ -313,7 +337,7 @@ internal class SquadEngine(
             val outcomes = coroutineScope { ready.map { r -> async {
                 val independentDraft = r.phase == RoundRole.Draft && requirements.getValue(r.id).any { it !in accepted }
                 val discussionFocus = plan.singlePassFocus(r, plan.rounds.first().id in accepted)
-                r to runRound(id,run,r,task,handoff,missing,history,roster,independentDraft,discussionFocus,files)
+                r to runRound(id,run,r,task,handoff,missing,history,plan,independentDraft,discussionFocus,files)
             } }.awaitAll() }
             for ((round, body) in outcomes) if (body != null) {
                 accepted += round.id
@@ -334,7 +358,7 @@ internal class SquadEngine(
     }
 
     private suspend fun runRound(id: String, run: String, round: Round, prompt: String, context: List<JSONObject>,
-                                 missing: List<JSONObject>, history: List<JSONObject>, roster: JSONArray,
+                                 missing: List<JSONObject>, history: List<JSONObject>, plan: RunPlan,
                                  independentDraft: Boolean, discussionFocus: String?, files: List<SquadFile>): String? = slots.withPermit {
         var session: String? = null
         var lease: Lease? = null
@@ -342,8 +366,13 @@ internal class SquadEngine(
         var terminalSeen = false
         var forceRetire = false
         var stage = SquadDispatchStep.Connection
-        val m = lock.withLock { room(id).members.first { it.seat.id == round.seat.id } }
-        val bubble = RoomLine(uuid(), m.seat.id, "", now(), m.model.providerId + " · " + m.model.modelId, m.effort.label)
+        // This is the turn-start fence, after admission to a concurrency slot. A profile
+        // update by seat id can change the next waiting turn, never an already-started turn.
+        val members = lock.withLock { room(id).members }
+        val m = members.first { it.seat.id == round.seat.id }
+        val roster = SquadContinuity.roster(plan, members.associate { it.seat.id to it.seat })
+        val decision = SquadReasoning.resolve(m.squadEffortKey, transport.effortChoices(m.model), round.phase, prompt, files.size)
+        val bubble = RoomLine(uuid(), m.seat.id, "", now(), m.model.providerId + " · " + m.model.modelId, decision.label)
         var partial = ""
         var saved = false
         val createdFiles = mutableListOf<SquadFile>()
@@ -425,7 +454,7 @@ internal class SquadEngine(
                 try {
                     mayHaveSent = true
                     deadline(stage, dispatchTimeout, "内核没有确认收到这条消息；未自动重发") {
-                        transport.sendVisual(token, request, m.model, m.effort, images)
+                        transport.sendVisual(token, request, m.model, decision, images)
                     }
                     submitted.complete(Unit)
                     stage = SquadDispatchStep.TurnEnd

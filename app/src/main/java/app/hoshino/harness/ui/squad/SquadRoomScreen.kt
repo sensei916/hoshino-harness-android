@@ -111,9 +111,9 @@ import java.util.Date
                 LazyRow(Modifier.fillMaxWidth().testTag("squad.strip"),contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(3.dp)){
                     items(room.members,key={it.spec.id}){m->
                         val model=modelMap[m.spec.modelId]
-                        Column(Modifier.widthIn(min=70.dp,max=120.dp).clip(RoundedCornerShape(12.dp)).clickable(role=Role.Button){sheet="member:${m.spec.id}"}
+                        Column(Modifier.testTag("squad.member.${m.spec.id}").widthIn(min=70.dp,max=120.dp).clip(RoundedCornerShape(12.dp)).clickable(role=Role.Button){sheet="member:${m.spec.id}"}
                             .padding(horizontal=6.dp,vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                            Box {RoleAvatar(m.spec.id,m.spec.name); StatusDot(m.phase,Modifier.align(Alignment.BottomEnd))}
+                            Box {RoleAvatar(m.spec.id,m.spec.name,avatar=m.spec.avatar); StatusDot(m.phase,Modifier.align(Alignment.BottomEnd))}
                             Text(m.spec.name,style=t.caption,color=c.text,maxLines=1,overflow=TextOverflow.Ellipsis)
                             Text(m.phase.title+" · "+(model?.label ?: "模型缺失"),style=t.footnote,color=c.text2,maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
@@ -180,6 +180,16 @@ import java.util.Date
             }
         }
     }
+    sheet?.takeIf{it.startsWith("profile:")}?.substringAfter(':')?.let{id->
+        val m=members[id]
+        if(m==null) LaunchedEffect(id){sheet=null}
+        else key(room.id,id) {
+            SquadMemberProfileSheet(room,m,modelMap[m.spec.modelId],"member:${room.id}:$id" in pending,error,
+                close={sheet=null}) {name,avatar,effort->
+                dispatch(SquadAction.EditMember(room.id,id,name,avatar,effort)){sheet=null}
+            }
+        }
+    }
     when(sheet){
         "blocked" -> HSheet({sheet=null},title="成员运行情况"){
             Column(Modifier.fillMaxWidth().heightIn(max=380.dp).verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=8.dp)){
@@ -215,7 +225,7 @@ import java.util.Date
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=18.dp,vertical=8.dp)){
                 room.members.forEach{m->
                     Row(Modifier.fillMaxWidth().clickable(role=Role.Button){sheet="member:${m.spec.id}"}.padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                        RoleAvatar(m.spec.id,m.spec.name)
+                        RoleAvatar(m.spec.id,m.spec.name,avatar=m.spec.avatar)
                         Column(Modifier.weight(1f)){Text(m.spec.name,style=t.bodyMedium,color=c.text);Text(roleLabel(m.spec.role)+" · "+m.phase.title,style=t.caption,color=c.text2)}
                         HIcon(HIcons.ChevronRight,size=15.dp)
                     };Hairline()
@@ -231,8 +241,9 @@ import java.util.Date
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=18.dp,vertical=9.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
                     val model=modelMap[m.spec.modelId]
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                        RoleAvatar(m.spec.id,m.spec.name);Text(roleLabel(m.spec.role)+"  /  "+m.phase.title,style=t.title,color=c.text)
+                        RoleAvatar(m.spec.id,m.spec.name,avatar=m.spec.avatar);Text(roleLabel(m.spec.role)+"  /  "+m.phase.title,style=t.title,color=c.text)
                     }
+                    HButton("修改称呼、头像和推理",{sheet="profile:$id"},Modifier.testTag("squad.profile.edit"),icon=HIcons.Edit)
                     Meta("供应商",model?.provider ?: "未配置");Meta("模型",model?.label ?: m.spec.modelId.ifBlank{"未配置"})
                     Meta("请求档位",effortLabel(m.spec.effort))
                     Meta("令牌用量",m.tokens?.takeIf{it>=0}?.let{"$it（服务报告）"} ?: "尚未报告")
@@ -242,7 +253,7 @@ import java.util.Date
                     if(m.activity.isEmpty()) Text("还没有可展示的工具或执行记录。",style=t.caption,color=c.text2)
                     else m.activity.takeLast(25).map(::publicSquadText).filter{it.isNotBlank()}.forEach{Text("·  "+it,style=t.caption,color=c.text)}
                     Text("仅显示可核对的执行摘要，不展示内部推理或原始凭据。",style=t.footnote,color=c.text2,modifier=Modifier.padding(vertical=8.dp))
-                    HButton("编辑成员",{sheet=null; edit()},icon=HIcons.Edit,enabled=!room.busy)
+                    HButton("编辑角色、模型和分工",{sheet=null; edit()},icon=HIcons.Settings,enabled=!room.busy)
                 }
             }
         }
@@ -250,7 +261,13 @@ import java.util.Date
 }
 @Composable private fun StatusDot(phase:SquadPhase,modifier:Modifier) {
     val c=HoshinoTheme.colors
-    val fill=when(phase){SquadPhase.IDLE->c.text2;SquadPhase.QUEUED,SquadPhase.PAUSED->c.warning;SquadPhase.BLOCKED->c.danger;SquadPhase.WORKING->c.accent;SquadPhase.CHECKING->c.success}
+    val fill=when(phase) {
+        SquadPhase.IDLE, SquadPhase.WAITING_FOR_OPENING -> c.text2
+        SquadPhase.QUEUED, SquadPhase.PAUSED -> c.warning
+        SquadPhase.BLOCKED -> c.danger
+        SquadPhase.WORKING -> c.accent
+        SquadPhase.CHECKING -> c.success
+    }
     Box(modifier.size(10.dp).background(fill,CircleShape).border(1.6.dp,c.bg,CircleShape))
 }
 @Composable private fun PostRow(p:SquadPost,member:SquadMember?,models:Map<String,SquadModelChoice>,onFile:((String)->Unit)?,animate:Boolean,more:()->Unit,saveFile:(SquadFileInfo)->Unit) {
@@ -270,7 +287,7 @@ import java.util.Date
     val effort=p.effortLabel ?: current?.effort
     Column(Modifier.fillMaxWidth().then(if(animate)Modifier.appear(distance=if(own)12.dp else 6.dp,key=p.id) else Modifier),horizontalAlignment=if(own)Alignment.End else Alignment.Start){
         Row(Modifier.fillMaxWidth(),horizontalArrangement=if(own)Arrangement.End else Arrangement.Start,verticalAlignment=Alignment.CenterVertically){
-            if(!own){ RoleAvatar(p.memberId ?: label,label,Modifier.size(28.dp));Spacer(Modifier.width(7.dp)) }
+            if(!own){ RoleAvatar(p.memberId ?: label,label,Modifier.size(28.dp),current?.avatar.orEmpty());Spacer(Modifier.width(7.dp)) }
             Column(Modifier.weight(1f,fill=false),horizontalAlignment=if(own)Alignment.End else Alignment.Start){
                 Text(label,style=t.eyebrow,color=c.text)
                 val meta=listOfNotNull(if(own)null else role?.let(::roleLabel)?.takeIf{it!=label},if(own)null else model,if(own || effort.isNullOrBlank())null else effort,stamp.takeIf{it.isNotBlank()}).joinToString(" · ")

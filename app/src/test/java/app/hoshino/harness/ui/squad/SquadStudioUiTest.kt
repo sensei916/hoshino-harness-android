@@ -43,6 +43,12 @@ class SquadStudioUiTest {
                     else {state.value=state.value.copy(rooms=state.value.rooms.filterNot{it.id==action.roomId});Result.success(null)}
                 }
                 is SquadAction.Rename->{state.value=state.value.copy(rooms=state.value.rooms.map{if(it.id==action.roomId)it.copy(name=action.name)else it});Result.success(null)}
+                is SquadAction.EditMember->{
+                    if(reject) Result.failure(IllegalStateException("保存暂不可用"))
+                    else {state.value=state.value.copy(rooms=state.value.rooms.map{r->if(r.id!=action.roomId)r else
+                        r.copy(members=r.members.map{m->if(m.spec.id!=action.memberId)m else m.copy(spec=m.spec.copy(name=action.name,avatar=action.avatar,effort=action.effort))})})
+                        Result.success(null)}
+                }
                 is SquadAction.Send->if(reject) Result.failure(IllegalStateException("内核暂不可用")) else Result.success(null)
                 else->Result.success(null)
             }
@@ -54,7 +60,41 @@ class SquadStudioUiTest {
         ui.setContent{HoshinoTheme(mode=ThemeMode.Light,motion=MotionLevel.Off){SquadStudioScreen(fixture,{},onModels)}}
         ui.waitForIdle()
     }
+    private fun memberName() = ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("squad.profile.name")), useUnmergedTree = true)
     private fun snap(tag:String){System.getProperty("hoshino.previewOut")?.let{p->val d=File(p).apply{mkdirs()};ui.onRoot().captureRoboImage(File(d,"squad-fixture-$tag.png").path)}}
+
+    @Test fun liveRoomProfileSwitchDoesNotPauseAndKeepsOtherSeatUntouched(){
+        val old=SquadRoom("r","进行中",people,busy=true)
+        val f=Fixture(SquadState(rooms=listOf(old),models=choices));setup(f)
+        ui.onNodeWithTag("room.r").performClick()
+        ui.onNodeWithTag("squad.member.fe").performClick()
+        ui.onNodeWithTag("squad.profile.edit").performScrollTo().performClick()
+        memberName().performTextReplacement("前台")
+        ui.onNodeWithTag("squad.avatar.owl").performScrollTo().performClick()
+        ui.onNodeWithText("自动").performScrollTo().performClick()
+        ui.onNodeWithTag("squad.profile.save").performScrollTo().performClick()
+        ui.runOnIdle {
+            val edit=f.commands.filterIsInstance<SquadAction.EditMember>().single()
+            assertEquals(SquadAction.EditMember("r","fe","前台","owl",""),edit)
+            assertTrue(f.state.value.rooms.single().busy)
+            assertEquals(people[1],f.state.value.rooms.single().members[1])
+            assertFalse(f.commands.any{it is SquadAction.Configure || it is SquadAction.Pause || it is SquadAction.Send})
+        }
+        ui.onNodeWithText("前台").assertExists()
+    }
+
+    @Test fun missingModelAllowsProfileOnlyAndRejectsDuplicateNameWithoutSaving(){
+        val room=SquadRoom("r","离线成员",people)
+        val f=Fixture(SquadState(rooms=listOf(room),models=emptyList()));setup(f)
+        ui.onNodeWithTag("room.r").performClick()
+        ui.onNodeWithTag("squad.member.fe").performClick()
+        ui.onNodeWithTag("squad.profile.edit").performScrollTo().performClick()
+        memberName().performTextReplacement("验收")
+        ui.onNodeWithTag("squad.profile.save").performScrollTo().assertIsNotEnabled()
+        memberName().performScrollTo().performTextReplacement("新称呼")
+        ui.onNodeWithTag("squad.profile.save").performScrollTo().performClick()
+        ui.runOnIdle{assertEquals("max",f.commands.filterIsInstance<SquadAction.EditMember>().single().effort)}
+    }
 
     @Test fun emptyStateModelsSettingsAndCannotCreateWithoutProvider(){
         var visits=0;val f=Fixture(SquadState());setup(f){visits++}
@@ -73,7 +113,7 @@ class SquadStudioUiTest {
         ui.onNodeWithTag("squad.seat.frontend").performScrollTo().performClick()
         ui.onNodeWithTag("squad.member-model").performScrollTo().performClick()
         ui.onNodeWithText("模型乙").performClick()
-        ui.onNodeWithText("high").performScrollTo().performClick()
+        ui.onNodeWithText("高").performScrollTo().performClick()
         ui.onNodeWithText("完成设置").performScrollTo().performClick()
         ui.onNodeWithTag("squad.commit").performClick()
         ui.onNodeWithText("工程评审").assertIsDisplayed()
@@ -181,10 +221,13 @@ class SquadStudioUiTest {
 
     @Test fun perMemberRailShowsOnlyActualWorkerBeforeDuringAndAfterText() {
         val task=SquadTask("work","检查","fe",SquadStage.ACTIVE,note="准备成员会话")
-        val room=SquadRoom("r","两人群聊",people,busy=true,tasks=listOf(task,SquadTask("wait","后续","qa",SquadStage.TODO)))
+        val waiting=people[1].copy(phase=SquadPhase.WAITING_FOR_OPENING)
+        val room=SquadRoom("r","两人群聊",listOf(people[0],waiting),SquadMode.DISCUSS,rounds=1,busy=true,
+            tasks=listOf(task,SquadTask("wait","后续","qa",SquadStage.TODO,note="等待「前端」结束开场")))
         val f=Fixture(SquadState(rooms=listOf(room),models=choices));setup(f)
         ui.onNodeWithTag("room.r").performClick()
         ui.onNodeWithText("前端 · 正在连接").assertIsDisplayed()
+        ui.onNodeWithText("等候开场 · 模型乙").assertExists()
         ui.onNodeWithTag("squad.responding.qa").assertDoesNotExist()
         ui.runOnIdle {f.state.value=f.state.value.copy(rooms=listOf(room.copy(tasks=listOf(task.copy(note="正在回复")))))}
         ui.onNodeWithText("前端 · 等待首字").assertIsDisplayed()
@@ -192,8 +235,12 @@ class SquadStudioUiTest {
         ui.runOnIdle {f.state.value=f.state.value.copy(rooms=listOf(room.copy(posts=listOf(live))))}
         ui.onNodeWithText("前端 · 正在回复").assertIsDisplayed()
         ui.onNodeWithTag("squad.responding.qa").assertDoesNotExist()
-        ui.runOnIdle {f.state.value=f.state.value.copy(rooms=listOf(room.copy(busy=false,posts=listOf(live.copy(streaming=false)),tasks=emptyList())))}
+        ui.runOnIdle {f.state.value=f.state.value.copy(rooms=listOf(room.copy(posts=listOf(live.copy(streaming=false)),
+            members=listOf(people[0],waiting.copy(phase=SquadPhase.QUEUED)),
+            tasks=listOf(task.copy(stage=SquadStage.REVIEW),room.tasks.last().copy(note="")))))}
         ui.onNodeWithTag("squad.responses").assertDoesNotExist()
+        ui.onNodeWithText("等候开场 · 模型乙").assertDoesNotExist()
+        ui.onNodeWithText("排队 · 模型乙").assertExists()
         ui.onNodeWithText("已经看到").assertExists()
     }
 }

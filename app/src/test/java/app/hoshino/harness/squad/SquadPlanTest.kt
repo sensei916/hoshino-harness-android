@@ -29,4 +29,15 @@ class SquadPlanTest {
         assertEquals(10,SquadPlan.from("讨论",seats+Seat("nr","观察","research"),emptySet(),RoomMode.Brainstorm).rounds.size)
         assertThrows(IllegalArgumentException::class.java) { SquadPlan.from("讨论",seats,emptySet(),RoomMode.Brainstorm,3) }
     }
+
+    @Test fun openerBoundaryOnlyExistsForOneRoundWithoutMentions() {
+        val single = SquadPlan.from("讨论",seats,emptySet(),RoomMode.Brainstorm,1)
+        assertEquals(seats.first(), single.singlePassOpener()?.seat)
+        assertEquals(listOf(1,3), single.independentWaves().map { it.size })
+        assertTrue(single.requiredSteps().values.all { it.isEmpty() })
+        assertNull(SquadPlan.from("讨论",seats,emptySet(),RoomMode.Brainstorm,2).singlePassOpener())
+        assertNull(SquadPlan.from("讨论",seats,emptySet(),RoomMode.Managed,1).singlePassOpener())
+        assertNull(SquadPlan.from("请 @后端 看",seats,emptySet(),RoomMode.Brainstorm,1).singlePassOpener())
+        assertNull(SquadPlan.from("讨论",seats,setOf("ui"),RoomMode.Brainstorm,1).singlePassOpener())
+    }
 }

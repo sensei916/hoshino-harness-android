@@ -25,9 +25,9 @@ import java.util.UUID
 
 private val seatsSaver=listSaver<List<SquadMemberSpec>,Bundle>(save={seats->seats.map{s->Bundle().apply{
     putString("id",s.id);putString("name",s.name);putString("role",s.role);putString("model",s.modelId);putString("effort",s.effort)
-    putString("brief",s.brief);putStringArrayList("tools",ArrayList(s.tools))
+    putString("avatar",s.avatar);putString("brief",s.brief);putStringArrayList("tools",ArrayList(s.tools))
 }}},restore={rows->rows.map{b->SquadMemberSpec(b.getString("id").orEmpty(),b.getString("name").orEmpty(),b.getString("role").orEmpty(),
-    b.getString("model").orEmpty(),b.getString("effort").orEmpty(),b.getString("brief").orEmpty(),b.getStringArrayList("tools").orEmpty())}})
+    b.getString("model").orEmpty(),b.getString("effort").orEmpty(),b.getString("brief").orEmpty(),b.getStringArrayList("tools").orEmpty(),avatar=b.getString("avatar").orEmpty())}})
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun SquadSetup(room:SquadRoom?,state:SquadState,onModels:()->Unit,busy:Boolean,submit:(String,List<SquadMemberSpec>,SquadMode,Int)->Unit) {
@@ -60,7 +60,7 @@ private val seatsSaver=listSaver<List<SquadMemberSpec>,Bundle>(save={seats->seat
             item("section"){ StudioHeader("群成员","${members.size} / 5") }
             items(members,key={it.id}){m->
                 Row(Modifier.fillMaxWidth().testTag("squad.seat.${m.id}").clickable(enabled=!busy,role=Role.Button){editing=m.id}.padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                    RoleAvatar(m.id,m.name)
+                    RoleAvatar(m.id,m.name,avatar=m.avatar)
                     Column(Modifier.weight(1f)){
                         Text(m.name.ifBlank{"未命名成员"},style=t.bodyMedium,color=c.text,maxLines=1,overflow=TextOverflow.Ellipsis)
                         val model=state.models.firstOrNull{it.id==m.modelId}
@@ -101,6 +101,7 @@ private val seatsSaver=listSaver<List<SquadMemberSpec>,Bundle>(save={seats->seat
         HSheet({editing=null},title="成员设置"){
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=18.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 HTextField(editor.name,{update(editor.copy(name=it.take(24)))},label="群内称呼",placeholder="用于 @ 点名")
+                MemberPortraitPicker(editor.id,editor.name,editor.avatar){update(editor.copy(avatar=it))}
                 StudioHeader("分工")
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(5.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     squadRoles.forEach{v-> StudioChoice(if(v=="custom")"自定义" else roleLabel(v),editor.role==v){update(editor.copy(role=v))} }
@@ -109,12 +110,7 @@ private val seatsSaver=listSaver<List<SquadMemberSpec>,Bundle>(save={seats->seat
                 StudioHeader("执行配置")
                 val model=state.models.firstOrNull{it.id==editor.modelId}
                 HButton(model?.let{"${it.provider} / ${it.label}"} ?: "选择模型",{modelFor=editor.id},modifier=Modifier.testTag("squad.member-model"),icon=HIcons.Cpu)
-                if(model!=null) {
-                    Text("请求的推理档位",style=t.caption,color=c.text2)
-                    FlowRow(horizontalArrangement=Arrangement.spacedBy(5.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                        (listOf("")+model.efforts).distinct().forEach{v->StudioChoice(effortLabel(v),editor.effort==v){update(editor.copy(effort=v))}}
-                    }
-                }
+                MemberEffortPicker(editor.effort,model){update(editor.copy(effort=it))}
                 StudioHeader("工具白名单")
                 if(state.tools.isEmpty() && editor.tools.isEmpty())Text("没有可分配的工具。此成员不能因此获得额外能力。",style=t.caption,color=c.text2)
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(5.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){

@@ -307,8 +307,7 @@ fun ProviderEditScreen(vm: ConfigViewModel, providerId: String, onBack: () -> Un
                     // m2.9.5: a failed fetch used to throw out of this coroutine and crash the app.
                     try {
                         val fetched = vm.client.fetchModels(draft())
-                        val existing = models.map { it.id }.toSet()
-                        models = models + fetched.filter { it.id !in existing }
+                        models = app.hoshino.harness.core.mergeRefreshedModels(models, fetched)
                         vm.toast("拉取到 ${fetched.size} 个模型")
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled

@@ -33,24 +33,27 @@ class SquadEngineTest {
         override val events = MutableSharedFlow<HarnessEvent>(extraBufferCapacity = 64)
         val images = CopyOnWriteArrayList<Pair<ModelRef,List<app.hoshino.harness.ui.squad.SquadFileInfo>>>()
         override fun canSee(model:ModelRef)=vision && model.providerId=="provider-b"
-        override suspend fun sendVisual(id:String,body:String,model:ModelRef,effort:ReasoningEffort,images:List<app.hoshino.harness.ui.squad.SquadFileInfo>){
+        override suspend fun sendVisual(id:String,body:String,model:ModelRef,effort:SquadEffortDecision,images:List<app.hoshino.harness.ui.squad.SquadFileInfo>){
             this.images+=model to images
             send(id,body,model,effort)
         }
         val bodies = CopyOnWriteArrayList<String>()
         val opened = CopyOnWriteArrayList<String>()
-        val requested = CopyOnWriteArrayList<Triple<String,ModelRef,ReasoningEffort>>()
+        val requested = CopyOnWriteArrayList<Triple<String,ModelRef,SquadEffortDecision>>()
         val stopped = CopyOnWriteArrayList<String>()
         val steered = CopyOnWriteArrayList<String>()
         private val nextSession = AtomicInteger()
         private val nextTurn = AtomicInteger()
         private val ready = MutableStateFlow<Map<String, String>>(emptyMap())
+        private val started = MutableStateFlow<List<Pair<String,String>>>(emptyList())
+        suspend fun awaitCount(count:Int): Pair<String,String> = withTimeout(5000) { started.first { it.size >= count }[count-1] }
         suspend fun awaitStarted(): Pair<String, String> = withTimeout(5000) {
             ready.first { it.isNotEmpty() }.entries.single().let { it.key to it.value }
         }
         override fun available(model: ModelRef) = true
+        override fun effortChoices(model: ModelRef) = listOf("off", "low", "medium", "high", "max")
         override suspend fun open(title: String) = "s${nextSession.getAndIncrement()}".also { opened += it }
-        override suspend fun send(id: String, body: String, model: ModelRef, effort: ReasoningEffort) {
+        override suspend fun send(id: String, body: String, model: ModelRef, effort: SquadEffortDecision) {
             val number = "turn-${nextTurn.getAndIncrement()}"
             bodies.add(body)
             requested.add(Triple(id,model,effort))
@@ -58,6 +61,7 @@ class SquadEngineTest {
             events.emit(HarnessEvent.AssistantDelta(id, "old", "old replay"))
             events.emit(HarnessEvent.TurnStarted(id, number))
             ready.update { it + (id to number) }
+            started.value = started.value + (id to number)
             if (autoFinish) {
                 events.emit(HarnessEvent.ThinkingDelta(id, "hidden", "private trace"))
                 events.emit(HarnessEvent.AssistantDelta(id, "answer", "可展示的结论"))
@@ -81,10 +85,54 @@ class SquadEngineTest {
             val room = withTimeout(5000) { engine.rooms.first { it.single().lines.any { l -> l.note } }.single() }
             assertEquals(setOf("provider-a","provider-b"),host.requested.map { it.second.providerId }.toSet())
             assertEquals(2,host.requested.map { it.first }.toSet().size)
-            assertEquals(ReasoningEffort.High,host.requested.single{it.second.providerId=="provider-b"}.third)
+            assertEquals(ReasoningEffort.High,host.requested.single{it.second.providerId=="provider-b"}.third.localLevel)
             assertEquals(listOf(5,5),room.lines.mapNotNull { it.sample })
             assertTrue(room.lines.none { it.body.contains("private trace") || it.body.contains("old replay") })
             assertEquals(room,SquadStore(f).read().single())
+        } finally { scope.cancel() }
+    }
+
+    @Test fun liveProfileEditsAreAtomicAndApplyOnlyAtNextDispatch() = runBlocking {
+        val target = File(folder.root, "live-profiles")
+        val host = SessionFixture(false)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val engine = SquadEngine(SquadStore(target), host, scope)
+            val id = engine.create("编辑中的双人组", seats, RoomMode.Brainstorm, 1)
+            engine.submit(id, "今天好吗", emptySet())
+            val first = host.awaitStarted()
+            withTimeout(5000) { engine.rooms.first { it.single().steps.any { s -> s.status == RoomStepStatus.Running } } }
+            engine.editMember(id, "ui", "星野", "fox", "max")
+            engine.editMember(id, "qa", "桃井", "owl", "")
+            val snapshot = SquadStore(target).read().single()
+            assertEquals(listOf("max", ""), snapshot.members.map { it.squadEffortKey })
+            assertEquals(first.first, snapshot.members.first().session)
+            assertEquals(1, host.requested.size) // edits themselves made zero prompts
+            assertEquals("off", host.requested.single().third.key)
+            assertTrue(host.bodies.single().contains("「前端」"))
+            assertTrue(runCatching { engine.editMember(id,"qa","星野","owl","") }.isFailure)
+            assertTrue(runCatching { engine.editMember(id,"qa","桃井","owl","ultra") }.isFailure)
+            host.events.emit(HarnessEvent.AssistantDelta(first.first,"one","先回答"))
+            host.events.emit(HarnessEvent.TurnFinished(first.first,first.second,false))
+            val second = host.awaitCount(2)
+            assertNull(host.requested[1].third.key?.takeIf { it == "max" })
+            assertEquals(SquadEffortDecision("low", true),host.requested[1].third)
+            assertTrue(host.bodies[1].contains("「桃井」"))
+            val roster = JSONObject(host.bodies[1].substringAfterLast('\n')).getJSONArray("本次协作成员与分工")
+            assertEquals(listOf("星野", "桃井"), (0 until roster.length()).map { roster.getJSONObject(it).getString("成员") })
+            host.events.emit(HarnessEvent.AssistantDelta(second.first,"two","接住前一位"))
+            host.events.emit(HarnessEvent.TurnFinished(second.first,second.second,false))
+            withTimeout(5000) { engine.rooms.first { it.single().lines.any { l -> l.note } } }
+            val done = SquadStore(target).read().single()
+            assertEquals(listOf("关","自动 · 低"),done.lines.filter { it.member != null }.map { it.effort })
+            engine.submit(id, "@星野 好", setOf("ui"))
+            val third = host.awaitCount(3)
+            assertEquals(first.first, third.first) // same session, no lost thread
+            assertEquals(SquadEffortDecision("max", false),host.requested[2].third)
+            host.events.emit(HarnessEvent.AssistantDelta(third.first,"three","收到"))
+            host.events.emit(HarnessEvent.TurnFinished(third.first,third.second,false))
+            withTimeout(5000) { engine.rooms.first { it.single().lines.count { l -> l.member != null } == 3 } }
+            assertEquals(3,host.requested.size)
         } finally { scope.cancel() }
     }
 

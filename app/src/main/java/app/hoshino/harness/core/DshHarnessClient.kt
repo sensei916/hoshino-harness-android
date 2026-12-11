@@ -736,15 +736,15 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         }
     }
 
-    internal suspend fun promptSquadMember(sessionId: String, body: String, model: ModelRef, effort: ReasoningEffort, images: List<app.hoshino.harness.ui.squad.SquadFileInfo> = emptyList()) {
-        check(effort != ReasoningEffort.Ultra)
+    internal suspend fun promptSquadMember(sessionId: String, body: String, model: ModelRef, effort: app.hoshino.harness.squad.SquadEffortDecision, images: List<app.hoshino.harness.ui.squad.SquadFileInfo> = emptyList()) {
+        check(effort.localLevel != ReasoningEffort.Ultra)
         released.remove(sessionId)
         metadata.edit().putBoolean("squad:$sessionId",true).remove("pending:$sessionId").apply()
         squadStep(SquadDispatchStep.Isolation,"内核没有确认只读隔离，未发送。",reset=true){
             check(squadApi().mobile("control",JSONObject().put("action","squad-lock").put("request",JSONObject().put("sessionId",sessionId)),timeoutSeconds=8).optBoolean("locked"))
         }
-        sendOnce(sessionId, body, emptyList(), TurnOptions("chat", PermissionTier.ReadOnly, model, effort, false),
-            backgroundRequest = UUID.randomUUID().toString(), preserveProviderSettings = true, squadImages = images, allowRecovery = false)
+        sendOnce(sessionId, body, emptyList(), TurnOptions("chat", PermissionTier.ReadOnly, model, effort.localLevel, false),
+            backgroundRequest = UUID.randomUUID().toString(), preserveProviderSettings = true, squadImages = images, allowRecovery = false, squadReasoning = effort)
     }
 
     internal suspend fun steerSquadMember(id: String, text: String) {
@@ -776,6 +776,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         preserveProviderSettings: Boolean = false,
         squadImages: List<app.hoshino.harness.ui.squad.SquadFileInfo> = emptyList(),
         allowRecovery: Boolean = true,
+        squadReasoning: app.hoshino.harness.squad.SquadEffortDecision? = null,
     ) {
         if(runtime.state.value.phase!="已连接"){
             check(backgroundRequest == null) { "内核已离线" }
@@ -799,7 +800,10 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         val maxBudget=if(top&&modelInfo.reasoning&&provider.protocol!=ProviderProtocol.GeminiNative)maxOf(modelInfo.maxOutput,minOf(32768,(modelInfo.contextLength-1024).coerceAtLeast(modelInfo.maxOutput))) else modelInfo.maxOutput
         if(!preserveProviderSettings && modelInfo.reasoning && (maxBudget!=modelInfo.maxOutput || provider.protocol==ProviderProtocol.Anthropic && top && modelInfo.defaultEffort!=ReasoningEffort.Max))
             upsertProvider(provider.copy(models=provider.models.map{if(it.id==model.modelId)it.copy(defaultEffort=if(top)ReasoningEffort.Max else it.defaultEffort,maxOutput=maxBudget) else it}))
-        val wire=ReasoningMap.wireEffort(options.effort,modelInfo.reasoning,availableReasoningLevels(modelInfo.id,modelInfo.reasoningLevels,modelInfo.defaultEffort))
+        if (squadReasoning?.key != null) check(squadReasoning.key in app.hoshino.harness.squad.SquadReasoning.choices(modelInfo, provider)) {
+            "成员模型的推理能力在本次派发前已变化；未发送"
+        }
+        val wire=if (squadReasoning != null) squadReasoning.key else ReasoningMap.wireEffort(options.effort,modelInfo.reasoning,availableReasoningLevels(modelInfo.id,modelInfo.reasoningLevels,modelInfo.defaultEffort))
         val ultra=reasoningPrefs.ultra()
         val localPreferences = withContext(Dispatchers.IO) {
             LocalWorkbench.of(context).agentPreferences().map {
@@ -825,7 +829,8 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         val selection=JSONObject().put("sessionId",sessionId).put("provider",route).put("model",model.modelId)
         // dsh exposes no reasoning capability for a non-reasoning model; even
         // sending "off" then causes session/model-unavailable before any HTTP call.
-        if(providerRows.value.firstOrNull{it.id==model.providerId}?.models?.firstOrNull{it.id==model.modelId}?.reasoning==true)
+        if (squadReasoning != null) squadReasoning.applyTo(selection)
+        else if(providerRows.value.firstOrNull{it.id==model.providerId}?.models?.firstOrNull{it.id==model.modelId}?.reasoning==true)
             selection.put("reasoningEffort",wire ?: "off")
         squadStep(SquadDispatchStep.ModelSelection,"内核未能选中该成员的模型。请检查该成员的模型和登录。",group=!allowRecovery){
             selectModelOrExplain(client,selection,provider,modelInfo,localDeadline)
@@ -1132,7 +1137,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     }
     private fun readProviders(): List<Provider> = vault.list().map { p ->
         val m=p.metadata;val configured=m.optJSONArray("models")?.rows()?.associateBy { it.getString("id") }.orEmpty()
-        Provider(p.id,m.optString("name",p.id),m.optString("catalogId",p.id),storedProviderProtocol(p.type),p.baseURL,if(vault.hasSecret(p.credentialRef)||p.type=="openai-codex"&&chatGptAuth.state.value.signedIn)"••••••••" else "",m.optJSONArray("headerRefs")?.rows()?.map { it.getString("name") to "••••••••" }.orEmpty(),m.optBoolean("enabled",true),p.models.map { id -> val d=configured[id];ModelInfo(id,d?.optString("displayName",id) ?: id,d?.optInt("contextLength",128000) ?: 128000,d?.optInt("maxOutput",0) ?: 0,d?.optBoolean("vision",inferredModelVision(id)) ?: inferredModelVision(id),d?.optBoolean("reasoning",d.has("reasoningLevels") || inferredModelReasoning(p.type,id)) ?: inferredModelReasoning(p.type,id),runCatching { ReasoningEffort.valueOf(d?.optString("defaultEffort") ?: if(p.type=="anthropic")"Medium" else "Off") }.getOrDefault(ReasoningEffort.Off),d?.optString("webSearchMode","auto")?.ifBlank{"auto"} ?: "auto",d?.optString("webSearchMethod","").orEmpty(),d?.optJSONArray("reasoningLevels")?.let{a->(0 until a.length()).map{a.optString(it)}.filter{it.isNotBlank()}}.orEmpty(),reasoningAuto=d?.has("reasoning")!=true,visionAuto=d?.has("vision")!=true) })
+        Provider(p.id,m.optString("name",p.id),m.optString("catalogId",p.id),storedProviderProtocol(p.type),p.baseURL,if(vault.hasSecret(p.credentialRef)||p.type=="openai-codex"&&chatGptAuth.state.value.signedIn)"••••••••" else "",m.optJSONArray("headerRefs")?.rows()?.map { it.getString("name") to "••••••••" }.orEmpty(),m.optBoolean("enabled",true),p.models.map { id -> val d=configured[id];ModelInfo(id,d?.optString("displayName",id) ?: id,d?.optInt("contextLength",128000) ?: 128000,d?.optInt("maxOutput",0) ?: 0,d?.optBoolean("vision",inferredModelVision(id)) ?: inferredModelVision(id),d?.optBoolean("reasoning",d.optJSONArray("reasoningLevels")?.let { it.length()>0 } ?: inferredModelReasoning(p.type,id)) ?: inferredModelReasoning(p.type,id),runCatching { ReasoningEffort.valueOf(d?.optString("defaultEffort") ?: if(p.type=="anthropic")"Medium" else "Off") }.getOrDefault(ReasoningEffort.Off),d?.optString("webSearchMode","auto")?.ifBlank{"auto"} ?: "auto",d?.optString("webSearchMethod","").orEmpty(),d?.optJSONArray("reasoningLevels")?.let{a->(0 until a.length()).map{a.optString(it)}.filter{it.isNotBlank()}}.orEmpty(),reasoningAuto=d?.has("reasoning")!=true,visionAuto=d?.has("vision")!=true) })
     }
     private fun priorModel(prior: StoredProvider?, id: String) = prior?.metadata?.optJSONArray("models")?.rows()?.firstOrNull { it.optString("id")==id }
     private fun chatGptOfflineModels()=JSONArray(context.assets.open("codex-models.json").bufferedReader().use{it.readText()})
@@ -1179,7 +1184,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         val prior=vault.list().firstOrNull { it.id==id };val oldRefs=prior?.metadata?.optJSONArray("headerRefs")?.rows().orEmpty()
         val oldValues=oldRefs.associate { it.getString("name") to vault.resolve(it.getString("ref")) }
         val headers=JSONArray(provider.headers.mapIndexed { i,pair -> val ref="HEADER_"+id.uppercase().replace('-','_')+"_$i";if(pair.second!="••••••••")vault.putSecret(ref,pair.second) else oldValues[pair.first]?.let { vault.putSecret(ref,it) };JSONObject().put("name",pair.first).put("ref",ref) })
-        val metadata=JSONObject().put("name",provider.name).put("catalogId",provider.catalogId).put("enabled",provider.enabled).put("headerRefs",headers).put("models",JSONArray(provider.models.map { m -> JSONObject().put("id",m.id).put("displayName",m.displayName).put("contextLength",m.contextLength).put("maxOutput",m.maxOutput).apply { if (!m.visionAuto) put("vision",m.vision) }.apply { if (!m.reasoningAuto) put("reasoning",m.reasoning) }.put("defaultEffort",m.defaultEffort.name).put("webSearchMode",m.webSearchMode).put("webSearchMethod",m.webSearchMethod).apply{if(m.reasoningLevels.isNotEmpty()) put("reasoningLevels", JSONArray(m.reasoningLevels)) else priorModel(prior,m.id)?.optJSONArray("reasoningLevels")?.let{put("reasoningLevels",it)}} }))
+        val metadata=JSONObject().put("name",provider.name).put("catalogId",provider.catalogId).put("enabled",provider.enabled).put("headerRefs",headers).put("models",JSONArray(provider.models.map { m -> JSONObject().put("id",m.id).put("displayName",m.displayName).put("contextLength",m.contextLength).put("maxOutput",m.maxOutput).apply { if (!m.visionAuto) put("vision",m.vision) }.apply { if (!m.reasoningAuto) put("reasoning",m.reasoning) }.put("defaultEffort",m.defaultEffort.name).put("webSearchMode",m.webSearchMode).put("webSearchMethod",m.webSearchMethod).apply{if(m.reasoningLevels.isNotEmpty() || priorModel(prior,m.id)?.has("reasoningLevels")==true) put("reasoningLevels", JSONArray(m.reasoningLevels))} }))
         vault.save(StoredProvider(id,provider.protocol.storedType(),provider.baseUrl,provider.models.map { it.id },metadata),provider.apiKey.takeUnless { it=="••••••••" }.orEmpty())
         providerRows.value=readProviders();if(connection.value==ConnectionState.Connected)api().reloadProviders()
     }
@@ -1411,7 +1416,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         val (key,headers)=credentials(provider)
         val result=try { dev.hoshino.bridge.ProviderProbe().models(StoredProvider(provider.id,provider.protocol.storedType(),provider.baseUrl,emptyList()),key,headers) }
             catch(cancelled: CancellationException) { throw cancelled } catch(e: Exception) { throw IllegalStateException("拉取模型失败：" + (e.message?.takeIf { it.isNotBlank() } ?: "请检查协议、地址与凭据"), e) }
-        return result.rows().map { row -> provider.models.firstOrNull { it.id==row.getString("id") } ?: ModelInfo(row.getString("id"),row.getString("name"),row.optInt("contextLength",128000),row.optInt("maxOutput",0),row.optBoolean("vision",inferredModelVision(row.getString("id"))),row.optBoolean("reasoning",row.has("reasoningLevels") || inferredModelReasoning(provider.protocol.storedType(),row.getString("id"))),if(provider.protocol==ProviderProtocol.Anthropic)ReasoningEffort.Medium else ReasoningEffort.Off,
+        return result.rows().map { row -> provider.models.firstOrNull { it.id==row.getString("id") }?.let { refreshedReasoning(it,row) } ?: ModelInfo(row.getString("id"),row.getString("name"),row.optInt("contextLength",128000),row.optInt("maxOutput",0),row.optBoolean("vision",inferredModelVision(row.getString("id"))),row.optBoolean("reasoning",row.optJSONArray("reasoningLevels")?.let { it.length()>0 } ?: inferredModelReasoning(provider.protocol.storedType(),row.getString("id"))),if(provider.protocol==ProviderProtocol.Anthropic)ReasoningEffort.Medium else ReasoningEffort.Off,
             reasoningLevels = row.optJSONArray("reasoningLevels")?.let { levels -> (0 until levels.length()).map { levels.getString(it) } }.orEmpty(), reasoningAuto = !row.has("reasoning"), visionAuto = !row.has("vision")) }
     }
     /**

@@ -13,6 +13,7 @@ internal val SquadMode.description: String get() = when (this) {
 internal val SquadPhase.title: String get() = when (this) {
     SquadPhase.IDLE -> "空闲"; SquadPhase.QUEUED -> "排队"; SquadPhase.WORKING -> "处理中"
     SquadPhase.CHECKING -> "验证中"; SquadPhase.BLOCKED -> "受阻"; SquadPhase.PAUSED -> "已暂停"
+    SquadPhase.WAITING_FOR_OPENING -> "等候开场"
 }
 internal val SquadStage.title: String get() = when (this) {
     SquadStage.TODO -> "待办"; SquadStage.ACTIVE -> "进行中"; SquadStage.REVIEW -> "待验收"
@@ -24,7 +25,10 @@ internal fun roleLabel(role: String): String = when (role) {
     "technician" -> "诊断"; "audit" -> "审计"; else -> role
 }
 internal val squadRoles = listOf("lead","frontend","backend","qa","editor","research","analysis","critic","technician","audit","custom")
-internal fun effortLabel(value: String): String = value.ifBlank { "模型默认" }
+internal fun effortLabel(value: String): String = when(value) {
+    "", "auto" -> "自动"; "off", "none" -> "关闭"; "minimal" -> "极低"; "low" -> "低"
+    "medium" -> "中"; "high" -> "高"; "xhigh" -> "超高"; "max" -> "最高"; else -> value
+}
 internal data class SquadTemplate(val label: String, val description: String, val seats: List<Triple<String,String,String>>)
 internal val squadTemplates = listOf(
     SquadTemplate("全栈开发","架构拆解、界面和服务开发、独立验收。", listOf(

@@ -34,7 +34,7 @@ internal fun RunPlan.independentWaves(): List<List<Round>> = when (rounds.firstO
     RoundRole.Directed -> listOf(rounds)
     RoundRole.Statement -> {
         val voices = rounds.map { it.seat.id }.distinct().size
-        if (rounds.size == voices && voices > 1) {
+        if (singlePassOpener() != null) {
             // Wait for only one opening voice. A missing opener changes the context,
             // never the eligibility of the remaining independent responders.
             listOf(rounds.take(1), rounds.drop(1))
@@ -42,10 +42,21 @@ internal fun RunPlan.independentWaves(): List<List<Round>> = when (rounds.firstO
     }
     else -> batches
 }
+
+/** The same ordering boundary drives execution and the member's pre-dispatch status. */
+internal fun <T> singlePassOpener(
+    pass: List<T>, phase: (T) -> RoundRole, member: (T) -> String,
+): T? = pass.firstOrNull()?.takeIf {
+    pass.size > 1 && pass.all { phase(it) == RoundRole.Statement } &&
+        pass.distinctBy(member).size == pass.size
+}
+
+internal fun RunPlan.singlePassOpener(): Round? = singlePassOpener(rounds, Round::phase) { it.seat.id }
+
 /** Ephemeral prompt guidance only; it never assigns new work or escalates permission. */
 internal fun RunPlan.singlePassFocus(round: Round, confirmedOpening: Boolean): String? {
     val all = rounds
-    if (round.phase != RoundRole.Statement || all.map { it.seat.id }.distinct().size != all.size) return null
+    if (round.phase != RoundRole.Statement || singlePassOpener() == null) return null
     return when (val index = all.indexOf(round)) {
         -1 -> null
         0 -> "先给一个主张和成立所需的主要条件，留出值得后续成员验证的分歧。"

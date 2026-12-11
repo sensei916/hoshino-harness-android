@@ -54,9 +54,13 @@ class ProviderProbe(
                     if (row.opt("reasoning") is Boolean) put("reasoning", row.optBoolean("reasoning"))
                     if (row.opt("vision") is Boolean) put("vision", row.optBoolean("vision"))
                     row.optJSONArray("supported_reasoning_levels")?.let { advertised ->
-                        val levels = (0 until advertised.length()).mapNotNull { i -> advertised.optString(i)
-                            .lowercase().takeIf { it in setOf("off", "none", "minimal", "low", "medium", "high", "xhigh", "max") } }
-                        if (levels.isNotEmpty()) put("reasoningLevels", JSONArray(levels.distinct()))
+                        val accepted = setOf("off", "none", "minimal", "low", "medium", "high", "xhigh", "max")
+                        val levels = (0 until advertised.length()).mapNotNull { i ->
+                            val item = advertised.opt(i)
+                            ((item as? String) ?: (item as? JSONObject)?.optString("effort"))
+                                ?.trim()?.lowercase(java.util.Locale.ROOT)?.takeIf { it in accepted }
+                        }
+                        put("reasoningLevels", JSONArray(levels.distinct()))
                     }
                 }
             })

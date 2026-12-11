@@ -4,13 +4,13 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** App-local projections only. Never put provider keys, private reasoning or raw tool payloads here. */
 enum class SquadMode { MANAGED, DISCUSS, MENTION }
-enum class SquadPhase { IDLE, QUEUED, WORKING, CHECKING, BLOCKED, PAUSED }
+enum class SquadPhase { IDLE, QUEUED, WORKING, CHECKING, BLOCKED, PAUSED, WAITING_FOR_OPENING }
 enum class SquadStage { TODO, ACTIVE, REVIEW, PASS, BLOCK }
 enum class SquadAuthor { USER, MEMBER, SYSTEM }
 data class SquadModelChoice(val id: String, val label: String, val provider: String, val efforts: List<String> = emptyList())
 data class SquadMemberSpec(
     val id: String, val name: String, val role: String, val modelId: String, val effort: String = "",
-    val brief: String = "", val tools: List<String> = emptyList(),
+    val brief: String = "", val tools: List<String> = emptyList(), val avatar: String = "",
 )
 data class SquadMember(
     val spec: SquadMemberSpec, val phase: SquadPhase = SquadPhase.IDLE, val activity: List<String> = emptyList(),
@@ -41,6 +41,7 @@ sealed interface SquadAction {
     data object Refresh : SquadAction
     data class Create(val name: String, val members: List<SquadMemberSpec>, val mode: SquadMode, val rounds: Int = 2) : SquadAction
     data class Configure(val roomId: String, val members: List<SquadMemberSpec>) : SquadAction
+    data class EditMember(val roomId: String, val memberId: String, val name: String, val avatar: String, val effort: String) : SquadAction
     data class Route(val roomId: String, val mode: SquadMode, val rounds: Int) : SquadAction
     data class Send(val roomId: String, val text: String, val memberIds: List<String>, val files: List<SquadFile> = emptyList()) : SquadAction
     data class Pause(val roomId: String, val paused: Boolean) : SquadAction
