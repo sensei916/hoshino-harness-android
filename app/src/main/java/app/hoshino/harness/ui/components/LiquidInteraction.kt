@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import app.hoshino.harness.appearance.LensUnderlay
 import app.hoshino.harness.appearance.LiquidSurface
 import app.hoshino.harness.ui.theme.HoshinoTheme
+import app.hoshino.harness.ui.theme.clearLiquidEdge
 import app.hoshino.harness.ui.theme.glassSurfaceWithTrack
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -541,7 +542,8 @@ internal fun Modifier.liquidControlSurface(
     field: Boolean = false,
     underlay: LensUnderlay? = null,
     pull: Boolean = false,
-): Modifier = liquidInteractionChrome(shape, interactionSource, tint, emphasized, enabled, field, ownSurface = true, underlay = underlay, pull = pull)
+    scoped: Boolean = false,
+): Modifier = liquidInteractionChrome(shape, interactionSource, tint, emphasized, enabled, field, ownSurface = true, underlay = underlay, pull = pull, scoped = scoped)
 
 /** A choice is a region of its parent's glass, rather than a second plate in a menu. */
 @Composable
@@ -566,8 +568,9 @@ private fun Modifier.liquidInteractionChrome(
     ownSurface: Boolean,
     underlay: LensUnderlay? = null,
     pull: Boolean = false,
+    scoped: Boolean = false,
 ): Modifier {
-    if (!HoshinoTheme.ambientGlass || !enabled) return if (ownSurface) glassSurfaceWithTrack(shape, tint, emphasized, underlay) else clip(shape)
+    if ((!HoshinoTheme.ambientGlass && !scoped) || !enabled) return if (ownSurface) glassSurfaceWithTrack(shape, tint, emphasized, underlay) else clip(shape)
     val c = HoshinoTheme.colors
     val motionScale = HoshinoTheme.motion.durationScale
     val density = LocalDensity.current.density
@@ -591,7 +594,11 @@ private fun Modifier.liquidInteractionChrome(
             }) { this@drawWithContent.drawContent() }
         }
     }
-    val body = if (ownSurface) Modifier.glassSurfaceWithTrack(shape, tint, emphasized, underlay) else Modifier.clip(shape)
+    val body = when {
+        scoped && ownSurface -> Modifier.clearLiquidEdge(shape, strength = if (emphasized) 1.15f else .9f)
+        ownSurface -> Modifier.glassSurfaceWithTrack(shape, tint, emphasized, underlay)
+        else -> Modifier.clip(shape)
+    }
     return then(if (pullEvents == null) Modifier else Modifier.observeLiquidPull(pullEvents, density))
         .then(shapeMotion).then(body).drawBehind {
         val f = frame.value

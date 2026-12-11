@@ -28,6 +28,8 @@ class SessionClient(private val onFrame: (JSONObject) -> Unit, private val onFai
     private val reconnecting=java.util.concurrent.atomic.AtomicBoolean(false)
     private val socketGeneration=java.util.concurrent.atomic.AtomicInteger()
     @Volatile private var closed=false
+    private val snapshotGeneration=java.util.concurrent.ConcurrentHashMap<String,Int>()
+    private val snapshotWaiters=java.util.concurrent.ConcurrentHashMap<Pair<String,Int>,CompletableDeferred<Unit>>()
     private val followed=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     suspend fun connect(port: Int, token: String) = withContext(Dispatchers.IO) {
         base = "http://127.0.0.1:$port"
@@ -60,6 +62,10 @@ class SessionClient(private val onFrame: (JSONObject) -> Unit, private val onFai
         val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
         fun open(){
         val generation=socketGeneration.incrementAndGet()
+        snapshotGeneration.clear()
+        snapshotWaiters.entries.removeIf { (key, waiter) ->
+            if(key.second<generation){waiter.completeExceptionally(IllegalStateException("订阅期间内核重新连接"));true} else false
+        }
         socket = http.newWebSocket(Request.Builder().url("$base/api/remote.mux").header("Cookie",cookie).build(), object: WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 if(closed||generation!=socketGeneration.get()){webSocket.close(1000,null);return}
@@ -67,12 +73,19 @@ class SessionClient(private val onFrame: (JSONObject) -> Unit, private val onFai
                 if(ready.isCompleted)onFailure("restored")else ready.complete(Unit)
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if(closed || generation!=socketGeneration.get())return
                 try {
                     val message=JSONObject(text)
                     if(message.optString("type")=="item") {
                         val value=message.getJSONObject("value")
-                        onScopedFrame(message.optString("streamId"), value)
+                        val stream=message.optString("streamId")
+                        onScopedFrame(stream, value)
                         onFrame(value)
+                        if(stream.startsWith("session:") && value.optString("type")=="snapshot"){
+                            val id=stream.removePrefix("session:")
+                            snapshotGeneration[id]=generation
+                            snapshotWaiters.remove(id to generation)?.complete(Unit)
+                        }
                     }
                     else if(message.optString("type")=="error") {
                         val code=message.optJSONObject("error")?.optString("code")?.takeIf { it.matches(Regex("[a-zA-Z0-9/_-]{1,80}")) } ?: "unknown"
@@ -85,6 +98,7 @@ class SessionClient(private val onFrame: (JSONObject) -> Unit, private val onFai
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if(closed||generation!=socketGeneration.get())return
+                snapshotGeneration.clear()
                 if (!autoReconnect) {
                     if (!ready.isCompleted) ready.completeExceptionally(IllegalStateException("远程会话连接失败"))
                     else onFailure("disconnected")
@@ -95,6 +109,7 @@ class SessionClient(private val onFrame: (JSONObject) -> Unit, private val onFai
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 webSocket.close(code, null)
+                if(generation==socketGeneration.get())snapshotGeneration.clear()
                 if (!autoReconnect) {
                     if (!closed && generation == socketGeneration.get()) onFailure("disconnected")
                     return
@@ -118,23 +133,47 @@ class SessionClient(private val onFrame: (JSONObject) -> Unit, private val onFai
             return endpoint
         }
     }
-    suspend fun rpc(method: String, request: JSONObject? = null): JSONObject {
+    suspend fun rpc(method: String, request: JSONObject? = null, timeoutSeconds:Long = 0): JSONObject {
         // Exact named parameter in dsh-api-session-controller/lib/typert.host.js.
         val args = JSONObject(); if(request != null) args.put(if(method=="session/list")"_request" else "request",request)
-        return rpcArgs(method,args) as? JSONObject ?: JSONObject()
+        return rpcArgs(method,args,timeoutSeconds) as? JSONObject ?: JSONObject()
     }
     /** Named wire parameters from dsh's generated Typert metadata (including agentId). */
     suspend fun rpcArgs(method: String, args: JSONObject = JSONObject(), timeoutSeconds: Long = 0): Any? = withContext(Dispatchers.IO) {
         require(method.matches(Regex("[a-zA-Z][a-zA-Z0-9/-]*")))
         val body = JSONObject().put("type","client-request").put("rpcId",UUID.randomUUID().toString()).put("method",method).put("payload",JSONObject().put("args",args))
         val call = http.newCall(Request.Builder().url("$base/api/$method").header("Cookie",cookie).post(body.toString().toRequestBody("application/json".toMediaType())).build())
-        if (timeoutSeconds > 0) call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
-        call.execute().use {
+        call.consume(timeoutSeconds) {
             check(it.isSuccessful) { "内核请求失败 (${it.code})" }
             val result=JSONObject(it.body!!.string()).getJSONObject("result")
             if(!result.optBoolean("ok")){val error=result.optJSONObject("error");throw KernelRpcException(error?.optString("code").orEmpty(),"内核拒绝请求：" + (error?.optString("message")?.takeIf { message->message.isNotBlank() } ?: error?.optString("code","unknown")))}
             result.opt("value").takeUnless { value -> value==JSONObject.NULL }
         }
+    }
+    private suspend fun <T> Call.consume(timeoutSeconds:Long, parse:(Response)->T):T {
+        if(timeoutSeconds<=0)return execute().use(parse)
+        timeout().timeout(timeoutSeconds,TimeUnit.SECONDS)
+        return suspendCancellableCoroutine{ cont->
+            cont.invokeOnCancellation{cancel()}
+            enqueue(object:Callback{
+                override fun onFailure(call:Call,e:java.io.IOException){cont.resumeWith(Result.failure(e))}
+                override fun onResponse(call:Call,response:Response){cont.resumeWith(runCatching{response.use(parse)})}
+            })
+        }
+    }
+
+    /** The first snapshot is the acknowledgement. Do not send a separate HTTP prompt before it. */
+    suspend fun followReady(sessionId:String,timeoutMillis:Long=8_000) {
+        check(!closed){"本机内核连接已关闭"}
+        val gen=socketGeneration.get()
+        follow(sessionId)
+        if(snapshotGeneration[sessionId]==gen && socketGeneration.get()==gen)return
+        val key=sessionId to gen
+        val ready=snapshotWaiters.computeIfAbsent(key){CompletableDeferred()}
+        if(snapshotGeneration[sessionId]==gen)ready.complete(Unit)
+        val ok=withTimeoutOrNull(timeoutMillis){ready.await();true}==true
+        check(ok && !closed && socketGeneration.get()==gen){"本机未能确认群成员消息订阅；未发送"}
+        snapshotWaiters.remove(key,ready)
     }
     fun follow(sessionId: String) {
         if(!followed.add(sessionId))return
@@ -153,12 +192,19 @@ class SessionClient(private val onFrame: (JSONObject) -> Unit, private val onFai
     }
     fun cancelStream(id: String) {
         streamRequests.remove(id)
-        if(id.startsWith("session:"))followed.remove(id.removePrefix("session:"))
+        if(id.startsWith("session:")){
+            val session=id.removePrefix("session:")
+            followed.remove(session)
+            snapshotGeneration.remove(session)
+            snapshotWaiters.entries.removeIf{(key,waiter)->
+                if(key.first==session){waiter.completeExceptionally(IllegalStateException("消息订阅已取消"));true}else false
+            }
+        }
         socket?.send(JSONObject().put("type","cancel").put("streamId",id).toString())
     }
-    suspend fun mobile(method: String, request: JSONObject = JSONObject()): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun mobile(method: String, request: JSONObject = JSONObject(), timeoutSeconds:Long = 0): JSONObject = withContext(Dispatchers.IO) {
         require(method.matches(Regex("[a-z][a-z0-9/-]*")))
-        http.newCall(Request.Builder().url("$base/mobile/$method").header("Cookie",cookie).post(request.toString().toRequestBody("application/json".toMediaType())).build()).execute().use {
+        http.newCall(Request.Builder().url("$base/mobile/$method").header("Cookie",cookie).post(request.toString().toRequestBody("application/json".toMediaType())).build()).consume(timeoutSeconds) {
             val body=it.body!!.string()
             check(it.isSuccessful) { runCatching{JSONObject(body).optString("error")}.getOrDefault("").ifBlank{"手机插件请求失败 (${it.code})"} }
             JSONObject(body)
@@ -172,10 +218,10 @@ class SessionClient(private val onFrame: (JSONObject) -> Unit, private val onFai
         }
     }
     suspend fun select(sessionId: String, provider: String, model: String) = rpc("session/selectModel", JSONObject().put("sessionId",sessionId).put("provider",provider).put("model",model))
-    suspend fun reloadProviders() = withContext(Dispatchers.IO) {
-        http.newCall(Request.Builder().url("$base/mobile/providers").header("Cookie",cookie).post("{}".toRequestBody("application/json".toMediaType())).build()).execute().use { check(it.isSuccessful) { "模型配置未生效" } }
+    suspend fun reloadProviders(timeoutSeconds:Long = 0) = withContext(Dispatchers.IO) {
+        http.newCall(Request.Builder().url("$base/mobile/providers").header("Cookie",cookie).post("{}".toRequestBody("application/json".toMediaType())).build()).consume(timeoutSeconds) { check(it.isSuccessful) { "模型配置未生效" } }
     }
-    override fun close() { closed=true;scope.cancel();streamRequests.clear();followed.clear();socket?.close(1000,"shutdown"); http.dispatcher.executorService.shutdown();http.connectionPool.evictAll() }
+    override fun close() { closed=true;scope.cancel();streamRequests.clear();followed.clear();snapshotGeneration.clear();snapshotWaiters.values.forEach{it.cancel()};snapshotWaiters.clear();socket?.cancel();socket=null;http.dispatcher.cancelAll();http.dispatcher.executorService.shutdown();http.connectionPool.evictAll() }
 }
 
 /** dsh 拒绝了一次 RPC（`result.ok=false`）。[code] 是 dsh 的 RemoteError code（如 `session/queue-item-not-found`），消息与旧的 check() 一致。 */

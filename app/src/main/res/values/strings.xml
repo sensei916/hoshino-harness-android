@@ -44,7 +44,7 @@
     <string name="queued_n">排队 %1$d</string>
     <string name="steer">插话</string>
     <string name="attach_add">添加附件</string>
-    <string name="attach_file">文件</string>
+    <string name="attach_file">引用原文件</string>
     <string name="attach_image">图片</string>
     <string name="attach_camera">拍照</string>
     <string name="attach_workspace">从工作区 @ 文件</string>

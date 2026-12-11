@@ -2,6 +2,7 @@ package app.hoshino.harness.ui
 
 import app.hoshino.harness.ui.tools.TweaksScreen
 import app.hoshino.harness.core.M2Intents
+import app.hoshino.harness.core.SharedTask
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -81,6 +82,9 @@ import app.hoshino.harness.ui.tools.WebPreviewScreen
 import app.hoshino.harness.ui.tools.ScreenshotScreen
 import app.hoshino.harness.ui.tools.FilesScreen
 import app.hoshino.harness.ui.tools.DesktopSessionsScreen
+import app.hoshino.harness.core.Hoshino
+import app.hoshino.harness.squad.SquadPresentation
+import app.hoshino.harness.ui.squad.SquadStudioScreen
 import app.hoshino.harness.ui.tools.TaskExchangeScreen
 import app.hoshino.harness.ui.components.GlassMenuFlightHost
 import app.hoshino.harness.ui.components.toast
@@ -207,6 +211,17 @@ fun HoshinoApp() {
             composable(Routes.INSPECTOR) { InspectorScreen(viewModel(), back) }
             composable(Routes.WEB) { WebPreviewScreen(back) }
             composable(Routes.DESKTOP) { DesktopSessionsScreen(back) }
+            composable(Routes.SQUAD) {
+                val studio = androidx.compose.runtime.remember(context.applicationContext, Hoshino.client) {
+                    SquadPresentation.of(context.applicationContext, Hoshino.client)
+                }
+                SquadStudioScreen(studio, back, onModels = { go(Routes.MODELS) },onHandoff={draft,choice->
+                    if(M2Intents.pending.value==null){
+                        M2Intents.pending.value=SharedTask(
+                            text=draft,newTask=true,groupDraft=true,suggestedModel=studio.selectedModel(choice))
+                    }else toast(context,"单聊还有待接收的草稿，请先处理。")
+                })
+            }
             composable(Routes.TASK_EXCHANGE) { TaskExchangeScreen(back) }
             composable(Routes.LSP) { LspScreen(viewModel(), back) }
         }

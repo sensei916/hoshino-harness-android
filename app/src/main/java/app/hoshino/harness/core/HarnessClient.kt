@@ -267,7 +267,7 @@ sealed interface HarnessEvent {
     data class Notice(override val sessionId: String, val id: String, val text: String) : HarnessEvent
     data class UsageReported(override val sessionId: String, val turnId: String, val usage: Usage) : HarnessEvent
     data class ContextUsageChanged(override val sessionId: String, val usage: ContextUsage) : HarnessEvent
-    data class TurnFinished(override val sessionId: String, val turnId: String, val cancelled: Boolean, val at: Long? = null) : HarnessEvent
+    data class TurnFinished(override val sessionId: String, val turnId: String, val cancelled: Boolean, val at: Long? = null, val failure: String? = null, val replayed: Boolean = false) : HarnessEvent
     /** deliver_file 交付的文件；归入 [DeliveredFile.turnId] 对应的轮次（旧记录按 deliveredAt 归到最近轮次）。 */
     data class FileDelivered(override val sessionId: String, val file: DeliveredFile) : HarnessEvent
     /**

@@ -1,5 +1,7 @@
 package app.hoshino.harness.core
 
+import app.hoshino.harness.squad.SquadDispatchStep
+import app.hoshino.harness.squad.SquadDispatchException
 import app.hoshino.harness.workbench.LocalWorkbench
 import app.hoshino.harness.workbench.LocalTrigger
 import app.hoshino.harness.workbench.triggerSessionId
@@ -52,8 +54,12 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     private val deletedIds=MutableStateFlow(purge.pending())
     private val pinRows=MutableStateFlow(readPins())
     private val sessionRows=MutableStateFlow<List<SessionInfo>>(initialRows.filterNot{it.id in deletedIds.value})
-    override val sessions=combine(sessionRows,pinRows,deletedIds){rows,pins,deleted->rows.filterNot{it.id in deleted}.map{row->row.copy(pinnedAt=pins[row.id]?:0L)}}
-        .stateIn(scope,SharingStarted.Eagerly,sessionRows.value.map{row->row.copy(pinnedAt=pinRows.value[row.id]?:0L)})
+    private val groupFile=java.io.File(context.filesDir,"squad-studio-v1.json")
+    private val groupDirectory=SquadSessionDirectory(metadata,groupFile.exists() || java.io.File(groupFile.path+".bak").exists())
+    /** Raw rows remain available to the kernel; direct UI, history, pins and archive all share this filtered flow. */
+    override val sessions=combine(sessionRows,pinRows,deletedIds,groupDirectory.owned){rows,pins,deleted,owned->
+        directSessionHistory(rows,owned,deleted,pins)
+    }.stateIn(scope,SharingStarted.Eagerly,directSessionHistory(sessionRows.value,groupDirectory.owned.value,deletedIds.value,pinRows.value))
     private val workspaceRows=MutableStateFlow(listOf(Workspace("ws-default","workspace","/root/workspace")))
     override val workspaces=workspaceRows.asStateFlow()
     private val providerRows=MutableStateFlow<List<Provider>>(readProviders())
@@ -153,6 +159,9 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     override val configurationRollbackSupported=true
     // M2.7：交付文件归属轮次。currentTurn = 正在运行的 dsh 轮次（turn/start 事件 id），callTurn = 工具调用所在轮次。
     private val currentTurn=java.util.concurrent.ConcurrentHashMap<String,String>()
+    // Accessed by durable() and its event-coroutine housekeeping only, not normal direct chat.
+    private val squadBoundaries=mutableMapOf<String,SquadTurnBoundary>()
+
     private val callTurn=java.util.concurrent.ConcurrentHashMap<String,String>()
     val m2=M2Runtime(context,turnOf={sid,callId->callId?.let{callTurn["$sid:$it"]}?:currentTurn[sid]},onDelivered={file->publish(HarnessEvent.FileDelivered(file.sessionId,file))}){systemShell.installApk(it)}
     override val presets=MutableStateFlow(listOf("chat" to "聊天","standard" to "Agent","plan" to "Plan","ask" to "Ask","research" to "Research","review" to "Review","goal" to "Goal","auto" to "Auto","orchestrator" to "Orchestrator").map{(id,name)->AgentPreset(id,name,"",true,"",emptyList(),null,PermissionTier.WorkspaceWrite)})
@@ -162,7 +171,9 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     }
     val files=dev.hoshino.bridge.WorkspaceFiles(java.io.File(context.filesDir,"workspace"),java.io.File(context.filesDir,"hoshino-trash"))
     private val restartAfter=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    override val preferredSessionId:String? get()=metadata.getString("last-active-session",null)
+    override val preferredSessionId:String? get()=metadata.getString("last-active-session",null)?.takeIf { id ->
+        groupDirectory.owned.value?.let { id !in it } == true && id !in deletedIds.value
+    }
     private fun activateSessionInternal(sessionId:String) { activeSession=sessionId;metadata.edit().putString("last-active-session",sessionId).apply();if(runtime.state.value.phase=="已连接")scope.launch{runCatching{api().follow(sessionId)}} else showOfflineHistory(sessionId) }
     /**
      * m2.22：内核还没连上时打开任意会话，直接读磁盘上的 dsh 会话日志（只读）显示历史，不等内核。连上后 follow 的快照按 seq 去重。
@@ -177,6 +188,13 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     }
 
     init {
+        if (groupDirectory.owned.value==null) scope.launch {
+            val old=runCatching { val groupStore=app.hoshino.harness.squad.SquadStore(groupFile)
+                val retained=groupStore.read().associate { r -> r.id to r.members.mapNotNullTo(hashSetOf()) { it.session } }
+                groupStore.retired()+retained
+            }.getOrDefault(emptyMap())
+            groupDirectory.hydrate(old)
+        }
         val saved=cachedData?.optJSONObject("events")
         if(saved!=null)saved.keys().forEach{id->val a=saved.optJSONArray(id)?:JSONArray();cachedRecords[id]=(0 until a.length()).map{a.getJSONObject(it)}}
         else diskHistory.firstOrNull{it.id==preferredSessionId}?.let{cachedRecords[it.id]=it.events}
@@ -209,8 +227,8 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     fun disposeAfterRestore(){scope.cancel()}
     override suspend fun restartKernel() {
         workspaceDav.stop()
-        for(session in sessions.value.filter { it.running })runCatching { api().rpc("session/cancel",JSONObject().put("sessionId",session.id)) }
-        withTimeoutOrNull(5000) { sessions.first { rows -> rows.none { it.running } } }
+        for(session in sessionRows.value.filter { it.running })runCatching { api().rpc("session/cancel",JSONObject().put("sessionId",session.id)) }
+        withTimeoutOrNull(5000) { sessionRows.first { rows -> rows.none { it.running } } }
         approvals.values.forEach { it.complete(ApprovalDecision.Deny) }
         runtime.stopAndWait();purgeDeleted();runtime.start()
         // Keep the reducer's delivered sequence set: replaying it would duplicate the ZIP store's items.
@@ -368,8 +386,24 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     /** Kernel recovery audit (redacted, no tool data): filesDir/hoshino/kernel-audit.log, last ~200 lines kept. */
     private fun audit(kind:String,detail:String){runCatching{val f=java.io.File(context.filesDir,"hoshino/kernel-audit.log");f.parentFile?.mkdirs();val crash=runCatching{dev.hoshino.bridge.KernelRecovery.crashReason(runtime.state.value.logs.map{it.toString()})}.getOrNull();val lines=(if(f.isFile)f.readLines() else emptyList())+("${System.currentTimeMillis()} $kind $detail"+(crash?.let{" crash=$it"}?:""));f.writeText(lines.takeLast(200).joinToString("\n")+"\n")}}
     private fun content(array: JSONArray?,type: String)=array?.rows()?.filter { it.optString("type")==type }?.joinToString("") { it.optString("text") }.orEmpty()
-    private fun attachmentsOf(array: JSONArray?)=array?.rows().orEmpty().filter{it.optString("type") in setOf("image","file")}.map{block->val a=block.optJSONObject("attachment") ?: JSONObject();Attachment(a.optString("attachmentId"),a.optString("name","附件"),if(block.optString("type")=="image")AttachmentKind.Image else AttachmentKind.File,"${a.optLong("bytes")/1024} KB")}
-    private fun inboxMessage(m: JSONObject):InboxMessage{val source=m.optJSONObject("source")?:JSONObject();return InboxMessage(m.optString("id"),source.optString("kind"),source.optString("rpcId").ifEmpty{null},content(m.optJSONArray("content"),"text"),source.optString("display").ifEmpty{null},attachmentsOf(m.optJSONArray("content")))}
+    private fun attachmentsOf(array: JSONArray?): List<Attachment> = array?.rows().orEmpty().mapIndexedNotNull { index, block ->
+        when (block.optString("type")) {
+            "image", "file" -> {
+                val a = block.optJSONObject("attachment") ?: JSONObject()
+                Attachment(a.optString("attachmentId"), a.optString("name","附件"),
+                    if (block.optString("type")=="image") AttachmentKind.Image else AttachmentKind.File,
+                    "${a.optLong("bytes")/1024} KB")
+            }
+            "text" -> if (index > 0) DocumentReferencePrompt.decode(block) else null
+            else -> null
+        }
+    }
+    private fun inboxMessage(m: JSONObject): InboxMessage {
+        val source = m.optJSONObject("source") ?: JSONObject()
+        val blocks = m.optJSONArray("content")
+        return InboxMessage(m.optString("id"), source.optString("kind"), source.optString("rpcId").ifEmpty{null},
+            DocumentReferencePrompt.visibleUserText(blocks), source.optString("display").ifEmpty{null}, attachmentsOf(blocks))
+    }
     /** 把 inbox 变化画到界面：插话气泡及其去向、停止后的交代。 */
     private suspend fun applyInboxEffects(sid:String,effects:List<InboxEffect>){
         val tracker=steerTrackers[sid]
@@ -433,6 +467,8 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         if(event.optString("type") in setOf("user/message","assistant/message")){val time=OriginalSessionHistory.time(event.opt("time"));sessionRows.update{rows->rows.map{if(it.id==sid)it.copy(updatedAt=time)else it}}}
         when(event.getString("type")) {
             "turn/start" -> {
+                if (metadata.getBoolean("squad:$sid",false) &&
+                    !squadBoundaries.getOrPut(sid) { SquadTurnBoundary() }.start(seq,data)) return
                 // This is dsh's actual numeric turn identity (NOT the session, sequence number or timestamp).
                 if (!replay) (data.opt("turn") as? Number)?.toLong()?.takeIf { it >= 0 }?.let { liveApprovalTurns[sid]=it }
                 attemptText.remove(sid)
@@ -444,29 +480,40 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 sessionRows.update { list -> list.map { if (it.id == sid) it.copy(running = true) else it } }
             }
             "turn/end" -> {
+                val squad=metadata.getBoolean("squad:$sid",false)
+                // Validate before changing running/approval/text state. A prior end in a
+                // reconnect snapshot must never be attributed to the currently active turn.
+                val ownedId = if (squad) squadBoundaries[sid]?.end(seq,data) ?: return else null
                 if (!replay) (data.opt("turn") as? Number)?.toLong()?.takeIf { it >= 0 }?.let {
                     liveApprovalTurns.remove(sid,it); M2Notifications.ledger.revokeSession(sid,it)
                 }
                 if(!replay)metadata.edit().remove("pending:$sid").apply()
-                val turnId = currentTurn.remove(sid) ?: id
+                val turnId = ownedId?.also { currentTurn.remove(sid,it) } ?: currentTurn.remove(sid) ?: id
                 callTurn.keys.removeIf { it.startsWith("$sid:") }
                 tokenTurns.remove(sid)?.takeIf{it.reported}?.let{u->publish(HarnessEvent.UsageReported(sid,turnId,Usage(u.input,u.output,u.cache,u.reasoning,((recordedAt ?: System.currentTimeMillis()) - u.start).coerceAtLeast(0))))}
                 live.remove(sid)?.let { l -> if(l.text.isNotEmpty())publish(HarnessEvent.AssistantDone(sid,l.id));if(l.thinking.isNotEmpty())publish(HarnessEvent.ThinkingDone(sid,"r:${l.id}",android.os.SystemClock.elapsedRealtime()-l.started)) }
                 val reason=data.optJSONObject("reason")
-                if(!replay&&!AppSurface.foreground)M2Notifications.post(context,"Hoshino 任务"+if(reason?.optString("kind")=="error")"失败"else"完成","打开应用查看会话结果")
-                publish(HarnessEvent.TurnFinished(sid, turnId, reason?.optString("kind") == "aborted", recordedAt))
+                val kind=reason?.optString("kind")
+                val failure=reason?.optJSONObject("error")
+                if(kind=="error") {
+                    // Publish preserved public text before terminal. The group collects terminal exactly once.
+                    attemptText.remove(sid)?.takeIf{it.isNotBlank()}?.let{kept->
+                        publish(HarnessEvent.AssistantDelta(sid,"kept:$seq",kept+if(squad)"" else "\n\n> 回答在这里中断了，以上是已经收到的部分（已保留）。"))
+                        publish(HarnessEvent.AssistantDone(sid,"kept:$seq"))
+                    }
+                }
+                if(!replay&&!AppSurface.foreground&&!squad)
+                    M2Notifications.post(context,"Hoshino 任务"+if(kind=="error")"失败"else"完成","打开应用查看会话结果")
+                publish(HarnessEvent.TurnFinished(sid, turnId, kind=="aborted", recordedAt,
+                    failure=squadTurnFailure(kind,failure), replayed=replay))
                 sessionRows.update { list -> list.map { if(it.id==sid)it.copy(running=false) else it } }
                 scope.launch{persistCache()}
                 scope.launch{runCatching{api().rpc("session/list",JSONObject()).getJSONArray("items").rows().firstOrNull{it.optString("sessionId")==sid}?.optJSONObject("projections")?.optJSONObject("values")?.let{publishContext(sid,it)}}}
-                if(reason?.optString("kind")=="error") {
-                    // dsh TurnEndReasonMap.error contains `error: LlmFailure`.
-                    val failure=reason.optJSONObject("error")
+                if(kind=="error") {
                     val facts=listOfNotNull(failure?.optString("code")?.takeIf { it.isNotBlank() },failure?.optInt("status")?.takeIf { it in 100..599 }?.let { "HTTP $it" }).joinToString(" · ")
                     val detail=failureDetail(sid,failure)
-                    // m3.4 流式防丢：最后一次失败尝试已收到的正文（dsh 已落盘在 assistant/attempt）留在界面上，不随失败蒸发。
-                    attemptText.remove(sid)?.takeIf{it.isNotBlank()}?.let{kept->publish(HarnessEvent.AssistantDelta(sid,"kept:$seq",kept+"\n\n> 回答在这里中断了，以上是已经收到的部分（已保留）。"));publish(HarnessEvent.AssistantDone(sid,"kept:$seq"))}
-                    val (reason,action)=StabilityErrors.describe(failure?.optString("code"),failure?.optInt("status")?.takeIf{it in 100..599},failure?.optString("message"))
-                    publish(HarnessEvent.Notice(sid,"error:$seq",StabilityErrors.noticeText(reason,action,"请求未完成${if(facts.isBlank()) "" else "（$facts）"}：$detail")))
+                    val (why,action)=StabilityErrors.describe(failure?.optString("code"),failure?.optInt("status")?.takeIf{it in 100..599},failure?.optString("message"))
+                    publish(HarnessEvent.Notice(sid,"error:$seq",StabilityErrors.noticeText(why,action,"请求未完成${if(facts.isBlank()) "" else "（$facts）"}：$detail")))
                 }
             }
             "user/message" -> when(data.optJSONObject("source")?.optString("kind")) {
@@ -474,7 +521,10 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                     // 插话在进 inbox 时已画出气泡；被认领成 user/message 时只把状态改为「已加入当前任务」。
                     val messageId=data.optString("id")
                     if(messageId.isNotEmpty()&&steerTrackers[sid]?.onUserMessage(messageId)==true)Steering.set(SteerTracker.steerItemId(messageId),SteerState.Joined)
-                    else publish(HarnessEvent.UserMessage(sid,id,content(data.optJSONArray("content"),"text"),attachmentsOf(data.optJSONArray("content"))))
+                    else {
+                        val blocks = data.optJSONArray("content")
+                        publish(HarnessEvent.UserMessage(sid,id,DocumentReferencePrompt.visibleUserText(blocks),attachmentsOf(blocks)))
+                    }
                 }
                 // 停止交代被下一轮认领；它进 inbox 的事件不在已加载的这一页里时在这里补画。
                 SteerTracker.STOP_NOTE_SOURCE -> trackerOf(sid).onNoteMessage(inboxMessage(data))?.let{applyInboxEffects(sid,listOf(it))}
@@ -546,7 +596,9 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     }
     override suspend fun searchSessions(query:String):SessionSearchResults {
         val value=api().rpc("session/search",JSONObject().put("query",query.trim()))
-        val hits=value.getJSONArray("items").rows().map{SessionSearchHit(it.getString("sessionId"),vault.redact(it.getString("snippet")))}.filterNot{it.sessionId in deletedIds.value}
+        val owned=groupDirectory.owned.filterNotNull().first()
+        val hits=value.getJSONArray("items").rows().filter{isDirectSession(it.optString("sessionId"),owned,deletedIds.value)}
+            .map{SessionSearchHit(it.getString("sessionId"),vault.redact(it.getString("snippet")))}
         if(hits.any{hit->sessionRows.value.none{it.id==hit.sessionId}})refreshSessions()
         return SessionSearchResults(hits,value.optBoolean("hasMore"))
     }
@@ -641,15 +693,100 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         runCatching { refreshSessions() }
     }
 
+    private suspend inline fun <T> squadStep(
+        step:SquadDispatchStep, detail:String, reset:Boolean=false, group:Boolean=true, block:()->T
+    ):T {
+        if(!group)return block()
+        try{return block()}
+        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(e:SquadDispatchException){throw e}
+        catch(e:Exception){throw SquadDispatchException(step,detail,reset,e)}
+    }
+
+    private suspend fun squadApi():dev.hoshino.bridge.SessionClient =
+        withTimeoutOrNull(6500){api()} ?: throw SquadDispatchException(SquadDispatchStep.Connection,"本机内核未及时连接。")
+
+    /** Room-only local workbench adapter. No UI activation, automatic reconnect, or queued offline replay. */
+    internal suspend fun createSquadMemberSession(roomId: String, title: String): String {
+        check(runtime.state.value.phase == "已连接") { "内核尚未连接" }
+        val id = UUID.randomUUID().toString()
+        val transport = squadApi()
+        withContext(Dispatchers.IO) { groupDirectory.claim(roomId,id) }
+        squadStep(SquadDispatchStep.OpenSession,"本机没有建立成员会话。"){
+            transport.rpc("session/create", JSONObject().put("sessionId", id).put("cwd", "/root/workspace"), timeoutSeconds=8)
+        }
+        squadStep(SquadDispatchStep.FollowSession,"没有收到成员的消息订阅确认。",reset=true){transport.followReady(id)}
+        // A display label is not a prerequisite for a working session.
+        runCatching{transport.rpc("session/rename", JSONObject().put("sessionId", id).put("title", title.take(60)), timeoutSeconds=4)}
+            .onFailure{if(it is kotlinx.coroutines.CancellationException)throw it}
+        return id
+    }
+
+    /** Called only for a locally confirmed room deletion after its plan has drained. No provider
+     * request, workspace mutation, deletion of referenced originals or reliance on a display name. */
+    internal suspend fun retireSquadRoom(roomId:String,candidates:Set<String>,protected:Set<String>) {
+        groupDirectory.owned.filterNotNull().first()
+        withContext(Dispatchers.IO) {
+            val exact=groupDirectory.forRemoval(roomId,candidates,protected)
+            if(exact.isNotEmpty()) {
+                purge.mark(exact)
+                deletedIds.update { it+exact }
+                if(runtime.state.value.phase in setOf("未连接","崩溃"))purgeDeleted()
+            }
+        }
+    }
+
+    internal suspend fun promptSquadMember(sessionId: String, body: String, model: ModelRef, effort: ReasoningEffort, images: List<app.hoshino.harness.ui.squad.SquadFileInfo> = emptyList()) {
+        check(effort != ReasoningEffort.Ultra)
+        released.remove(sessionId)
+        metadata.edit().putBoolean("squad:$sessionId",true).remove("pending:$sessionId").apply()
+        squadStep(SquadDispatchStep.Isolation,"内核没有确认只读隔离，未发送。",reset=true){
+            check(squadApi().mobile("control",JSONObject().put("action","squad-lock").put("request",JSONObject().put("sessionId",sessionId)),timeoutSeconds=8).optBoolean("locked"))
+        }
+        sendOnce(sessionId, body, emptyList(), TurnOptions("chat", PermissionTier.ReadOnly, model, effort, false),
+            backgroundRequest = UUID.randomUUID().toString(), preserveProviderSettings = true, squadImages = images, allowRecovery = false)
+    }
+
+    internal suspend fun steerSquadMember(id: String, text: String) {
+        val transport = squadApi()
+        transport.rpc("session/prompt", JSONObject().put("sessionId", id).put("requestId", UUID.randomUUID().toString())
+            .put("mode", "steer").put("content", promptContent(transport, id, text, emptyList())),timeoutSeconds=3)
+    }
+
+    internal suspend fun recoverSquadMemberTurn(id: String, startId: String): SquadTurnReceipt? {
+        if (!metadata.getBoolean("squad:$id", false)) return null
+        return withContext(Dispatchers.IO) {
+            val entry = OriginalSessionHistory.readOne(context, id) ?: return@withContext null
+            recoverSquadTurn(entry.events, startId)?.let { it.copy(text = vault.redact(it.text)) }
+        }
+    }
+
+    internal suspend fun stopSquadMember(id: String) {
+        M2Notifications.ledger.revokeSession(id)
+        val transport=squadApi()
+        transport.rpc("session/cancel",JSONObject().put("sessionId",id),timeoutSeconds=3)
+        for (item in steerTrackers[id]?.unconsumed().orEmpty()) {
+            transport.rpc("session/updateQueue",JSONObject().put("sessionId",id).put("itemId",item).put("action",JSONObject().put("kind","remove")),timeoutSeconds=3)
+        }
+    }
+
     private suspend fun sendOnce(
         sessionId: String, text: String, attachments: List<Attachment>, options: TurnOptions,
         backgroundRequest: String? = null,
+        preserveProviderSettings: Boolean = false,
+        squadImages: List<app.hoshino.harness.ui.squad.SquadFileInfo> = emptyList(),
+        allowRecovery: Boolean = true,
     ) {
         if(runtime.state.value.phase!="已连接"){
             check(backgroundRequest == null) { "内核已离线" }
             val id="waiting:"+UUID.randomUUID();outbox.add(PendingKernelMessages.Pending(id,sessionId,text,attachments,options,workspaceRows.value.firstOrNull{it.id==sessionRows.value.firstOrNull{s->s.id==sessionId}?.workspaceId}?.path?:"/root/workspace"));Hoshino.store.enqueue(sessionId,QueuedMessage(id,text,attachments));persistCache();startKernel();return
         }
-        val client=api();if (backgroundRequest == null) activeSession=sessionId
+        val client=if(allowRecovery)api() else squadApi()
+        if (backgroundRequest == null) activeSession=sessionId
+        if(!allowRecovery)squadStep(SquadDispatchStep.FollowSession,"没有收到成员的消息订阅确认，未发送。",reset=true){
+            client.followReady(sessionId)
+        }
+        val localDeadline=if(allowRecovery)0L else 8L
         val model=options.model ?: error("请先配置模型供应商")
         val provider=providers.value.first{it.id==model.providerId}
         metadata.edit().putString("session-provider:$sessionId",provider.id).apply()
@@ -660,7 +797,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         val top=options.effort==ReasoningEffort.Max||options.effort==ReasoningEffort.Ultra
         // Native Gemini's outputTokenLimit is the provider's ceiling, not an app preference to raise.
         val maxBudget=if(top&&modelInfo.reasoning&&provider.protocol!=ProviderProtocol.GeminiNative)maxOf(modelInfo.maxOutput,minOf(32768,(modelInfo.contextLength-1024).coerceAtLeast(modelInfo.maxOutput))) else modelInfo.maxOutput
-        if(modelInfo.reasoning && (maxBudget!=modelInfo.maxOutput || provider.protocol==ProviderProtocol.Anthropic && top && modelInfo.defaultEffort!=ReasoningEffort.Max))
+        if(!preserveProviderSettings && modelInfo.reasoning && (maxBudget!=modelInfo.maxOutput || provider.protocol==ProviderProtocol.Anthropic && top && modelInfo.defaultEffort!=ReasoningEffort.Max))
             upsertProvider(provider.copy(models=provider.models.map{if(it.id==model.modelId)it.copy(defaultEffort=if(top)ReasoningEffort.Max else it.defaultEffort,maxOutput=maxBudget) else it}))
         val wire=ReasoningMap.wireEffort(options.effort,modelInfo.reasoning,availableReasoningLevels(modelInfo.id,modelInfo.reasoningLevels,modelInfo.defaultEffort))
         val ultra=reasoningPrefs.ultra()
@@ -674,10 +811,13 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         val executor = phoneModel.executor()?.takeIf { ref ->
             providers.value.any { provider -> provider.enabled && provider.id == ref.providerId && provider.models.any { it.id == ref.modelId } }
         }
-        control("session-options",JSONObject().put("sessionId",sessionId).put("tier",options.tier.key).put("planMode",options.planMode).put("mode",options.presetId).put("model",model.modelId)
+        val optionBody=JSONObject().put("sessionId",sessionId).put("tier",options.tier.key).put("planMode",options.planMode).put("mode",options.presetId).put("model",model.modelId)
             .put("phoneAdapter",phoneModel.mode().key)
             .put("phoneExecutorProvider",executor?.providerId.orEmpty()).put("phoneExecutorModel",executor?.modelId.orEmpty())
-            .put("reasoning",options.effort.key).put("nativeReasoning",modelInfo.reasoning).put("wireEffort",wire ?: JSONObject.NULL).put("preferences", JSONArray(localPreferences)).put("ultraConcurrency",ultra.concurrency).put("ultraFloor",ultra.floor.key))
+            .put("reasoning",options.effort.key).put("nativeReasoning",modelInfo.reasoning).put("wireEffort",wire ?: JSONObject.NULL).put("preferences", JSONArray(localPreferences)).put("ultraConcurrency",ultra.concurrency).put("ultraFloor",ultra.floor.key)
+        squadStep(SquadDispatchStep.Isolation,"内核未确认本轮的会话权限和设置，未发送。",group=!allowRecovery){
+            client.mobile("control",JSONObject().put("action","session-options").put("request",optionBody),timeoutSeconds=localDeadline)
+        }
         // The kernel now holds this turn's tier; keep the local row in step so system-shell callbacks agree with it.
         if(sessionRows.value.firstOrNull{it.id==sessionId}?.tier!=options.tier)syncLocalTier(sessionId,options.tier)
         // A relay model whose hosted search was detected on Responses is served by its "<id>--responses" route (plugins/android-api/routes.ts).
@@ -687,19 +827,39 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         // sending "off" then causes session/model-unavailable before any HTTP call.
         if(providerRows.value.firstOrNull{it.id==model.providerId}?.models?.firstOrNull{it.id==model.modelId}?.reasoning==true)
             selection.put("reasoningEffort",wire ?: "off")
-        selectModelOrExplain(client,selection,provider,modelInfo)
+        squadStep(SquadDispatchStep.ModelSelection,"内核未能选中该成员的模型。请检查该成员的模型和登录。",group=!allowRecovery){
+            selectModelOrExplain(client,selection,provider,modelInfo,localDeadline)
+        }
         val content=promptContent(client,sessionId,text,attachments)
-        metadata.edit().putBoolean("pending:$sessionId",true).apply()
-        try{client.rpc("session/prompt",JSONObject().put("sessionId",sessionId).put("requestId",backgroundRequest ?: pendingRequestIds[sessionId] ?: UUID.randomUUID().toString()).put("mode","queue").put("content",content))}catch(failure:Exception){metadata.edit().remove("pending:$sessionId").apply();throw failure}
+        if(squadImages.isNotEmpty()) {
+            check(preserveProviderSettings && backgroundRequest!=null && modelInfo.vision &&
+                squadImages.size <= app.hoshino.harness.ui.squad.SQUAD_MAX_FILES)
+            val blocks=squadStep(SquadDispatchStep.Attachment,"本地图片无法读取或编码，未发送。"){
+                withContext(Dispatchers.IO){
+                    val storage=app.hoshino.harness.ui.squad.squadStorage(context)
+                    val media=AppMedia(context)
+                    squadImages.map{ storage.selectedImageBlock(it,media,vault.redact(it.name)) }
+                }
+            }
+            blocks.forEach{content.put(it)}
+        }
+        if(allowRecovery)metadata.edit().putBoolean("pending:$sessionId",true).apply()
+        try {
+            squadStep(SquadDispatchStep.Submit,"没有收到内核受理确认；不会自动再发。",group=!allowRecovery){
+                client.rpc("session/prompt",JSONObject().put("sessionId",sessionId)
+                    .put("requestId",backgroundRequest ?: pendingRequestIds[sessionId] ?: UUID.randomUUID().toString())
+                    .put("mode","queue").put("content",content),timeoutSeconds=if(allowRecovery)0 else 12)
+            }
+        }catch(failure:Exception){metadata.edit().remove("pending:$sessionId").apply();throw failure}
     }
     /**
      * m3.5-beta.3: `session/selectModel` answers session/model-unavailable when the kernel has no usable route for the model
      * (see [ModelUnavailable]). The kernel's provider set can lag behind the app's (a refused reload, a capability update
      * stored after the last reload), so reload it once and ask again; a second refusal becomes a Chinese explanation.
      */
-    private suspend fun selectModelOrExplain(client:dev.hoshino.bridge.SessionClient,selection:JSONObject,provider:Provider,modelInfo:ModelInfo){
-        val first=try{client.rpc("session/selectModel",selection);return}catch(failure:dev.hoshino.bridge.KernelRpcException){if(failure.code!=ModelUnavailable.CODE)throw failure;failure}
-        val second=try{runCatching{client.reloadProviders()};client.rpc("session/selectModel",selection);return}catch(failure:dev.hoshino.bridge.KernelRpcException){if(failure.code!=ModelUnavailable.CODE)throw failure;failure}
+    private suspend fun selectModelOrExplain(client:dev.hoshino.bridge.SessionClient,selection:JSONObject,provider:Provider,modelInfo:ModelInfo,timeoutSeconds:Long=0){
+        val first=try{client.rpc("session/selectModel",selection,timeoutSeconds);return}catch(failure:dev.hoshino.bridge.KernelRpcException){if(failure.code!=ModelUnavailable.CODE)throw failure;failure}
+        val second=try{runCatching{client.reloadProviders(timeoutSeconds)};client.rpc("session/selectModel",selection,timeoutSeconds);return}catch(failure:dev.hoshino.bridge.KernelRpcException){if(failure.code!=ModelUnavailable.CODE)throw failure;failure}
         val codex=provider.id=="openai-codex"
         val stored=vault.list().firstOrNull{it.id==provider.id}
         val facts=ModelUnavailable.Facts(modelName=modelInfo.displayName.ifBlank{modelInfo.id},providerName=provider.name.ifBlank{provider.id},providerEnabled=provider.enabled,
@@ -721,13 +881,44 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             }catch(failure:Exception){publish(HarnessEvent.Notice(p.sessionId,"waiting-error:${p.id}","等待内核消息仍已保留："+describeFailure(failure)))}finally{pendingRequestIds.remove(p.sessionId)}
         }}finally{draining.set(false)}
     }
-    private suspend fun promptContent(client:dev.hoshino.bridge.SessionClient,sessionId:String,text:String,attachments:List<Attachment>):JSONArray{
-        val content=JSONArray().put(JSONObject().put("type","text").put("text",text))
-        val media=AppMedia(context)
-        for(attachment in attachments) {
-            val file=if(attachment.kind==AttachmentKind.WorkspaceFile)files.resolve(attachment.name) else media.keepOriginal(sessionId,attachment)
-            if(attachment.kind==AttachmentKind.Image || attachment.kind==AttachmentKind.Camera)content.put(media.imageBlock(file,attachment.name))
-            else content.put(JSONObject().put("type","file").put("receiptId",client.uploadFile(sessionId,file,attachment.name)))
+    private suspend fun promptContent(client: dev.hoshino.bridge.SessionClient, sessionId: String,
+                                      text: String, attachments: List<Attachment>): JSONArray {
+        val content = JSONArray().put(JSONObject().put("type","text").put("text",text))
+        if (attachments.isEmpty()) return content
+        val media = AppMedia(context)
+        val documents = LocalDocumentRefs(context)
+        val budget = DocumentReferencePrompt.perFileExcerptBudget(attachments.count {
+            it.id.startsWith(LocalDocumentRefs.PREFIX) || it.kind == AttachmentKind.WorkspaceFile
+        })
+        for (attachment in attachments) {
+            when {
+                attachment.kind == AttachmentKind.File && attachment.id.startsWith(LocalDocumentRefs.PREFIX) -> {
+                    val key = attachment.id.removePrefix(LocalDocumentRefs.PREFIX)
+                    val ref = documents.lookup(key) ?: throw DocumentReferenceUnavailable(attachment.name)
+                    val excerpt = try { documents.read(ref) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { throw DocumentReferenceUnavailable(ref.name) }
+                    content.put(DocumentReferencePrompt.local(ref.copy(name=vault.redact(ref.name)), excerpt, budget))
+                }
+                attachment.kind == AttachmentKind.WorkspaceFile -> {
+                    val block = withContext(Dispatchers.IO) {
+                        val original = files.resolve(attachment.name)
+                        if (!original.isFile || !original.canRead()) throw DocumentReferenceUnavailable(attachment.name)
+                        DocumentReferencePrompt.workspace(files.publicPath(original), vault.redact(original.name),
+                            original.length(), app.hoshino.harness.ui.squad.readSquadDocument(original,original.name), budget)
+                    }
+                    content.put(block)
+                }
+                attachment.kind == AttachmentKind.Image || attachment.kind == AttachmentKind.Camera -> {
+                    val file = media.keepOriginal(sessionId,attachment)
+                    content.put(media.imageBlock(file,attachment.name))
+                }
+                else -> {
+                    // Older callers can still supply an already-imported legacy attachment.
+                    val file = media.keepOriginal(sessionId,attachment)
+                    content.put(JSONObject().put("type","file").put("receiptId",client.uploadFile(sessionId,file,attachment.name)))
+                }
+            }
         }
         return content
     }
@@ -761,7 +952,35 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             if((failure as? dev.hoshino.bridge.KernelRpcException)?.code=="session/queue-item-not-found")SteerWithdrawal.AlreadyTaken else SteerWithdrawal.Failed(describeFailure(failure))
         }
     }
-    private suspend fun resumeInterrupted(){if(M2SafeMode.enabled(context))return;val live=api().rpc("session/list",JSONObject()).getJSONArray("items").rows().associateBy{it.getString("sessionId")};for(row in sessions.value){if(metadata.getBoolean("pending:${row.id}",false)&&live[row.id]?.optBoolean("running")!=true){api().rpc("session/prompt",JSONObject().put("sessionId",row.id).put("requestId",UUID.randomUUID().toString()).put("mode","queue").put("content",JSONArray().put(JSONObject().put("type","text").put("text","Resume the interrupted user task from the persisted session log and last completed step. Inspect actual files before repeating any side effect. Do not duplicate completed actions."))))}}}
+    private suspend fun resumeInterrupted(){
+        if(M2SafeMode.enabled(context))return
+        val client=api()
+        val live=client.rpc("session/list",JSONObject()).getJSONArray("items").rows().associateBy{it.optString("sessionId")}
+        val oldSquads=withContext(Dispatchers.IO){
+            runCatching{
+                app.hoshino.harness.squad.SquadStore(java.io.File(context.filesDir,"squad-studio-v1.json")).read()
+                    .flatMap{it.members}.mapNotNull{it.session}.toSet()
+            }.getOrNull()
+        }
+        for(row in sessionRows.value){
+            val id=row.id
+            // Never infer ownership from a user-editable direct chat title.
+            val group=metadata.getBoolean("squad:$id",false) || id in oldSquads.orEmpty()
+            if(group){
+                metadata.edit().putBoolean("squad:$id",true).remove("pending:$id").apply()
+                continue
+            }
+            // A legacy-looking ambiguous name is a reason not to automatically retry; it is not a group marker.
+            if(row.title.startsWith("群聊 · "))continue
+            // If old room metadata is corrupt, don't guess at ownership while recovering a queued prompt.
+            if(automaticRecoveryAllowed(group,oldSquads!=null,metadata.getBoolean("pending:$id",false),live[id]?.optBoolean("running")==true)){
+                client.rpc("session/prompt",JSONObject().put("sessionId",id).put("requestId",UUID.randomUUID().toString())
+                    .put("mode","queue").put("content",JSONArray().put(JSONObject().put("type","text").put("text",
+                        "Resume the interrupted user task from the persisted session log and last completed step. Inspect actual files before repeating any side effect. Do not duplicate completed actions."))))
+            }
+        }
+    }
+
     override suspend fun compact(sessionId: String) { publish(compactSession(sessionId)) }
     /**
      * 停止：立即取消本轮（dsh `session/cancel`），还没被认领的插话随之作废（官方 `session/updateQueue remove`），
@@ -846,7 +1065,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             for(id in targets)java.io.File(context.filesDir,"attachments/$id").deleteRecursively()
         }
         val edit=metadata.edit()
-        for(id in targets)for(prefix in listOf("workspace:","preset:","tier:","archived:","local:","pending:","session-provider:","pinned-at:","withdrawn:"))edit.remove(prefix+id)
+        for(id in targets)for(prefix in listOf("workspace:","preset:","tier:","archived:","local:","pending:","squad:","session-provider:","pinned-at:","withdrawn:"))edit.remove(prefix+id)
         if(preferredSessionId in targets)edit.remove("last-active-session")
         edit.apply()
         for(id in targets){cachedRecords.remove(id);steerTrackers.remove(id);capacities.remove(id);restartAfter.remove(id);released.remove(id);currentTurn.remove(id);callTurn.keys.removeIf{it.startsWith("$id:")}}
@@ -1153,7 +1372,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     /** 需要在事件处理协程里执行的清理（seen/live/calls 只在该协程里读写）。 */
     private val housekeeping=java.util.concurrent.ConcurrentLinkedQueue<()->Unit>()
     private fun drainHousekeeping(){while(true){val task=housekeeping.poll()?:break;runCatching{task()}}}
-    private fun forgetSession(sid:String){seen.remove(sid);live.remove(sid);tokenTurns.remove(sid);calls.keys.removeAll{it.startsWith("$sid:")}}
+    private fun forgetSession(sid:String){squadBoundaries.remove(sid);seen.remove(sid);live.remove(sid);tokenTurns.remove(sid);calls.keys.removeAll{it.startsWith("$sid:")}}
     override fun releaseSession(sessionId:String){
         released.add(sessionId)
         callTurn.keys.removeIf{it.startsWith("$sessionId:")}

@@ -1,3 +1,5 @@
+import type {} from '../hoshino-squad/index.js';
+import type {} from '../hoshino-delivery-gate/index.js';
 import type {} from '../hoshino-workflows/index.js';
 import {hasNonTextInput,hasRetainedAttachment,keepsVisionAdmission,modelPhase,routeFrom,TurnRoutes,type ModelRoute} from './model-routing.js';
 import type {} from '../android-api/index.js';
@@ -87,7 +89,7 @@ export async function apply(ctx:Context){
   ['plugins/hoshino-m2/model-routing.ts','plugins/hoshino-m2/index.ts'],{status:()=>({failovers})});
  // The original loop claims the inbox before freezing the model, tools and system prompt for this step.
  const offClaim=routeTap('agent/inbox/claimed',({agent,message,turn})=>{
-  if(message?.source?.kind!=='user')return;
+  if(message?.source?.kind!=='user'||ctx.get('hoshinoSquadPolicy')?.locked(agent.id))return;
   const previous=routes.get(agent.session);
   const content=message.content??[];
   const carriesAttachment=hasNonTextInput(content);
@@ -393,8 +395,8 @@ export async function apply(ctx:Context){
  // Forward the vetted native JPEG as a real tool image. A pathname alone cannot be seen by a model.
  ctx.tools.register(defineTool({
   name: 'inspect_render',
-  description: 'Render a workspace SVG or HTML offline and check clipping, overflow and blank areas. responsive=true checks 390×844 and 1280×800. Scripts and remote assets are disabled: this does not test animation playback. vision=true gives an image directly to an image-capable model, once per file content; deliver_preview=false avoids temporary chat cards.',
-  parameters: {path:{type:'string',required:true},width:{type:'number'},height:{type:'number'},screenshot:{type:'boolean'},vision:{type:'boolean'},responsive:{type:'boolean'},deliver_preview:{type:'boolean'}},
+  description: 'Render a workspace SVG or HTML offline and check clipping, overflow and blank areas. responsive=true checks 390×844 and 1280×800. Remote assets are blocked. Only a bounded local button assertion (verify_click_id plus verify_text) allows inline scripts, still offline; it measures console errors and checks new visible text. vision=true gives an image directly to an image-capable model, once per file content; deliver_preview=false avoids temporary chat cards.',
+  parameters: {path:{type:'string',required:true},width:{type:'number'},height:{type:'number'},screenshot:{type:'boolean'},vision:{type:'boolean'},responsive:{type:'boolean'},deliver_preview:{type:'boolean'},verify_click_id:{type:'string'},verify_text:{type:'string'}},
   output: {
    schema:{type:'string'},
    render:(_,value)=>{
@@ -412,7 +414,27 @@ export async function apply(ctx:Context){
    const canSee = args.vision === true && args.screenshot !== false && !!provider && !!model
     && !!await ctx.llm.resolveModelInfo(provider,model,exec.signal).then(m=>m.inputModalities?.includes('image'),()=>false);
    exec.signal.throwIfAborted();
+   const gate=ctx.get('hoshinoDeliveryGate');
+   const proofFile=gate && exec.agent && args.responsive===true
+    ? await workspacePath(workspace,String(args.path)) : undefined;
+   const ticket=exec.agent&&proofFile&&gate?.begin(exec.agent,dirname(proofFile),proofFile);
    const result=await invoke('inspect-render',{...args,vision:canSee,sessionId,...(callId?{callId}:{})},exec.signal);
+   if (ticket && gate && args.responsive === true && args.screenshot !== false) {
+    const file=String(args.path).split('/').at(-1)?.slice(0,95)??'workspace document';
+    const phone=result.views?.phone, desktop=result.views?.desktop;
+    function clean(v: any, w: number) {
+      return !!v && typeof v.screenshot==='string' && v.cssWidth===w &&
+        Array.isArray(v.findings) && v.findings.length===0;
+    }
+    gate.record(ticket,'mobile',clean(phone,390),`${file}: measured Android WebView 390 px`);
+    gate.record(ticket,'desktop',clean(desktop,1280),`${file}: measured Android WebView 1280 px`);
+    if (args.verify_click_id && args.verify_text) {
+     const measured=[phone,desktop].every(v=>!!v&&v.consoleErrors===0&&v.blockedRequests===0);
+     gate.record(ticket,'telemetry',measured,`${file}: isolated offline WebView console and blocked requests`);
+     gate.record(ticket,'interaction',measured&&phone.localInteraction===true&&desktop.localInteraction===true,
+      `${file}: local button changed visible text in both viewports`);
+    }
+   }
    const source=result.views?.phone ?? result;
    let image: ImageAttachmentRef | undefined;
    if (canSee && typeof source.visionImage==='string') {

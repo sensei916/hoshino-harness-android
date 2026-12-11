@@ -276,6 +276,7 @@ class ChatViewModel : ViewModel() {
                 // 插话：任务进行中继续发的消息进入当前任务（下一次模型请求前读到），不另开任务。
                 try { client.steer(id, trimmed, attachments) }
                 catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (unavailable: app.hoshino.harness.core.DocumentReferenceUnavailable) { throw unavailable }
                 catch (failure: Exception) {
                     store.enqueue(id, QueuedMessage("q${System.nanoTime()}", trimmed, attachments))
                     _messages.tryEmit("当前任务已不接收插话，这句排在下一条发送")
@@ -495,7 +496,10 @@ class ChatViewModel : ViewModel() {
         if(kind!=AttachmentKind.WorkspaceFile || name.isNullOrBlank()){toast("请通过附件菜单选择真实文件");return}
         _composer.update {it.copy(attachments=it.attachments+Attachment("workspace:${System.nanoTime()}",name,kind,"工作区"))}
     }
-    fun attach(value:Attachment)=_composer.update{it.copy(attachments=it.attachments+value)}
+    fun attach(value:Attachment)=_composer.update { composer ->
+        if (value.id.startsWith(app.hoshino.harness.core.LocalDocumentRefs.PREFIX) && composer.attachments.any { it.id==value.id }) composer
+        else composer.copy(attachments=composer.attachments+value)
+    }
 
     fun removeAttachment(id: String) = _composer.update { c -> c.copy(attachments = c.attachments.filterNot { it.id == id }) }
 

@@ -2,6 +2,7 @@ package app.hoshino.harness.ui.nav
 
 object Routes {
     const val CHAT = "chat"
+    const val SQUAD = "squad"
     const val SETTINGS = "settings"
     const val M2 = "settings/m2"
     const val APPEARANCE = "settings/appearance"

@@ -66,11 +66,14 @@ class AppMedia(private val context:Context) {
         val dir=File(context.filesDir,"attachments/$sessionId").apply{mkdirs()}
         resolve(attachment.id).copyTo(File(dir,attachment.id),overwrite=true)
     }
-    fun imageBlock(file:File,name:String):org.json.JSONObject {
-        val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(file.path,bounds)
+    fun imageBlock(file:File,name:String):org.json.JSONObject = imageBlock({file.inputStream()},name)
+    internal fun imageBlock(open:()->java.io.InputStream?,name:String,pixelLimit:Long=Long.MAX_VALUE):org.json.JSONObject {
+        val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+        checkNotNull(open()){ "无法读取图片" }.use{BitmapFactory.decodeStream(it,null,bounds)}
         require(bounds.outWidth>0 && bounds.outHeight>0){"无法解码图片"}
+        require(bounds.outWidth.toLong()*bounds.outHeight<=pixelLimit){"图片已引用，但像素尺寸超出本地识图范围"}
         var sample=1;while(maxOf(bounds.outWidth,bounds.outHeight)/sample>3136)sample*=2
-        val source=BitmapFactory.decodeFile(file.path,BitmapFactory.Options().apply{inSampleSize=sample}) ?: error("图片解码失败")
+        val source=checkNotNull(open()){ "无法重新读取图片" }.use{BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply{inSampleSize=sample})} ?: error("图片解码失败")
         val scale=minOf(1f,1568f/maxOf(source.width,source.height))
         val image=if(scale<1f)Bitmap.createScaledBitmap(source,(source.width*scale).roundToInt().coerceAtLeast(1),(source.height*scale).roundToInt().coerceAtLeast(1),true) else source
         val bytes=ByteArrayOutputStream();image.compress(Bitmap.CompressFormat.JPEG,90,bytes)

@@ -16,6 +16,7 @@ import { ground } from './grounding.js';
 declare module '@deepseek-ai/dsh-session' {
   interface PluginRecordMap { 'plugin:hoshino/outcome': OutcomeRecord }
 }
+declare module '@deepseek-ai/cordis' { interface Context { hoshinoGrounding: typeof ground } }
 export const name = 'hoshino-outcome';
 export const inject = ['androidBridge', 'tools', 'llm', 'hoshinoContext'];
 
@@ -51,6 +52,7 @@ const LABEL: Record<OutcomeRecord['outcome'], string> = { done: '办成', partia
 const text = (content: readonly any[] = []) => content.filter(b => b?.type === 'text').map(b => String(b.text ?? '')).join('');
 
 export function apply(ctx: Context) {
+  ctx.provide('hoshinoGrounding', ground);
   const { settings, outcomesOf, notify } = ctx.hoshinoContext;
   ctx.tools.register(defineTool({
     name: 'end_not_done',

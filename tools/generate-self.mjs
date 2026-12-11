@@ -1,3 +1,4 @@
+import {stageQualitySdk} from './stage-quality-sdk.mjs';
 import {copyFile,readFile,writeFile,mkdir,mkdtemp,rm} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {spawn,execFileSync} from 'node:child_process';
@@ -15,6 +16,7 @@ const gradle=await read(join(root,'app/build.gradle.kts'));const pkg=JSON.parse(
 const input={appVersion:gradle.match(/versionName = "([^"]+)"/)[1],dshVersion:pkg.dependencies['@deepseek-ai/dsh'],dshCommit:'f3803c96974ad4a94195fb97e5c637e9c2a3afe3',commit:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),repository:'https://github.com/sensei916/hoshino-harness-android',routes,tokens,events};
 const dist=process.env.HOSHINO_BUILD_DIST ? resolve(process.env.HOSHINO_BUILD_DIST) : join(root,'node-host/dist');await mkdir(dist,{recursive:true});await writeFile(join(dist,'self-input.json'),JSON.stringify(input,null,2)+'\n');
 await mkdir(join(dist,'plugins/hh-bridge'),{recursive:true});await writeFile(join(dist,'plugins/hh-bridge/index.d.ts'),await read(join(root,'plugins/hh-bridge/index.d.ts')));
+await stageQualitySdk(root,dist);
 const mcpVendor = 'plugins/hoshino-mcp/vendor';
 await mkdir(join(dist, mcpVendor), { recursive: true });
 await copyFile(join(root, mcpVendor, 'mcp-sdk.js'), join(dist, mcpVendor, 'mcp-sdk.js'));
@@ -27,7 +29,7 @@ child.stdin.end(JSON.stringify({callbackPort:server.address().port,callbackToken
 try {const [code]=await once(child,'exit');if(code!==0)throw new Error('Self manual generation failed: '+log.slice(-4000));
   const manifest=JSON.parse(await read(join(dist,'generated-self-root/self/manifest.json')));if(!manifest.tools.length || !manifest.plugins.length)throw new Error('Empty manual registry');
   // m2.9: an optional built-in plugin whose apply() throws only prints "did not activate"; fail the build instead (android-phone shipped without any phone_* tool in m2.8/m2.8.1).
-  const toolNames=new Set(manifest.tools.map(t=>t.name??t));const missing=['phone_launch_app','phone_status','phone_do_steps','phone_view','system_shell','get_device_info','self_doctor','m3_workflows','audio_master_status','audio_master_apply_eq','audio_master_set_volume_curve','audio_master_set_dynamics','audio_master_switch_profile','audio_master_rollback'].filter(n=>!toolNames.has(n));if(missing.length)throw new Error('Built-in tools missing from the boot registry (a plugin did not activate): '+missing.join(', ')+'\n'+log.slice(-4000));
+  const toolNames=new Set(manifest.tools.map(t=>t.name??t));const missing=['phone_launch_app','phone_status','phone_do_steps','phone_view','system_shell','get_device_info','self_doctor','m3_workflows','audio_master_status','audio_master_apply_eq','audio_master_set_volume_curve','audio_master_set_dynamics','audio_master_switch_profile','audio_master_rollback','delivery_gate_status','delivery_verify_project','apply_structured_patch','project_symbol_index','lsp_diagnostics','repo_map_snapshot'].filter(n=>!toolNames.has(n));if(missing.length)throw new Error('Built-in tools missing from the boot registry (a plugin did not activate): '+missing.join(', ')+'\n'+log.slice(-4000));
   if (process.env.HOSHINO_BUILD_DIST) {
     // The fresh repack ships docs and configuration, not a record of the build process.
     const selfRoot=join(dist,'generated-self-root');

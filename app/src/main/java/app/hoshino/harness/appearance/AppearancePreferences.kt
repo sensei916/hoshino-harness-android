@@ -14,14 +14,14 @@ internal object AppearancePreferences {
 /** The theme preference is not permission to render window-wide optics. */
 enum class LiquidSurface {
     AmbientChrome,
-    ComposerShell, ThemeSelection, SettingsThumb, ReasoningThumb,
+    ComposerShell, SquadControls, ThemeSelection, SettingsThumb, ReasoningThumb,
     ComposerAttachmentMenu, ChatSheetChrome, VoiceHoldChrome,
     MarketSearch, MarketTabs, MarketSourceMenu, MarketAction, VirtualControlChrome, FloatingCapsule,
 }
 
 internal fun allowsLiquidSurface(selected: Boolean, surface: LiquidSurface): Boolean =
     selected && when (surface) {
-        LiquidSurface.ComposerShell, LiquidSurface.ThemeSelection, LiquidSurface.SettingsThumb, LiquidSurface.ReasoningThumb,
+        LiquidSurface.ComposerShell, LiquidSurface.SquadControls, LiquidSurface.ThemeSelection, LiquidSurface.SettingsThumb, LiquidSurface.ReasoningThumb,
         LiquidSurface.ComposerAttachmentMenu, LiquidSurface.ChatSheetChrome, LiquidSurface.VoiceHoldChrome,
         LiquidSurface.MarketSearch, LiquidSurface.MarketTabs, LiquidSurface.MarketSourceMenu, LiquidSurface.MarketAction,
         LiquidSurface.VirtualControlChrome, LiquidSurface.FloatingCapsule -> true

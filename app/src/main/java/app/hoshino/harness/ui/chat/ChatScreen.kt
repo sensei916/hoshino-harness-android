@@ -156,7 +156,20 @@ fun ChatScreen(
 
     var input by remember { mutableStateOf(TextFieldValue("")) }
     val shared by app.hoshino.harness.core.M2Intents.pending.collectAsStateWithLifecycle()
-    LaunchedEffect(shared?.id){shared?.let{task->if(task.newTask)vm.newSession();if(task.text.isNotBlank())input=TextFieldValue(if(input.text.isBlank())task.text else input.text+"\n"+task.text);task.attachment?.let{vm.attach(it)};app.hoshino.harness.core.M2Intents.pending.value=null}}
+    LaunchedEffect(shared?.id) {
+        shared?.let { task ->
+            if (task.newTask) vm.newSession()
+            if (task.groupDraft) {
+                vm.setTier(app.hoshino.harness.core.PermissionTier.ReadOnly)
+                task.suggestedModel?.takeIf { vm.modelInfo(it)!=null }?.let { vm.setModel(it) }
+            }
+            if (task.text.isNotBlank())
+                input = TextFieldValue(if (input.text.isBlank()) task.text else input.text+"\n"+task.text)
+            task.attachment?.let { vm.attach(it) }
+            task.notice?.let { vm.toast(it) }
+            app.hoshino.harness.core.M2Intents.pending.compareAndSet(task,null)
+        }
+    }
     // 按住说话：任务在跑时松手就是插话（整句「停止」按停止处理），不在跑时接在输入框后面；拖到改一改总是填进输入框
     val voiceHold=rememberVoiceHold(onDone={ text, edit ->
         when(val r=dev.hoshino.bridge.voice.VoiceRouting.route(text,input.text,running,edit)){

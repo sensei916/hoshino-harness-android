@@ -10,6 +10,8 @@ import android.os.Looper
 import android.util.Xml
 import android.view.View
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -30,13 +32,27 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 internal object OfflineRender {
-    private const val ORIGIN = "https://appassets.androidplatform.net"
     private const val DOCUMENT = "/preview/document"
     private const val MAX_BYTES = 2 * 1024 * 1024
     internal data class Viewport(val name: String, val width: Int, val height: Int)
     internal val responsiveViewports = listOf(Viewport("phone", 390, 844), Viewport("desktop", 1280, 800))
     internal data class Geometry(val findings: List<String>, val cssWidth: Int? = null, val cssHeight: Int? = null)
-    private data class Frame(val image: Bitmap?, val geometry: Geometry)
+    internal data class LocalClick(val target: String, val expected: String) {
+        init {
+            require(target.matches(Regex("[A-Za-z][A-Za-z0-9_-]{0,63}"))) { "只能使用单个 HTML 元素 ID" }
+            require(expected.isNotBlank() && expected.length <= 160) { "请指定可见的验收文本（最多 160 字）" }
+        }
+        /** No caller-provided program: quote data into the fixed controller and assert a real before/after change. */
+        fun script() = "(function(){var e=document.getElementById(" + JSONObject.quote(target) +
+            ");if(!e||e.disabled||!e.getClientRects().length||!['BUTTON','INPUT'].includes(e.tagName))return 'missing';" +
+            "if(e.tagName==='INPUT'&&!['button','checkbox','radio'].includes(e.type))return 'invalid';" +
+            "var expected=" + JSONObject.quote(expected) +
+            ";if(!document.body||document.body.innerText.includes(expected))return 'already';" +
+            "e.click();return 'clicked';})()"
+        fun assertion() = "(function(){return !!document.body&&document.body.innerText.includes(" + JSONObject.quote(expected) + ");})()"
+    }
+    private data class Frame(val image: Bitmap?, val geometry: Geometry, val errors: Int = 0,
+        val blocked: Int = 0, val clickPassed: Boolean? = null)
 
     suspend fun inspect(context: Context, file: File, args: JSONObject): JSONObject {
         val snapshot = withContext(Dispatchers.IO) {
@@ -55,6 +71,11 @@ internal object OfflineRender {
         }
         val isSvg = file.extension.equals("svg", ignoreCase = true)
         val checks = if (isSvg) inspectSvg(snapshot.toString(Charsets.UTF_8)) else emptyList()
+        val hasClick = args.has("verify_click_id") || args.has("verify_text")
+        val click = if (hasClick) {
+            require(!isSvg) { "互动验收只运行单文件离线 HTML" }
+            LocalClick(args.getString("verify_click_id"), args.getString("verify_text"))
+        } else null
         val screenshot = args.optBoolean("screenshot", true)
         val vision = screenshot && args.optBoolean("vision", false)
         if (args.optBoolean("responsive", false)) {
@@ -62,28 +83,28 @@ internal object OfflineRender {
             val cssContext = context.createConfigurationContext(density)
             val views = JSONObject()
             for ((index, view) in responsiveViewports.withIndex()) {
-                views.put(view.name, inspectView(cssContext, snapshot, isSvg, checks, view, screenshot, vision && index == 0, probeWithoutImage = true))
+                views.put(view.name, inspectView(cssContext, snapshot, isSvg, checks, view, screenshot, vision && index == 0, probeWithoutImage = true, click = click))
             }
             return JSONObject().put("views", views)
         }
         val view = Viewport("custom", args.optInt("width", 800).coerceIn(240, 1024), args.optInt("height", 600).coerceIn(240, 1024))
-        return inspectView(context, snapshot, isSvg, checks, view, screenshot, vision, probeWithoutImage = false)
+        return inspectView(context, snapshot, isSvg, checks, view, screenshot, vision, probeWithoutImage = false, click = click)
     }
 
     private suspend fun inspectView(
         context: Context, bytes: ByteArray, isSvg: Boolean, checks: List<String>, view: Viewport,
-        screenshot: Boolean, vision: Boolean, probeWithoutImage: Boolean,
+        screenshot: Boolean, vision: Boolean, probeWithoutImage: Boolean, click: LocalClick?,
     ): JSONObject {
         val findings = checks.toMutableList()
         val result = JSONObject().put("width", view.width).put("height", view.height)
         fun finish() = result.put("findings", JSONArray(findings))
-        if ((!screenshot && (!probeWithoutImage || isSvg)) || "SVG_INVALID" in checks) return finish()
+        if ((!screenshot && click == null && (!probeWithoutImage || isSvg)) || "SVG_INVALID" in checks) return finish()
         // Retry a renderer crash once, but don't turn a timeout into a green check.
         val rendered = try {
-            render(context, bytes, isSvg, view.width, view.height, screenshot)
+            render(context, bytes, isSvg, view.width, view.height, screenshot, click)
         } catch (gone: RenderGone) {
             try {
-                render(context, bytes, isSvg, view.width, view.height, screenshot)?.also { findings.add("RENDER_PROCESS_RECOVERED") }
+                render(context, bytes, isSvg, view.width, view.height, screenshot, click)?.also { findings.add("RENDER_PROCESS_RECOVERED") }
             } catch (again: RenderGone) {
                 findings.add("RENDER_PROCESS_GONE")
                 return finish()
@@ -92,6 +113,13 @@ internal object OfflineRender {
         if (rendered == null) {
             findings.add("RENDER_TIMEOUT")
             return finish()
+        }
+        if (click != null) {
+            result.put("localInteraction", rendered.clickPassed == true)
+                .put("consoleErrors", rendered.errors).put("blockedRequests", rendered.blocked)
+            if (rendered.clickPassed != true) findings.add("HTML_LOCAL_CLICK_ASSERTION")
+            if (rendered.errors > 0) findings.add("HTML_CONSOLE_ERRORS")
+            if (rendered.blocked > 0) findings.add("HTML_EXTERNAL_REQUEST_BLOCKED")
         }
         val geometry = rendered.geometry
         findings.addAll(geometry.findings)
@@ -182,17 +210,23 @@ internal object OfflineRender {
         Geometry(codes, data.getInt("cssWidth").takeIf { it > 0 }, data.getInt("cssHeight").takeIf { it > 0 })
     }.getOrElse { Geometry(listOf("HTML_PROBE_FAILED")) }
 
-    private suspend fun render(context: Context, bytes: ByteArray, svg: Boolean, width: Int, height: Int, screenshot: Boolean): Frame? =
+    private suspend fun render(context: Context, bytes: ByteArray, svg: Boolean, width: Int, height: Int, screenshot: Boolean, click: LocalClick?): Frame? =
         withContext(Dispatchers.Main) {
             withTimeoutOrNull(12_000) {
                 suspendCancellableCoroutine { continuation ->
                     val view = WebView(context)
-                    val frame = "$ORIGIN$DOCUMENT"
-                    val loader = WebViewAssetLoader.Builder().addPathHandler("/preview/") { path ->
+                    // Give the script-enabled harness its own throwaway origin; it must not share page data with other previews.
+                    val domain = if (click != null) "preview-${UUID.randomUUID()}.invalid" else "appassets.androidplatform.net"
+                    val frame = "https://$domain$DOCUMENT"
+                    val errors = java.util.concurrent.atomic.AtomicInteger()
+                    val blocked = java.util.concurrent.atomic.AtomicInteger()
+                    var clickPassed: Boolean? = null
+                    val scriptPolicy = if (click != null) "script-src 'unsafe-inline'; " else ""
+                    val loader = WebViewAssetLoader.Builder().setDomain(domain).addPathHandler("/preview/") { path ->
                         if (path != "document") null else WebResourceResponse(
                             if (svg) "image/svg+xml" else "text/html", "UTF-8", 200, "OK",
                             mapOf(
-                                "Content-Security-Policy" to "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'",
+                                "Content-Security-Policy" to "default-src 'none'; ${scriptPolicy}img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; frame-src 'none'; worker-src 'none'; connect-src 'none' ",
                                 "X-Content-Type-Options" to "nosniff",
                             ),
                             ByteArrayInputStream(bytes),
@@ -212,20 +246,35 @@ internal object OfflineRender {
                         allowContentAccess = false
                         domStorageEnabled = false
                         blockNetworkLoads = true
+                        javaScriptCanOpenWindowsAutomatically = false
+                        setSupportMultipleWindows(false)
                     }
                     view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
                     view.layout(0, 0, width, height)
+                    view.webChromeClient = object : WebChromeClient() {
+                        override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                            if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR)
+                                errors.updateAndGet { (it + 1).coerceAtMost(999) }
+                            return true
+                        }
+                    }
                     view.webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                            blocked.updateAndGet { (it + 1).coerceAtMost(999) }
+                            return true
+                        }
                         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
                             if (request.url.toString() == frame) loader.shouldInterceptRequest(Uri.parse(frame)) ?: empty()
-                            else empty()
+                            else {
+                                if (request.url.scheme != "data") blocked.updateAndGet { (it + 1).coerceAtMost(999) }
+                                empty()
+                            }
 
                         override fun onPageFinished(view: WebView, url: String) {
                             if (closed || url != frame) return
                             var probe = Geometry(emptyList())
-                            if (!screenshot && !svg) {
+                            if (!screenshot && !svg && click == null) {
                                 view.evaluateJavascript(HTML_PROBE) { raw ->
                                     if (closed || !continuation.isActive) return@evaluateJavascript
                                     val geometry = parseGeometry(raw)
@@ -237,6 +286,11 @@ internal object OfflineRender {
                             val snapshot = { view.postVisualStateCallback(1, object : WebView.VisualStateCallback() {
                                 override fun onComplete(requestId: Long) {
                                     if (closed || !continuation.isActive) return
+                                    if (!screenshot) {
+                                        cleanup()
+                                        continuation.resume(Frame(null, probe, errors.get(), blocked.get(), clickPassed))
+                                        return
+                                    }
                                     val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                                     try {
                                         view.draw(Canvas(image))
@@ -247,10 +301,26 @@ internal object OfflineRender {
                                         return
                                     }
                                     cleanup()
-                                    continuation.resume(Frame(image, probe)) { _, value, _ -> value.image?.recycle() }
+                                    continuation.resume(Frame(image, probe, errors.get(), blocked.get(), clickPassed)) { _, value, _ -> value.image?.recycle() }
                                 }
                             }) }
-                            if (svg) snapshot() else view.evaluateJavascript(HTML_PROBE) { raw -> probe = parseGeometry(raw); if (!closed) snapshot() }
+                            val measure = {
+                                if (svg) snapshot() else view.evaluateJavascript(HTML_PROBE) { raw ->
+                                    probe = parseGeometry(raw)
+                                    if (!closed) snapshot()
+                                }
+                            }
+                            if (click == null) measure()
+                            else view.evaluateJavascript(click.script()) { state ->
+                                if (!closed) {
+                                    if (state != JSONObject.quote("clicked")) { clickPassed = false; measure() }
+                                    else Handler(Looper.getMainLooper()).postDelayed({
+                                        if (!closed) view.evaluateJavascript(click.assertion()) { raw ->
+                                            if (!closed) { clickPassed = raw == "true"; measure() }
+                                        }
+                                    }, 240)
+                                }
+                            }
                         }
 
                         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

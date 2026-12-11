@@ -1,3 +1,4 @@
+import type {} from '../hoshino-squad/index.js';
 import type {} from '../hoshino-workflows/index.js';
 import type {} from '../hoshino-workspace-dav/index.js';
 import type { Context } from '../../node-host/src/platform.js';
@@ -71,8 +72,17 @@ export async function apply(ctx: Context): Promise<void> {
           paths:{self:join(root,'self'),plugins:join(root,'plugins'),skills:join(root,'skills'),workspace:ctx.androidBridge.bootstrap.workspace},
           ...(await ctx.androidBridge.call<Record<string,Json>>('self-status'))};
       }
+      case 'squad-lock': {
+        const squad = ctx.get('hoshinoSquadPolicy');
+        if (!squad) throw Error('Squad isolation is unavailable');
+        await squad.lock(String(request.sessionId ?? ''));
+        return {locked:true};
+      }
       case 'session-options': {
         const id=String(request.sessionId ?? '');if(!id)throw new Error('Missing session');
+        if(ctx.get('hoshinoSquadPolicy')?.locked(id) &&
+          (request.tier!=='read-only' || (request.mode!=null && request.mode!=='chat') || request.reasoning==='ultra'))
+          throw Error('Squad discussion sessions remain read-only with no tools or fan-out');
         if(!['read-only','workspace-write','full-access'].includes(String(request.tier)))throw new Error('Unknown session permission tier');
         if(request.tier==='full-access') {
           const access=await ctx.androidBridge.call<{authorized:boolean}>('system-access');
