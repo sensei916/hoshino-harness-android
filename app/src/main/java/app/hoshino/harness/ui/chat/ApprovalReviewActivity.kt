@@ -1,4 +1,9 @@
-package app.hoshino.harness.core
+package app.hoshino.harness.ui.chat
+
+import app.hoshino.harness.core.ApprovalDecision
+import app.hoshino.harness.core.ApprovalSurfaceLedger
+import app.hoshino.harness.core.M2Notifications
+import app.hoshino.harness.core.unlockedForApproval
 
 import android.app.Activity
 import android.app.KeyguardManager
@@ -20,7 +25,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.hoshino.harness.ui.chat.ApprovalInline
 import app.hoshino.harness.ui.theme.HoshinoTheme
 
 /** Exact original in-app approval card, never a background grant or a JSON/Intent describing an action to execute. */

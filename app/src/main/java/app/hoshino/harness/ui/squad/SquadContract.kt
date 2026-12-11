@@ -1,5 +1,7 @@
 package app.hoshino.harness.ui.squad
 
+import app.hoshino.harness.squad.SquadFile
+import app.hoshino.harness.squad.SquadFileInfo
 import kotlinx.coroutines.flow.StateFlow
 
 /** App-local projections only. Never put provider keys, private reasoning or raw tool payloads here. */
@@ -10,7 +12,7 @@ enum class SquadAuthor { USER, MEMBER, SYSTEM }
 data class SquadModelChoice(val id: String, val label: String, val provider: String, val efforts: List<String> = emptyList())
 data class SquadMemberSpec(
     val id: String, val name: String, val role: String, val modelId: String, val effort: String = "",
-    val brief: String = "", val tools: List<String> = emptyList(), val avatar: String = "",
+    val brief: String = "", val tools: List<String> = emptyList(), val avatar: String = "", val profileId:String?=null,
 )
 data class SquadMember(
     val spec: SquadMemberSpec, val phase: SquadPhase = SquadPhase.IDLE, val activity: List<String> = emptyList(),
@@ -21,7 +23,7 @@ data class SquadPost(
     val id: String, val author: SquadAuthor, val text: String, val memberId: String? = null,
     val evidence: List<SquadEvidence> = emptyList(), val timestamp: Long = 0,
     val roleLabel: String? = null, val modelLabel: String? = null, val effortLabel: String? = null,
-    val streaming: Boolean = false, val interrupted: Boolean = false, val files: List<SquadFileInfo> = emptyList(),
+    val streaming: Boolean = false, val interrupted: Boolean = false, val files: List<SquadFileInfo> = emptyList(), val cardSession:String?=null,val cardCalls:List<String> = emptyList(),
 )
 data class SquadTask(
     val id: String, val title: String, val ownerId: String?, val stage: SquadStage,

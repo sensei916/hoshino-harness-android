@@ -141,9 +141,6 @@ class ArchitectureGuardTest {
         )
 
         /** 现有违例（2026-10-31，codex/m2 bce6285）：只减不增。 */
-        val BASELINE: Map<String, Map<String, Int>> = mapOf(
-            // 剪贴板写入与系统分享的帮助函数放在 ui/components 里，DshHarnessClient 的回调直接调用；应挪到 core 或 bridge
-            "app/core 引用了界面" to mapOf("app/src/main/java/app/hoshino/harness/core/DshHarnessClient.kt" to 2),
-        )
+        val BASELINE: Map<String, Map<String, Int>> = emptyMap()
     }
 }

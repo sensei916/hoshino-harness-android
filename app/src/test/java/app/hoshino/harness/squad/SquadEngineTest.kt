@@ -4,9 +4,6 @@ import app.hoshino.harness.core.HarnessEvent
 import app.hoshino.harness.core.ModelRef
 import app.hoshino.harness.core.ReasoningEffort
 import app.hoshino.harness.core.Usage
-import app.hoshino.harness.ui.squad.SquadFileStorage
-import app.hoshino.harness.ui.squad.readTextIfSupported
-import app.hoshino.harness.ui.squad.SQUAD_INLINE_BYTES
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -31,14 +28,16 @@ class SquadEngineTest {
     private class SessionFixture(private val autoFinish: Boolean,private val vision:Boolean=false) : SquadTransport {
         override var connected = true
         override val events = MutableSharedFlow<HarnessEvent>(extraBufferCapacity = 64)
-        val images = CopyOnWriteArrayList<Pair<ModelRef,List<app.hoshino.harness.ui.squad.SquadFileInfo>>>()
+        val images = CopyOnWriteArrayList<Pair<ModelRef,List<app.hoshino.harness.squad.SquadFileInfo>>>()
         override fun canSee(model:ModelRef)=vision && model.providerId=="provider-b"
-        override suspend fun sendVisual(id:String,body:String,model:ModelRef,effort:SquadEffortDecision,images:List<app.hoshino.harness.ui.squad.SquadFileInfo>){
+        override suspend fun sendVisual(id:String,body:String,model:ModelRef,effort:SquadEffortDecision,images:List<app.hoshino.harness.squad.SquadFileInfo>){
             this.images+=model to images
             send(id,body,model,effort)
         }
         val bodies = CopyOnWriteArrayList<String>()
         val opened = CopyOnWriteArrayList<String>()
+        val owners=mutableSetOf<Pair<String,String>>()
+        override suspend fun hasRenderedCard(session:String,call:String)=session to call in owners
         val requested = CopyOnWriteArrayList<Triple<String,ModelRef,SquadEffortDecision>>()
         val stopped = CopyOnWriteArrayList<String>()
         val steered = CopyOnWriteArrayList<String>()
@@ -92,6 +91,28 @@ class SquadEngineTest {
         } finally { scope.cancel() }
     }
 
+    @Test fun groupCardBelongsToOneLiveMemberAndTextFallbackSurvivesReload()=runBlocking {
+        val target=File(folder.root,"room-cards");val host=SessionFixture(false)
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Default)
+        try {
+            val engine=SquadEngine(SquadStore(target),host,scope)
+            val room=engine.create("现场",seats,RoomMode.Mention);engine.submit(room,"@前端 画图",emptySet())
+            val (sid,turn)=host.awaitStarted()
+            host.owners+=sid to "good";host.owners+="other" to "missing"
+            suspend fun show(origin:String,id:String,call:String,replayed:Boolean=false) {
+                host.events.emit(HarnessEvent.ToolCallStarted(origin,id,"render_interactive_ui","图表","{}",app.hoshino.harness.core.ToolKind.Generic,callId=call,recordedAt=if(replayed)42L else null))
+                host.events.emit(HarnessEvent.ToolCallOutput(origin,id,"文字替代 "+call))
+                host.events.emit(HarnessEvent.ToolCallFinished(origin,id,app.hoshino.harness.core.ToolStatus.Success))
+            }
+            show("other","foreign","good");show(sid,"old","good",true);show(sid,"row1","good");show(sid,"row2","missing")
+            host.events.emit(HarnessEvent.AssistantDelta(sid,"answer","当前结果"))
+            host.events.emit(HarnessEvent.TurnFinished(sid,turn,false))
+            withTimeout(5000){engine.rooms.first{it.single().lines.any{line->line.note}}}
+            val message=SquadStore(target).read().single().lines.single{it.member!=null}
+            assertEquals(sid,message.cardSession);assertEquals(listOf("good"),message.cardCalls)
+            assertTrue(message.body.contains("文字替代 missing"));assertFalse(message.body.contains("文字替代 good"))
+        } finally {scope.cancel()}
+    }
     @Test fun liveProfileEditsAreAtomicAndApplyOnlyAtNextDispatch() = runBlocking {
         val target = File(folder.root, "live-profiles")
         val host = SessionFixture(false)
@@ -279,8 +300,8 @@ class SquadEngineTest {
     }
 
     @Test fun imageIsHandedOnlyToVisionEnabledMember() = runBlocking {
-        val file=app.hoshino.harness.ui.squad.SquadFile(
-            app.hoshino.harness.ui.squad.SquadFileInfo("fixture","photo.webp",100,true,"image"),null)
+        val file=app.hoshino.harness.squad.SquadFile(
+            app.hoshino.harness.squad.SquadFileInfo("fixture","photo.webp",100,true,"image"),null)
         val host=SessionFixture(autoFinish=true,vision=true)
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Default)
         try {

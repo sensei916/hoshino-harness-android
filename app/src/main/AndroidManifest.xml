@@ -66,8 +66,11 @@
             </intent-filter>
         </receiver>
         <receiver android:name="app.hoshino.harness.core.KernelPrewarmReceiver" android:exported="true"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter></receiver>
-        <activity android:name="app.hoshino.harness.core.ApprovalReviewActivity"
+        <activity android:name="app.hoshino.harness.ui.chat.ApprovalReviewActivity"
             android:exported="false" android:excludeFromRecents="true" />
+        <!-- Keep pre-upgrade notification PendingIntents resolvable until their one-shot token expires. -->
+        <activity-alias android:name="app.hoshino.harness.core.ApprovalReviewActivity"
+            android:exported="false" android:targetActivity="app.hoshino.harness.ui.chat.ApprovalReviewActivity" />
         <receiver android:name="app.hoshino.harness.core.M2ActionReceiver" android:exported="false" />
         <receiver android:name="app.hoshino.harness.core.M2InstallReceiver" android:exported="false" />
         <receiver android:name="app.hoshino.harness.core.M2ScheduleReceiver" android:exported="true"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter></receiver>

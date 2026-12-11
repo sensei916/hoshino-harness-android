@@ -8,6 +8,7 @@
 import type { Context } from '../../node-host/src/platform.js';
 import { createUserMessage, type ContextFormed, type GenerateOptions, type TokenUsage, type ToolSchema } from '@deepseek-ai/dsh-llm';
 import { completeStream, emptyReply, outputBudget, taskPhase, receiptSummary, taskMode, toolSnapshot, userText, visualBuild, splitVolatileSystemHint, VISUAL_BUILD_NOTE, type TaskMode } from './unified.js';
+import type {} from '../hoshino-intelligent-ui/index.js';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import type {} from '../hoshino-unified/index.js';
 import type {} from '../hoshino-context/index.js';
@@ -166,7 +167,9 @@ export async function apply(ctx: Context) {
       catalogs.delete(session);
       catalogs.set(session, entry);
       if (catalogs.size > 64) catalogs.delete(catalogs.keys().next().value!);
-      requestTools = toolSnapshot(requestTools, entry.mode, entry.selected, entry.order).map(({ deferLoading: _deferred, ...tool }) => tool);
+      const surface=ctx.get('hoshinoSurfaceOffer')?.(request,requestTools,entry.selected,entry.order)
+        ?? {selected:entry.selected,previous:entry.order};
+      requestTools = toolSnapshot(requestTools, entry.mode, surface.selected, surface.previous).map(({ deferLoading: _deferred, ...tool }) => tool);
       entry.order = requestTools.map(tool => tool.name);
       requestToolHistory = undefined;
       patch.tools = requestTools;
@@ -188,14 +191,32 @@ export async function apply(ctx: Context) {
       const { messages: shaped, replaced } = shapeImages(messages, isTextOnly, settings.images.keepRecent);
       if (replaced) { messages = shaped; changed = true; counters.imagesReplaced += replaced; }
     }
-    if (kind === 'turn' && (profile?.protocol === 'responses' || profile?.protocol === 'chatgpt') && typeof options.system === 'string') {
-      const { durable, hint } = splitVolatileSystemHint(options.system);
-      if (hint) {
-        patch.system = durable;
-        messages = [...messages, createUserMessage({
-          content: [{ type: 'text', text: hint }],
+    if (kind === 'turn' && (profile?.protocol === 'responses' || profile?.protocol === 'chatgpt')) {
+      let delegationHint: string | undefined;
+      if (typeof options.system === 'string') {
+        const { durable, hint } = splitVolatileSystemHint(options.system);
+        if (hint) { patch.system = durable; delegationHint = hint; }
+      }
+      // Pinned dsh loop puts the assembled instruction in a leading system message,
+      // while hand-built calls can use options.system. Never rewrite a user's messages.
+      messages = messages.map(message => {
+        if (message.role !== 'system' || !Array.isArray(message.content)) return message;
+        let updated = false;
+        const content = message.content.map((block: any) => {
+          if (block.type !== 'text' || typeof block.text !== 'string') return block;
+          const { durable, hint } = splitVolatileSystemHint(block.text);
+          if (!hint) return block;
+          delegationHint = hint;
+          updated = true;
+          return { ...block, text: durable };
+        }).filter((block: any) => block.type !== 'text' || block.text !== '');
+        return updated ? { ...message, content } : message;
+      }).filter(message => message.role !== 'system' || !Array.isArray(message.content) || message.content.length > 0);
+      if (delegationHint) {
+        messages.push(createUserMessage({
+          content: [{ type: 'text', text: delegationHint }],
           source: { kind: 'hoshino-visual-build', form: 'notice', summary: 'Available delegation tools' },
-        })];
+        }));
         changed = true;
       }
     }

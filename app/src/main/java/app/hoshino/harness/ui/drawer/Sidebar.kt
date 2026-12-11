@@ -176,6 +176,7 @@ fun Sidebar(
                 }
                 Spacer(Modifier.height(10.dp))
                 val navItems=ordered(listOf(
+                    SidebarNav(Routes.CUSTOM_AI,HIcons.Sparkle,"我的智能体"),
                     SidebarNav(Routes.SQUAD,HIcons.Agents,"群聊工作室"),
                     SidebarNav(Routes.PLUGINS,HIcons.Plug,stringResource(R.string.nav_plugins)),
                     SidebarNav(Routes.SKILLS,HIcons.Sparkle,stringResource(R.string.nav_skills)),

@@ -455,7 +455,7 @@ class SquadEngineStabilityTest {
         val file=SquadStore(File(folder.root,"carry"))
         val fifth=RoomMember(Seat("e","文案","writer"),ModelRef("e-provider","model"),ReasoningEffort.High,brief="个人职责保密标记")
         val members=seats+fifth
-        val filename=app.hoshino.harness.ui.squad.SquadFileInfo("ref","预算表.xlsx",17,true,"document")
+        val filename=app.hoshino.harness.squad.SquadFileInfo("ref","预算表.xlsx",17,true,"document")
         val input=RoomLine("q",null,"上一轮原始约束是四天交付",1L,files=listOf(filename))
         val posts=List(10) { i ->
             val member=members[i%members.size]

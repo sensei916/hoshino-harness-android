@@ -120,7 +120,7 @@ function createUltraMock() {
       inflight--;
       await chunk({content: `result-${child} 完成`}); await chunk({}, 'stop');
     } else if (kind === 'parent' && !hasResult) {
-      const args = {tasks: ['A', 'B', 'C'].map(x => ({name: `调研 ${x}`, prompt: `child-task-${x} 请给出结论`})), timeout_s: 120};
+      const args = {tasks: ['A', 'B', 'C'].map(x => ({name: `任务 ${x}`, prompt: `child-task-${x} 请给出结论`})), timeout_s: 120};
       await chunk({tool_calls: [{index: 0, id: 'call_batch', type: 'function', function: {name: 'subagent_batch', arguments: JSON.stringify(args)}}]});
       await chunk({}, 'tool_calls');
     } else if (kind === 'parent') {

@@ -179,6 +179,56 @@ class ChatViewModel : ViewModel() {
 
     // ---------- 会话 ----------
 
+    private val livePending=MutableStateFlow<Pair<String,String>?>(null)
+    val liveDraft=livePending.asStateFlow()
+    fun setLiveDraft(id:String,value:String){ if(id==_currentId.value)livePending.value=id to value }
+    fun clearLiveDraft(){livePending.value=null}
+    suspend fun studioChoices()=app.hoshino.harness.core.readStudioChoices(client)
+    fun openCustomAi(id:String,done:()->Unit)=viewModelScope.launch(errors) {
+        val kernel=client as? app.hoshino.harness.core.DshHarnessClient ?: error("此功能需要本地内核")
+        val row=studioChoices().firstOrNull{it.id==id} ?: error("智能体已更新，请重新选择")
+        val session=client.createSession(_composer.value.workspaceId,"standard",PermissionTier.WorkspaceWrite)
+        kernel.bindStudioSession(session.id,id)
+        client.renameSession(session.id,row.name)
+        client.setPinned(session.id,true)
+        openSession(session.id);row.primary?.let(::setModel);done()
+    }
+    /** Auto-open a real, newly completed proposal only in its visible direct chat. Replays/messages cannot open the studio. */
+    suspend fun watchStudioReview(sid:String,onPending:(String)->Unit){
+        val pending=mutableMapOf<String,StringBuilder>()
+        client.events.collect { e ->
+            if(e.sessionId!=sid || _currentId.value!=sid)return@collect
+            when(e){
+                is app.hoshino.harness.core.HarnessEvent.ToolCallStarted -> if(e.recordedAt==null && e.name=="custom_ai_propose_patch" && pending.size<8)pending[e.id]=StringBuilder()
+                is app.hoshino.harness.core.HarnessEvent.ToolCallOutput -> pending[e.id]?.let{if(it.length+e.delta.length<=65536)it.append(e.delta) else pending.remove(e.id)}
+                is app.hoshino.harness.core.HarnessEvent.ToolCallFinished -> pending.remove(e.id)?.let{buf->
+                    if(e.status==app.hoshino.harness.core.ToolStatus.Success)app.hoshino.harness.core.studioProposalReference(buf.toString())?.let(onPending)
+                }
+                is app.hoshino.harness.core.HarnessEvent.TurnFinished->pending.clear()
+                else->Unit
+            }
+        }
+    }
+    fun handleLiveAction(action:app.hoshino.harness.core.LiveSurfaceAction,openOrigin:Boolean,
+                         review:(String)->Unit,draft:(String,String)->Unit) = viewModelScope.launch(errors) {
+        val ctx=checkNotNull(Hoshino.applicationContext)
+        val bound=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){app.hoshino.harness.core.LiveSurfaceStore.resolve(ctx,action)} ?: error("卡片来源已失效")
+        val sid=bound.sessionId
+        check(client.sessions.value.any{it.id==sid}){"原会话不在单聊列表；请回原群使用卡片"}
+        if(sid!=_currentId.value) {
+            check(openOrigin && bound.kind=="send_structured_reply"){"请先打开这张卡片的原会话"}
+            openSession(sid)
+        }
+        when(bound.kind) {
+            "send_structured_reply" -> draft(sid,bound.payload.toString().take(16000))
+            "propose_custom_ai_patch" -> review(bound.payload.getString("profileId")+":"+bound.payload.getString("proposalId"))
+            "request_tool_execution" -> {
+                val kernel=client as? app.hoshino.harness.core.DshHarnessClient ?: error("需要已连接的本机内核")
+                val text=kernel.runLiveStatus(sid,bound.payload)
+                if(sid==_currentId.value)_messages.tryEmit(text)
+            }
+        }
+    }
     fun newSession() {
         startupRestored=true
         pendingSessionMode=null
@@ -247,7 +297,7 @@ class ChatViewModel : ViewModel() {
     fun isFullError(message: String) = ChatErrors.isFullError(message)
     fun canRetry() = !lastSentText.isNullOrBlank()
     fun retryLast() { lastSentText?.let { send(it) } }
-    fun send(text: String, onComplete: (Boolean) -> Unit = {}) {
+    fun send(text: String, mention:app.hoshino.harness.core.StudioChoice?=null,onComplete: (Boolean) -> Unit = {}) {
         lastSendClickEpoch=System.currentTimeMillis()
         val trimmed = text.trim()
         if (trimmed.isNotEmpty()) lastSentText = trimmed
@@ -270,7 +320,11 @@ class ChatViewModel : ViewModel() {
                 id = s.id
                 pendingSessionMode?.let { mode -> pendingSessionMode = null; approvalLock.withLock { runCatching { _approval.value = client.setApprovalMode(s.id, mode, ApprovalScope.Session) }.onFailure { _messages.tryEmit("审批档未能应用到新会话：" + client.describeFailure(it)) } } }
             }
-            if(client.connection.value!=app.hoshino.harness.core.ConnectionState.Connected){
+            if(mention!=null){
+                check(!session.value.running && !store.state(id).value.running){"请等当前轮次结束后再临时召唤"}
+                val native=client as? app.hoshino.harness.core.DshHarnessClient ?: error("召唤需要本机内核")
+                native.sendWithStudioMention(id,mention.id,trimmed,attachments,options())
+            }else if(client.connection.value!=app.hoshino.harness.core.ConnectionState.Connected){
                 client.send(id,trimmed,attachments,options())
             }else if (session.value.running || store.state(id).value.running) {
                 // 插话：任务进行中继续发的消息进入当前任务（下一次模型请求前读到），不另开任务。

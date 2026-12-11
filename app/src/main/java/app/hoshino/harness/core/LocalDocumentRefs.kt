@@ -5,9 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
-import app.hoshino.harness.ui.squad.SquadDocumentText
-import app.hoshino.harness.ui.squad.readSquadDocument
-import app.hoshino.harness.ui.squad.readSquadStream
+import app.hoshino.harness.squad.SquadDocumentText
+import app.hoshino.harness.squad.readSquadDocument
+import app.hoshino.harness.squad.readSquadStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream

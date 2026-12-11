@@ -1,6 +1,8 @@
 package app.hoshino.harness.ui
 
 import app.hoshino.harness.ui.tools.TweaksScreen
+import app.hoshino.harness.ui.iui.PinnedToolsSheet
+import app.hoshino.harness.ui.studio.CustomAiDirectoryScreen
 import app.hoshino.harness.core.M2Intents
 import app.hoshino.harness.core.SharedTask
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -196,7 +198,25 @@ fun HoshinoApp() {
                 chat.openSession(id)
                 if (!nav.popBackStack(Routes.CHAT, inclusive = false)) go(Routes.CHAT)
             } }
-            composable(Routes.WORKBENCH) { TrackersScreen(back) }
+            composable(Routes.WORKBENCH) { TrackersScreen(back, onMicroTools={go(Routes.MICRO_TOOLS)}) }
+            composable(Routes.MICRO_TOOLS) {
+                PinnedToolsSheet(onDismiss=back,onAction={ action ->
+                    chat.handleLiveAction(action,openOrigin=true,review={go(Routes.customAiDiff(it))},draft={ sid,value ->
+                        chat.setLiveDraft(sid,value)
+                        if (!nav.popBackStack(Routes.CHAT, false)) go(Routes.CHAT)
+                    })
+                })
+            }
+            composable(Routes.CUSTOM_AI) {
+                CustomAiDirectoryScreen(onBack=back,onLaunch={id ->
+                    chat.openCustomAi(id) { if (!nav.popBackStack(Routes.CHAT, false)) go(Routes.CHAT) }
+                })
+            }
+            composable(Routes.CUSTOM_AI_DIFF,arguments=listOf(navArgument("key"){type=NavType.StringType})) { entry ->
+                CustomAiDirectoryScreen(onBack=back,onLaunch={id->
+                    chat.openCustomAi(id){if(!nav.popBackStack(Routes.CHAT,false))go(Routes.CHAT)}
+                },initialProposal=entry.arguments?.getString("key"))
+            }
             composable(Routes.DEMONSTRATION) { DemonstrationScreen(back) { go(Routes.VIRTUAL_SCREEN) } }
             composable(Routes.PREFERENCES) { PreferencesScreen(back) }
             composable(Routes.TOKEN_USAGE) { TokenUsageScreen(back) }

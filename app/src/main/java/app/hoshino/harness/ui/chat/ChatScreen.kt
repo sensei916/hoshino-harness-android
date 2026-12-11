@@ -155,6 +155,16 @@ fun ChatScreen(
     val files by vm.fileSuggestions.collectAsStateWithLifecycle()
 
     var input by remember { mutableStateOf(TextFieldValue("")) }
+    var mentioned by remember(currentId){mutableStateOf<app.hoshino.harness.core.StudioChoice?>(null)}
+    val queryingAgent=atQuery(input)!=null || input.text.startsWith("@") || " @" in input.text
+    var mentionRows by remember{mutableStateOf(emptyList<app.hoshino.harness.core.StudioChoice>())}
+    LaunchedEffect(queryingAgent,connection){mentionRows=if(queryingAgent)runCatching{vm.studioChoices()}.getOrDefault(emptyList()) else emptyList()}
+    val liveDraft by vm.liveDraft.collectAsStateWithLifecycle()
+    LaunchedEffect(liveDraft,currentId){liveDraft?.let{(target,value)->
+        if(target==currentId && input.text.isBlank())input=TextFieldValue(value,TextRange(value.length))
+        else vm.toast("没有覆盖现有草稿。请回原会话后重新点卡片。")
+        vm.clearLiveDraft()
+    }}
     val shared by app.hoshino.harness.core.M2Intents.pending.collectAsStateWithLifecycle()
     LaunchedEffect(shared?.id) {
         shared?.let { task ->
@@ -292,6 +302,8 @@ fun ChatScreen(
         }
     }
 
+    LaunchedEffect(currentId) { val sid=currentId ?: return@LaunchedEffect
+        vm.watchStudioReview(sid){reference -> if(vm.currentId.value==sid)navigate(Routes.customAiDiff(reference))} }
     fun doSend() {
         val text = input.text.trim()
         val exact = slash.firstOrNull { it.name == text && it.name !in setOf("/goal", "/plan", "/schedule") }
@@ -301,7 +313,8 @@ fun ChatScreen(
         if (text.isNotEmpty() || composer.attachments.isNotEmpty()) {
             feedbackView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
         }
-        vm.send(text) { accepted -> if (accepted && input.text.trim() == text) input = TextFieldValue("") }
+        val used=app.hoshino.harness.core.studioMention(text,mentionRows,mentioned)
+        vm.send(text, used) { accepted -> if (accepted && input.text.trim() == text) {input = TextFieldValue("");mentioned=null} }
     }
 
     // m2.13 横屏 / 平板 / 折叠屏展开：屏宽 ≥ 840dp 时侧栏常驻在左边（菜单键收起 / 展开），内容居中；窄屏照旧抽屉。
@@ -427,6 +440,7 @@ fun ChatScreen(
                     slashCommands = slash,
                     fileSuggestions = files,
                     onFileQuery = { vm.searchFiles(it) },
+                    agentSuggestions=mentionRows,onAgentPick={mentioned=it},
                     onSend = { doSend() },
                     onStop = { vm.stop() },
                     onSteer = { vm.steer(it) },
@@ -472,8 +486,14 @@ fun ChatScreen(
                     )
                 } else {
                     Column(Modifier.fillMaxSize()) {
-                        val messageActions = remember(vm) {
+                        val messageActions = remember(vm,currentId) {
                             MessageActions(
+                                liveSession=currentId,
+                                onStudioReview={reference -> navigate(Routes.customAiDiff(reference))},
+                                onLiveAction={action-> vm.handleLiveAction(action,openOrigin=false,review={navigate(Routes.customAiDiff(it))},draft={ sid,value->
+                                    if(sid==vm.currentId.value && input.text.isBlank()) input=TextFieldValue(value,TextRange(value.length))
+                                    else vm.toast("输入栏已有草稿或已切换会话，请先处理后再试。")
+                                })},
                                 onApprove = { id, d ->
                                     feedbackView.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
                                     vm.respondApproval(id, d)

@@ -28,7 +28,7 @@ import type {} from '@deepseek-ai/dsh-subagent';
 import {createRequire} from 'node:module';
 import {createScope,type Scope} from '@deepseek-ai/dsh-scope';
 import {sessionToolDeny,modeAllows,inactiveBuiltinPlugins} from './tool-mask.js';
-export interface MobileM2 {config:Configuration;syncTools(sessionId:string):void;invoke(action:string,args:Data):Promise<any>;approve(action:Data,ask:()=>Promise<{approved:boolean;remember?:boolean}>):Promise<{approved:boolean;remember?:boolean}>;
+export interface MobileM2 {config:Configuration;cardAllows:(sessionId:string,tool:string)=>boolean;syncTools(sessionId:string):void;invoke(action:string,args:Data):Promise<any>;approve(action:Data,ask:()=>Promise<{approved:boolean;remember?:boolean}>):Promise<{approved:boolean;remember?:boolean}>;
 }
 declare module '@deepseek-ai/cordis'{interface Context{mobileM2:MobileM2}}
 export const name='hoshino-m2';
@@ -52,7 +52,11 @@ export async function apply(ctx:Context){
   return originalCall<T>(method,body,signal);
  };
  ctx.effect(()=>()=>{ctx.androidBridge.call=originalCall;});
- const modeFor=(sid:string)=>{const o=ctx.mobilePolicy.options.get(sid) as Data|undefined;return (config.get('modes.json').modes??modes).find((m:Data)=>m.id===o?.mode)??modes[1]!;};
+ const modeFor=(sid:string)=>{
+   // Room's local presentation tool has no file, device or network capability. Do not allow a
+   // whole readonly preset (or all tools) through this path. Sandbox A/B masks even this one.
+   if(ctx.get('hoshinoSquadPolicy')?.locked(sid))return {...(modes.find((m:Data)=>m.id==='chat')??{}),id:'chat',readOnly:true,tools:['render_interactive_ui']} as Data;
+   const o=ctx.mobilePolicy.options.get(sid) as Data|undefined;return (config.get('modes.json').modes??modes).find((m:Data)=>m.id===o?.mode)??modes[1]!;};
  const toolMasks=new Map<string,{scope:Scope;release?:()=>void}>();let syncingTools=false;
  const syncTools=(id:string)=>{if(syncingTools)return;const item=toolMasks.get(id);if(!item)return;syncingTools=true;try{item.release?.();item.release=undefined;const mode=modeFor(id);const deny=sessionToolDeny(ctx.tools.definitions().map(t=>t.name),mode,ctx.mobilePolicy.options.get(id)?.tier,ctx.mobilePolicy.options.get(id)?.reasoning);if(deny.length)item.release=item.scope.ctx.tools.restrict({deny});}finally{syncingTools=false;}};
  ctx.on('agent/created',({agent})=>{toolMasks.set(agent.id,{scope:createScope(ctx,agent)});syncTools(agent.id);return undefined;});
@@ -107,8 +111,11 @@ export async function apply(ctx:Context){
   const text=content.filter((b:any)=>b?.type==='text').map((b:any)=>String(b.text??'')).join(' ');
   const phase=modelPhase(text.slice(0,8000),mode.id);
   const cfg=config.get('routing.json');
-  const requested=routeFrom(mode.model)??routeFrom(cfg.phases?.[phase]);
-  const hasAlternates=Boolean(requested || (Array.isArray(cfg.fallback)&&cfg.fallback.length));
+  // An explicitly chosen Studio persona never silently inherits global phase routing or fallbacks.
+  const studio=ctx.get('hoshinoCustomAi')?.profileForSession(agent.id);
+  const fallback=studio ? studio.fallback.slice(0,2) : cfg.fallback;
+  const requested=studio ? undefined : (routeFrom(mode.model)??routeFrom(cfg.phases?.[phase]));
+  const hasAlternates=Boolean(requested || (Array.isArray(fallback)&&fallback.length));
   // A named reasoning effort is model-specific (even 'off' may differ across protocols). Do not
   // reinterpret it or forward retained image/file content to a different automatically chosen route.
   const pinned=carriesAttachment||original.reasoningEffort!==undefined||
@@ -118,7 +125,7 @@ export async function apply(ctx:Context){
     (!localEndpoint(primary.providerId,primary.modelId)||localEndpoint(route.providerId,route.modelId));
   const resume=!!key&&previous?.retryOffered&&previous.key===key&&previous.plan.turn===turn-1&&
     previous.original.provider===original.provider&&previous.original.model===original.model&&permitted(previous.plan.current);
-  const plan=resume?previous.plan:new TurnRoutes(turn,phase,requested&&permitted(requested)?requested:primary,cfg.fallback);
+  const plan=resume?previous.plan:new TurnRoutes(turn,phase,requested&&permitted(requested)?requested:primary,fallback);
   plan.turn=turn;
   const applied=plan.current;
   routes.set(agent.session,{agent,plan,original,applied,key,retryOffered:false});
@@ -193,7 +200,7 @@ export async function apply(ctx:Context){
   const tolerate=(target:Data)=>{if(!target||typeof target!=='object')return;const vars=(target.variables??={}) as Record<string,string>;for(const item of [...(target.sections??[]),...(target.contexts??[])] as Data[]){if(item?.interpolate===false||typeof item?.text!=='string')continue;for(const m of item.text.matchAll(/\{\{([a-z][a-z0-9_]*)\}\}/g))if(!Object.hasOwn(vars,m[1]))vars[m[1]]='{{'+m[1]+'}}';}};
   tolerate(assembly as Data);const result=await next();tolerate(result as Data);return result;
  });
- ctx.on('tools/pre-execute',async(exec,next)=>{const mode=modeFor(exec.agent?.id??'');if(!modeAllows(mode,exec.name))return {kind:'deny',reason:'Tool excluded by Agent mode'};if(mode.readOnly&&!['read','read_image','get_device_info','self_read','self_inspect','self_doctor','self_diff','skill','self_config_read','plugin_market'].includes(exec.name))return {kind:'deny',reason:'Read-only mode'};return next();});
+ ctx.on('tools/pre-execute',async(exec,next)=>{const mode=modeFor(exec.agent?.id??'');if(!modeAllows(mode,exec.name))return {kind:'deny',reason:'Tool excluded by Agent mode'};if(mode.readOnly&&!['custom_ai_list','custom_ai_get','custom_ai_propose_patch','custom_ai_read_knowledge','render_interactive_ui','pin_interactive_ui','read','read_image','get_device_info','self_read','self_inspect','self_doctor','self_diff','skill','self_config_read','plugin_market'].includes(exec.name))return {kind:'deny',reason:'Read-only mode'};return next();});
  let stamp='';let checking=false;let backgroundReady=false;void ctx.androidBridge.whenReady.then(async()=>{stamp=await treeStamp(root);backgroundReady=true;}).catch(()=>{});
  const timer=setInterval(()=>{if(!backgroundReady||checking)return;checking=true;void(async()=>{const current=await treeStamp(root);if(current!==stamp){const previous=stamp;stamp=current;await refresh();if(!safe){const control=ctx.get('hoshinoControl');if(control){await control.invoke('reload',{plugin:'skills'});const disabled=JSON.parse(await readFile(join(root,'config/disabled-plugins.json'),'utf8').catch(()=>'[]'));for(const entry of await readdir(join(root,'plugins'),{withFileTypes:true}).catch(()=>[])){if(!entry.isDirectory()||disabled.includes(entry.name))continue;const prefix=join(root,'plugins',entry.name);if(current.split('\n').filter(s=>s.startsWith(prefix)).join('\n')!==previous.split('\n').filter(s=>s.startsWith(prefix)).join('\n'))await control.invoke('reload',{plugin:entry.name}).catch(()=>{});}}}await originalCall('self-changed',{});}})().catch(()=>{}).finally(()=>{checking=false;});},1500).unref();
  ctx.effect(()=>()=>clearInterval(timer));
@@ -354,7 +361,12 @@ export async function apply(ctx:Context){
    default:throw Error('Unknown M2 operation');
   }
  };
- ctx.provide('mobileM2',{config,invoke,syncTools,approve:(action,ask)=>approval(ctx,config,action,ask)});
+ ctx.provide('mobileM2',{config,invoke,syncTools,cardAllows:(sid,tool)=>{
+  const opts=ctx.mobilePolicy.options.get(sid),mode=modeFor(sid);
+  if(!opts||ctx.get('hoshinoSquadPolicy')?.locked(sid)||!modeAllows(mode,tool)||!ctx.tools.definitions().some(t=>t.name===tool))return false;
+  if(tool==='audio_master_switch_profile')return opts.tier!=='read-only' && !opts.planMode && !mode.readOnly;
+  return tool==='audio_master_status'||tool==='phone_device_status';
+ },approve:(action,ask)=>approval(ctx,config,action,ask)});
  const tools:Array<[string,string,Data,string]>=[
   ['self_read','Read a public self file, including source working copy.',{path:{type:'string',required:true}},'read'],
   ['self_write','Write public self configuration, DSL, plugin or source, with checkpoint.',{path:{type:'string',required:true},content:{type:'string',required:true}},'write'],

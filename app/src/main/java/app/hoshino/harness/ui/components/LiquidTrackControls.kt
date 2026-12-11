@@ -6,8 +6,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -38,7 +36,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -143,7 +140,7 @@ internal fun LiquidRangeSlider(value: Float, change: (Float) -> Unit, range: Clo
 }
 
 @Composable
-internal fun LiquidSwitch(checked: Boolean, change: (Boolean) -> Unit, enabled: Boolean) {
+internal fun LiquidSwitch(checked: Boolean, change: (Boolean) -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
     val c = HoshinoTheme.colors
     val motion = HoshinoTheme.motion
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -167,32 +164,48 @@ internal fun LiquidSwitch(checked: Boolean, change: (Boolean) -> Unit, enabled: 
     val currentChecked by rememberUpdatedState(checked)
     val currentChange by rememberUpdatedState(change)
     fun delta(dx: Float) = (if (rtl) -dx else dx) / travel
-    Box(Modifier.size(width = 60.dp, height = 48.dp)
+    Box(modifier.size(width = 60.dp, height = 48.dp)
         .pointerInput(enabled, rtl, travel, flick) {
             if (!enabled) return@pointerInput
             awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                var initialDx = 0f
-                val start = awaitHorizontalTouchSlopOrCancellation(down.id) { event, overSlop ->
-                    initialDx = overSlop
-                    event.consume()
-                } ?: return@awaitEachGesture
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val initial = if (currentChecked) 1f else 0f
                 val velocity = VelocityTracker()
-                velocity.addPosition(down.uptimeMillis, down.position)
-                velocity.addPosition(start.uptimeMillis, start.position)
-                drag = (pos.value + delta(initialDx)).coerceIn(0f, 1f)
+                val touchSlop = viewConfiguration.touchSlop
+                var horizontal = false
+                var travelFraction = 0f
                 try {
-                    val completed = horizontalDrag(start.id) { event ->
-                        velocity.addPosition(event.uptimeMillis, event.position)
-                        drag = (drag + delta(event.positionChange().x)).coerceIn(0f, 1f)
-                        event.consume()
-                    }
-                    if (completed) {
-                        val end = currentEvent.changes.firstOrNull { it.id == start.id }
-                        if (end != null) velocity.addPosition(end.uptimeMillis, end.position)
-                        val speed = velocity.calculateVelocity().x * (if (rtl) -1f else 1f)
-                        val next = if (abs(speed) >= flick) speed > 0f else drag > .5f
-                        if (currentChecked != next) currentChange(next)
+                    while (true) {
+                        // Establish horizontal intent before toggleable/parent-scroll handle
+                        // Main; until then this observer never consumes a press or a move.
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.isConsumed) break
+                        if (!change.pressed) {
+                            if (horizontal && change.previousPressed) {
+                                change.consume()
+                                val speed = velocity.calculateVelocity().x * (if (rtl) -1f else 1f)
+                                val reached = initial + travelFraction
+                                val next = if (initial == 0f) {
+                                    reached >= .5f || (travelFraction > .12f && speed >= flick)
+                                } else {
+                                    !(reached <= .5f || (travelFraction < -.12f && speed <= -flick))
+                                }
+                                if (currentChecked != next) currentChange(next)
+                            }
+                            break
+                        }
+                        if (event.changes.any { it.id != down.id && it.pressed }) break
+                        val offset = change.position - down.position
+                        if (!horizontal) {
+                            if (abs(offset.y) >= touchSlop && abs(offset.y) >= abs(offset.x)) break
+                            if (abs(offset.x) < touchSlop || abs(offset.x) < abs(offset.y)) continue
+                            horizontal = true
+                        }
+                        change.consume()
+                        velocity.addPosition(change.uptimeMillis, change.position)
+                        travelFraction = delta(offset.x)
+                        drag = (initial + travelFraction).coerceIn(0f, 1f)
                     }
                 } finally { drag = Float.NaN }
             }

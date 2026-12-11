@@ -1,3 +1,4 @@
+import { studioWireStream } from './studio-wire.js';
 import { lastWireCapacity, scopedWireCapacity } from './wire-capacity.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -29,7 +30,7 @@ export async function apply(ctx: Context): Promise<void> {
   ];
   kernel.switches.watch('reasoningReplay', setReasoningReplayEnabled);
   ctx.effect(() => () => { unregister.forEach(f => f()); });
-  ctx.on('llm/stream',(options,next) => scopedReasoningStream(options, () => {
+  ctx.on('llm/stream',(options,next) => studioWireStream(!options.sessionId || ctx.get('hoshinoCustomAi')?.profileForSession(options.sessionId)?.encrypted !== false, () => scopedReasoningStream(options, () => {
     const scope = options.sessionId && !options.purpose ? { provider: options.provider, model: options.model } : undefined;
     // Iteration, not just stream construction, must run in the scope: adapters use lazy async iterators.
     const iterator = scopedWireCapacity(scope, () => next()[Symbol.asyncIterator]());
@@ -37,7 +38,7 @@ export async function apply(ctx: Context): Promise<void> {
       next: () => scopedWireCapacity(scope, () => iterator.next()),
       return: () => scopedWireCapacity(scope, () => iterator.return?.() ?? Promise.resolve({ done: true as const, value: undefined })),
     }; } };
-  }));
+  })));
   ctx.provide('androidWireCapacity', lastWireCapacity);
   ctx.provide('androidModelProfile', (provider, model) => profiles.get(JSON.stringify([provider, model])));
   let providerFiber: ReturnType<Context['plugin']> | undefined;
@@ -120,7 +121,20 @@ export async function apply(ctx: Context): Promise<void> {
       const chunks:Buffer[]=[];let size=0;
       for await(const chunk of req){const bytes=Buffer.from(chunk);size+=bytes.length;if(size>8388608)throw new Error('Request too large');chunks.push(bytes);}
       const input=JSON.parse(Buffer.concat(chunks).toString('utf8')) as {action:string;request:Record<string,unknown>};
-      const value=await ctx.hoshinoControl.invoke(input.action,input.request ?? {});
+      // Native owner route. This operation intentionally does not exist on the model-callable control service.
+      const studio=input.action==='custom-ai' ? ctx.get('hoshinoCustomAi') : undefined;
+      if(input.action==='custom-ai' && !studio)throw Error('本地智能体工坊未就绪');
+      const card=input.action==='studio-card-permission';
+      const value=card ? await (async()=>{
+        const sid=input.request?.sessionId,tool=input.request?.tool;
+        if(typeof sid!=='string'||typeof tool!=='string'||!['audio_master_status','audio_master_switch_profile','phone_device_status'].includes(tool))return{allowed:false};
+        const ok=ctx.get('mobileM2')?.cardAllows(sid,tool)===true;
+        if(!ok)return{allowed:false};
+        const role=ctx.get('hoshinoCustomAi');
+        return role ? await role.control({op:'card_allowed',sessionId:sid,tool}) : {allowed:false};
+      })() : studio
+        ? await studio.control(input.request ?? {})
+        : await ctx.hoshinoControl.invoke(input.action,input.request ?? {});
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(value));
     } catch(failure) {
       const message=failure instanceof SyntaxError?'Invalid JSON configuration; check syntax':failure instanceof Error?failure.message.slice(0,1200):'Control operation failed; check arguments or rollback';

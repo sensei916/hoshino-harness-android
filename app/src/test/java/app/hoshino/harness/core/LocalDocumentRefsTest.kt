@@ -9,8 +9,8 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.test.core.app.ApplicationProvider
-import app.hoshino.harness.ui.squad.squadStorage
-import app.hoshino.harness.ui.squad.readSquadStream
+import app.hoshino.harness.squad.squadStorage
+import app.hoshino.harness.squad.readSquadStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.concurrent.atomic.AtomicInteger

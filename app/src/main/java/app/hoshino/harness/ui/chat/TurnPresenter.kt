@@ -183,7 +183,7 @@ class TurnPresenter {
             for (item in items) {
                 when {
                     item === user -> Unit
-                    item === final || item is ChatItem.UsageFooter -> finals.add(item)
+                    item === final || item is ChatItem.UsageFooter || (item is ChatItem.Tool && item.name in setOf("render_interactive_ui","custom_ai_propose_patch") && item.status == app.hoshino.harness.core.ToolStatus.Success && !item.callId.isNullOrBlank()) -> finals.add(item)
                     else -> {
                         process.add(item)
                         if (item is ChatItem.Approval && item.decision == null || item is ChatItem.Question && item.answer == null || item is ChatItem.Diff && item.state == DiffState.Pending) actions.add(item)

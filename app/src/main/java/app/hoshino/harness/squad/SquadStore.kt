@@ -4,9 +4,6 @@ import android.util.AtomicFile
 import app.hoshino.harness.core.ModelRef
 import app.hoshino.harness.core.ReasoningEffort
 import java.io.File
-import app.hoshino.harness.ui.squad.SquadFileInfo
-import app.hoshino.harness.ui.squad.SQUAD_MAX_FILES
-import app.hoshino.harness.ui.squad.SQUAD_MAX_FILE_BYTES
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -17,7 +14,7 @@ internal data class RoomMember(
     val session: String? = null,
     val brief: String = "",
     val reasoningChoice: String? = null, // absent in 278; empty is a saved automatic policy
-    val avatar: String = "",
+    val avatar: String = "", val profileId:String?=null,
 )
 
 internal enum class RoomStepStatus { Waiting, Running, Responded, Blocked, Cancelled }
@@ -41,7 +38,7 @@ internal data class RoomLine(
     val sample: Int? = null,
     val note: Boolean = false,
     val interrupted: Boolean = false,
-    val files: List<SquadFileInfo> = emptyList(),
+    val files: List<SquadFileInfo> = emptyList(), val cardSession:String?=null,val cardCalls:List<String> = emptyList(),
 )
 
 internal data class SquadRoom(
@@ -86,7 +83,7 @@ internal class SquadStore(target: File) {
                     ReasoningEffort.parse(it.getString("effort")) ?: error("群聊成员推理档位无法识别"),
                     it.optional("session"), it.optString("brief"),
                     reasoningChoice = it.optional("reasoningChoice"),
-                    avatar = it.optString("avatar").takeIf(app.hoshino.harness.ui.squad.SquadAvatars::valid).orEmpty())
+                    profileId=it.optional("profileId")?.take(96), avatar = it.optString("avatar").takeIf(app.hoshino.harness.ui.squad.SquadAvatars::valid).orEmpty())
             }
             val lines = room.getJSONArray("lines").objects(60).map {
                 RoomLine(it.getString("id"), it.optional("member"), it.getString("body"), it.getLong("time"),
@@ -95,7 +92,7 @@ internal class SquadStore(target: File) {
                     it.optJSONArray("files")?.objects(SQUAD_MAX_FILES)?.map { f ->
                         SquadFileInfo(f.getString("id"), f.getString("name").take(140), f.optLong("bytes",-1L).let{n->if(f.optBoolean("reference"))n.coerceAtLeast(-1L) else n.coerceIn(0L,SQUAD_MAX_FILE_BYTES.toLong())},
                             f.optBoolean("readable"),f.optString("kind").take(24),f.optBoolean("partial"),f.optBoolean("reference"))
-                    }.orEmpty())
+                    }.orEmpty(),cardSession=it.optional("cardSession"),cardCalls=it.optJSONArray("cardCalls")?.let { ids->(0 until minOf(ids.length(),8)).mapNotNull { i->ids.optString(i).takeIf { key->key.length in 1..256 } } }.orEmpty())
             }
             val steps = room.getJSONArray("steps").objects(SquadPlan.MaxRounds).map {
                 val after = it.getJSONArray("after")
@@ -126,12 +123,13 @@ internal class SquadStore(target: File) {
                 .put("id", a.seat.id).put("name", a.seat.name).put("role", a.seat.role)
                 .put("provider", a.model.providerId).put("model", a.model.modelId).put("effort", a.effort.key)
                 .apply { a.reasoningChoice?.let { put("reasoningChoice", it) } }
-                .put("session", a.session ?: JSONObject.NULL).put("brief", a.brief).put("avatar",a.avatar)) }
+                .apply{a.profileId?.let{put("profileId",it)}}.put("session", a.session ?: JSONObject.NULL).put("brief", a.brief).put("avatar",a.avatar)) }
             val lines = JSONArray()
             room.lines.takeLast(60).forEach { a -> lines.put(JSONObject()
                 .put("id", a.id).put("member", a.member ?: JSONObject.NULL).put("body", a.body)
                 .put("time", a.at).put("model", a.model ?: JSONObject.NULL).put("effort", a.effort ?: JSONObject.NULL)
                 .put("sample", a.sample ?: JSONObject.NULL).put("note", a.note).put("interrupted", a.interrupted)
+                .apply{if(a.cardSession!=null && a.cardCalls.isNotEmpty()){put("cardSession",a.cardSession);put("cardCalls",JSONArray(a.cardCalls))}}
                 .put("files", JSONArray(a.files.map { JSONObject().put("id", it.id).put("name", it.name).put("bytes", it.bytes).put("readable", it.readable).put("kind",it.kind).put("partial",it.partial).put("reference",it.reference) }))) }
             val steps = JSONArray()
             room.steps.forEach { a -> steps.put(JSONObject().put("id", a.id).put("member", a.member)

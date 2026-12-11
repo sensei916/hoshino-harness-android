@@ -292,7 +292,10 @@ fun HoshinoTheme(
                 extraSmall = RoundedCornerShape(14.dp), small = HoshinoShapes.small,
                 medium = HoshinoShapes.card, large = HoshinoShapes.large, extraLarge = HoshinoShapes.large,
             ),
-            content = content,
+            content = {
+                if (style == ThemeStyle.Glass && motionLevel.enabled) GlassPointerHost(content)
+                else content()
+            },
         )
     }
 }

@@ -1,5 +1,6 @@
 package app.hoshino.harness.ui.squad
 
+import app.hoshino.harness.squad.SquadFileInfo
 import org.junit.Assert.*
 import org.junit.Test
 

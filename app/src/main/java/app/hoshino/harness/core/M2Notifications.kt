@@ -8,6 +8,7 @@ import kotlinx.coroutines.*
 
 object M2Notifications {
     private const val CHANNEL = "hoshino-actions"
+    private const val APPROVAL_REVIEW_COMPONENT = "app.hoshino.harness.core.ApprovalReviewActivity"
     private const val APPROVAL_ACTION = "app.hoshino.harness.PENDING_APPROVAL"
     internal val ledger = ApprovalSurfaceLedger()
     val approvalChanges = ledger.changes
@@ -32,7 +33,7 @@ object M2Notifications {
         fun broadcast(verb: String) = PendingIntent.getBroadcast(context,0,
             Intent(context,M2ActionReceiver::class.java).setAction(APPROVAL_ACTION).setData(uri(e,verb)),PendingIntent.FLAG_IMMUTABLE)
         val review = PendingIntent.getActivity(context,0,
-            Intent(context,ApprovalReviewActivity::class.java).setAction(APPROVAL_ACTION).setData(uri(e,"review")),PendingIntent.FLAG_IMMUTABLE)
+            Intent().setClassName(context, APPROVAL_REVIEW_COMPONENT).setAction(APPROVAL_ACTION).setData(uri(e,"review")),PendingIntent.FLAG_IMMUTABLE)
         return ApprovalSurfaceActions(e.policy.label, review, if (e.policy == SurfacePolicy.PhoneStatus) broadcast("once") else null, broadcast("deny"))
     }
     fun pendingApprovalActions(context: Context): List<ApprovalSurfaceActions> = ledger.recent().map { actions(context,it) }

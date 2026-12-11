@@ -146,9 +146,9 @@ class UiPreviewScreenshots {
         app.getSharedPreferences("hoshino-ui", Context.MODE_PRIVATE).edit().putString("theme", if (dark) "Dark" else "Light").putString("motion", "standard").putString("themeStyle", previewStyle.storageKey).commit()
     }
 
-    private fun page(dark: Boolean, content: @Composable () -> Unit) {
+    private fun page(dark: Boolean, style:ThemeStyle = previewStyle, content: @Composable () -> Unit) {
         compose.setContent {
-            HoshinoTheme(mode = if (dark) ThemeMode.Dark else ThemeMode.Light, style = previewStyle) {
+            HoshinoTheme(mode = if (dark) ThemeMode.Dark else ThemeMode.Light, style = style) {
                 Box(Modifier.fillMaxSize().hoshinoBackdrop()) { content() }
             }
         }
@@ -439,19 +439,11 @@ class UiPreviewScreenshots {
     private fun settingsSwitchLens(dark: Boolean) {
         theme(dark)
         val vm = ConfigViewModel()
-        page(dark) { SettingsHomeScreen(vm, {}, {}) }
-        val label = compose.onNodeWithText("开机与更新后预热")
-        label.performScrollTo()
-        compose.onRoot().performTouchInput {
-            swipe(Offset(width * .48f, height * .83f), Offset(width * .48f, height * .54f), durationMillis = 420L)
-        }
+        // This gesture is specific to the actual Glass switch; do not use the default preview skin.
+        page(dark, style=ThemeStyle.Glass) { SettingsHomeScreen(vm, {}, {}) }
+        val node = compose.onNodeWithContentDescription("开机与更新后预热", useUnmergedTree = true)
+        node.performScrollTo()
         compose.waitForIdle()
-        val rowY = label.fetchSemanticsNode().boundsInRoot.center.y
-        val toggles = compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch), useUnmergedTree = true)
-        val i = toggles.fetchSemanticsNodes().withIndex().minByOrNull {
-            kotlin.math.abs(it.value.boundsInRoot.center.y - rowY)
-        }!!.index
-        val node = toggles[i]
         val before = node.fetchSemanticsNode().config[SemanticsProperties.ToggleableState]
         val photos = System.getProperty("hoshino.previewOut") != null
         fun frame(n: Int, label: String) {
@@ -465,7 +457,11 @@ class UiPreviewScreenshots {
             compose.waitForIdle()
             frame(1,"held")
             val toRight = before == ToggleableState.Off
-            node.performTouchInput { moveTo(Offset(width*(if(toRight) .95f else .06f),centerY),delayMillis = 180L) }
+            node.performTouchInput {
+                // A real drag has an initial slop-crossing move and subsequent drag samples.
+                val end = width * (if (toRight) .91f else .09f)
+                for (step in 1..8) moveTo(Offset(centerX + (end - centerX) * step / 8f, centerY), delayMillis = 20L)
+            }
             compose.mainClock.advanceTimeBy(168)
             compose.waitForIdle()
             frame(2,"drag")

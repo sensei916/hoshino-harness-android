@@ -25,15 +25,19 @@ import java.util.UUID
 
 private val seatsSaver=listSaver<List<SquadMemberSpec>,Bundle>(save={seats->seats.map{s->Bundle().apply{
     putString("id",s.id);putString("name",s.name);putString("role",s.role);putString("model",s.modelId);putString("effort",s.effort)
-    putString("avatar",s.avatar);putString("brief",s.brief);putStringArrayList("tools",ArrayList(s.tools))
+    putString("profileId",s.profileId);putString("avatar",s.avatar);putString("brief",s.brief);putStringArrayList("tools",ArrayList(s.tools))
 }}},restore={rows->rows.map{b->SquadMemberSpec(b.getString("id").orEmpty(),b.getString("name").orEmpty(),b.getString("role").orEmpty(),
-    b.getString("model").orEmpty(),b.getString("effort").orEmpty(),b.getString("brief").orEmpty(),b.getStringArrayList("tools").orEmpty(),avatar=b.getString("avatar").orEmpty())}})
+    b.getString("model").orEmpty(),b.getString("effort").orEmpty(),b.getString("brief").orEmpty(),b.getStringArrayList("tools").orEmpty(),avatar=b.getString("avatar").orEmpty(),profileId=b.getString("profileId"))}})
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun SquadSetup(room:SquadRoom?,state:SquadState,onModels:()->Unit,busy:Boolean,submit:(String,List<SquadMemberSpec>,SquadMode,Int)->Unit) {
     val c=HoshinoTheme.colors;val t=HoshinoTheme.type
     var name by rememberSaveable(room?.id) { mutableStateOf(room?.name ?: "") }
     var members by rememberSaveable(room?.id,stateSaver=seatsSaver) { mutableStateOf(room?.members?.map{it.spec} ?: squadTemplates.first().members(state.models)) }
+    var picker by remember{mutableStateOf(false)}
+    var catalog by remember{mutableStateOf(emptyList<app.hoshino.harness.core.StudioChoice>())}
+    var catalogError by remember{mutableStateOf<String?>(null)}
+    LaunchedEffect(picker){if(picker)runCatching { app.hoshino.harness.core.readStudioChoices(app.hoshino.harness.core.Hoshino.client) }.onSuccess{catalog=it}.onFailure{catalogError="智能体目录未能打开"}}
     var preset by rememberSaveable { mutableIntStateOf(0) }
     var pendingPreset by rememberSaveable { mutableStateOf<Int?>(null) }
     var touched by rememberSaveable { mutableStateOf(false) }
@@ -70,6 +74,7 @@ private val seatsSaver=listSaver<List<SquadMemberSpec>,Bundle>(save={seats->seat
                 };Hairline()
             }
             if(members.size<5)item("append"){
+                HButton("从我的智能体添加",{picker=true;catalogError=null},style=BtnStyle.Secondary,icon=HIcons.Sparkle,enabled=!busy)
                 HButton("添加成员",{
                     var n=members.size+1
                     while(members.any{it.name=="成员$n"}) n++
@@ -93,6 +98,22 @@ private val seatsSaver=listSaver<List<SquadMemberSpec>,Bundle>(save={seats->seat
             HButton(if(busy)"处理中…" else if(room==null)"建立群聊" else "保存成员",{
                 if(problem==null) submit(name.trim(),members.map{it.copy(name=it.name.trim(),role=it.role.trim(),brief=it.brief.trim())},mode,rounds)
             },Modifier.fillMaxWidth().testTag("squad.commit"),style=BtnStyle.Primary,enabled=problem==null && !busy)
+        }
+    }
+    if(picker) HSheet(onDismiss={picker=false},title="从我的智能体添加"){
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
+            Text("只带入身份、语气和输出风格；不会向群里共享其私有记忆、文件或工具权限。",style=t.caption,color=c.text2)
+            if(catalog.isEmpty())Text(catalogError?:"还没有已保存的智能体，请先到侧栏的「我的智能体」创建。",color=c.text2,style=t.body)
+            catalog.forEach{choice->
+                HButton(choice.name,{
+                    val key=choice.primary?.let{ref->android.util.Base64.encodeToString(org.json.JSONArray(listOf(ref.providerId,ref.modelId)).toString().encodeToByteArray(),
+                        android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING or android.util.Base64.URL_SAFE)}
+                    val available=state.models.firstOrNull{it.id==key} ?: if(key==null)state.models.firstOrNull() else null
+                    val member=SquadMemberSpec("member-"+UUID.randomUUID().toString().take(10),choice.name.filter{it.isLetterOrDigit()||it=='-'||it=='_'}.take(24).ifBlank{"工坊成员"},"custom",available?.id.orEmpty(),
+                        choice.reasoning.takeIf { it in available?.efforts.orEmpty() }.orEmpty(),profileId=choice.id)
+                    members=members+member;touched=true;editing=member.id;picker=false
+                },modifier=Modifier.fillMaxWidth(),style=BtnStyle.Secondary,enabled=members.size<5)
+            }
         }
     }
     val editor=members.firstOrNull{it.id==editing}

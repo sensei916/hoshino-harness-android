@@ -1,6 +1,6 @@
 package app.hoshino.harness.core
 
-import app.hoshino.harness.ui.squad.SquadDocumentText
+import app.hoshino.harness.squad.SquadDocumentText
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

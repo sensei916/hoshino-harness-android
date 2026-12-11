@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.hoshino.harness.core.ApprovalPolicy
@@ -194,7 +196,7 @@ fun SettingsHomeScreen(vm: ConfigViewModel, onBack: () -> Unit, onNavigate: (Str
             Segmented(app.hoshino.harness.core.SubagentFloor.entries, ultra.floor, { it.label }, { f -> ultra = ultra.copy(floor = f); reasoningPrefs.setUltra(ultra) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp))
         }
         SectionLabel("内核常驻")
-        GroupCard{ListRow("开机与更新后预热",subtitle="后台保留本地内核，重新打开立即连接",trailing={HSettingsSwitch(prewarm,{value->prewarm=value;app.hoshino.harness.core.KernelPrewarm.set(startupContext,value)})})}
+        GroupCard{ListRow("开机与更新后预热",subtitle="后台保留本地内核，重新打开立即连接",trailing={HSettingsSwitch(prewarm,{value->prewarm=value;app.hoshino.harness.core.KernelPrewarm.set(startupContext,value)},modifier=Modifier.semantics { contentDescription="开机与更新后预热" })})}
         SectionLabel("网络与代理")
         GroupCard{
             Column(Modifier.padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){

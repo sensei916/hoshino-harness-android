@@ -86,13 +86,17 @@ test('ChatGPT route: Responses with hosted web search, per-request Android crede
   // ChatGPT-plan caps or credentials. Exercise the real SDK and retry boundary.
   await rpc('session/selectModel', {sessionId,provider:'private-relay',model:'gpt-6.2-sol-cap-fixture',reasoningEffort:'xhigh'});
   const relay = () => mock.requests.filter(r=>r.body.model==='gpt-6.2-sol-cap-fixture');
-  await turn('Create a rich HTML pelican riding a bicycle animation.');
+  // These turns exercise wire budgeting, not artifact delivery. The text-only mock cannot create or verify a file.
+  await turn('Describe a rich HTML pelican riding a bicycle animation.');
   assert.deepEqual(relay().map(row=>row.body.max_output_tokens),[32768,8192], 'explicit rejected cap retries exactly once with the stated maximum');
-  await turn('Create a richer HTML pelican riding a bicycle animation.');
+  await turn('Describe a richer HTML pelican riding a bicycle animation.');
   assert.deepEqual(relay().map(row=>row.body.max_output_tokens),[32768,8192,8192]);
   assert.equal(relay().every(r=>r.authorization==='Bearer sk-relay-fixture' && r.body.reasoning.effort==='xhigh'),true);
   assert.equal(relay()[0].body.input[0].role,'developer');
   assert.deepEqual(relay()[0].body.input[0],relay()[2].body.input[0], 'the leading reusable instruction is stable');
+  assert.doesNotMatch(JSON.stringify(relay()[0].body.input[0]), /Start independent delegations/);
+  assert.ok(relay().some(req=>req.body.input.slice(1).some(message=>JSON.stringify(message).includes('Start independent delegations'))),
+    'the transient delegation instruction is still sent when available, outside the cacheable prefix');
   assert.deepEqual(relay()[0].body.tools,relay()[2].body.tools,'unchanged capabilities are byte stable');
   const health = await fetch(base+'/mobile/stability',{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json'},
     body:JSON.stringify({action:'model_health',provider:'private-relay'})}).then(r=>r.json());

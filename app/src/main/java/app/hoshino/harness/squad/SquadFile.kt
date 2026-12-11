@@ -1,4 +1,4 @@
-package app.hoshino.harness.ui.squad
+package app.hoshino.harness.squad
 
 import android.content.Context
 import android.graphics.BitmapFactory

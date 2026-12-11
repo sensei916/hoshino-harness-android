@@ -16,6 +16,7 @@
 //
 // Claude also gets `cache_control` on the last system block when none is set, so the stable prefix is cacheable.
 
+import {allowStudioEncrypted} from './studio-wire.js';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {createHash} from 'node:crypto';
 
@@ -353,6 +354,7 @@ export function installReasoningReplayFetch(): void {
       if (enabled && raw && String(init?.method ?? 'GET').toUpperCase() === 'POST' && typeof init?.body === 'string') {
         const body = JSON.parse(init.body);
         family = replayFamily(raw, body);
+        if(family==='responses' && !allowStudioEncrypted())family=null;
         if (family) {
           const u=new URL(raw);
           const context=replayScope.getStore();

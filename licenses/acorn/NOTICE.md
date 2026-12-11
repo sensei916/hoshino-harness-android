@@ -1,0 +1,1 @@
+Acorn v8.19.0 (MIT), https://github.com/acornjs/acorn, copied unmodified from the repository's locked npm dependency for fully offline parsing in the mini-app renderer. License: LICENSE in this directory. No third-party code is downloaded at runtime.

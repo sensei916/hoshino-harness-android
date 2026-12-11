@@ -16,7 +16,7 @@ import { downloadVerified } from './executor-setup.js';
 
 export const name = 'hoshino-unified';
 export const inject = ['androidBridge', 'tools', 'agents', 'webServer', 'connection'];
-declare module '@deepseek-ai/cordis' { interface Context { hoshinoUnified: typeof kernel } }
+declare module '@deepseek-ai/cordis' { interface Context { hoshinoUnified: typeof kernel; hoshinoStudioIsolation: { ensure(sid:string, name:string):Promise<string> } } }
 
 const text = { schema: { type: 'string' } as const, render: (_: unknown, value: string) => [{ type: 'text' as const, text: value }] };
 const FILE_WRITE = new Set(['write', 'edit', 'apply_patch']);
@@ -30,6 +30,15 @@ export async function apply(ctx: Context) {
   kernel.ledger.path = join(home, 'state', 'operation-keys.json');
   const drafts = new Drafts(join(workspace, 'hoshino-drafts'));
   const worktrees = new Worktrees(join(workspace, 'hoshino-isolated'), join(home, 'state', 'isolated.json'));
+  // Studio copies do not enter the ordinary agent-visible worktree list, and cannot be merged by another role.
+  const studioTrees = new Worktrees(join(workspace, 'hoshino-isolated', 'studio'), join(home, 'custom-agents', '_isolation.json'));
+  let studioLoaded:Promise<void>|undefined;
+  ctx.provide('hoshinoStudioIsolation', {async ensure(sid, name) {
+    await (studioLoaded ??= studioTrees.load());
+    const found=studioTrees.forSession(sid); if(found) return found.path;
+    const item=await studioTrees.create(workspace, '角色独立工作区：'+name.slice(0,64));
+    await studioTrees.bind(item.id,sid);return item.path;
+  }});
   const inWorkspace = (p: string) => {
     const full = isAbsolute(p) ? resolve(p) : resolve(workspace, p);
     const rel = relative(workspace, full);

@@ -1,5 +1,5 @@
 import type { Context } from '../../node-host/src/platform.js';
-import { readFile, unlink } from 'node:fs/promises';
+import { readFile, realpath, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { workspacePath } from './paths.js';
 import { tierGate, READ_TOOLS, FULL_ACCESS_PROMPT } from './tier.js';
@@ -143,6 +143,9 @@ export function apply(ctx: Context): void {
         }
         if(!path)return {kind:'deny',reason:'Path is outside the private workspace and public self documentation'};
       }
+      const home=ctx.androidBridge.bootstrap.selfHome ?? resolve(ctx.androidBridge.bootstrap.home,'hoshino');
+      const privateStudio=resolve(await realpath(home).catch(()=>home),'custom-agents');
+      if(path===privateStudio || path.startsWith(privateStudio+'/'))return {kind:'deny',reason:'Private Studio data must be accessed in its own scope'};
       if(exec.name==='write' || exec.name==='edit' || exec.name==='apply_patch') {
         if(exec.name==='write' && Buffer.byteLength(String(args.content ?? ''))>2*1024*1024)return {kind:'deny',reason:'Writes over 2 MiB cannot be reviewed in this deployment'};
         const info=await ctx.fs.stat(target);

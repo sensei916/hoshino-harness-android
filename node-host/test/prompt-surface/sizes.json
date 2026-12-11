@@ -22,9 +22,9 @@
   },
   "all": {
     "systemChars": 1881,
-    "toolsChars": 9799,
+    "toolsChars": 9982,
     "contextChars": 1298,
     "tools": 17,
-    "estimatedTokens": 3245
+    "estimatedTokens": 3291
   }
 }

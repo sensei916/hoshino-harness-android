@@ -58,7 +58,7 @@ import java.time.ZoneId
 private fun number(value: Double): String = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 3 }.format(value)
 
 @Composable
-internal fun TrackersScreen(onBack: () -> Unit) {
+internal fun TrackersScreen(onBack: () -> Unit, onMicroTools:(()->Unit)?=null) {
     val context = LocalContext.current
     val store = remember(context) { LocalWorkbench.of(context) }
     val revision by store.revision.collectAsState()
@@ -71,6 +71,7 @@ internal fun TrackersScreen(onBack: () -> Unit) {
         return
     }
     PageScaffold("工作台", onBack, actions = { IconBtn(HIcons.Plus, "新建记录器", { adding = true }) }) {
+        if(onMicroTools!=null) HButton("我的微工具",onMicroTools,Modifier.fillMaxWidth().padding(horizontal=20.dp),style=BtnStyle.Secondary,icon=HIcons.Layers)
         if (trackers.isEmpty()) {
             EmptyState("还没有记录器", subtitle = "记录饮水、开支或习惯。也可以请 AI 帮你创建。", icon = HIcons.Chart)
             HButton("新建记录器", { adding = true }, Modifier.padding(horizontal = 20.dp).fillMaxWidth(), style = BtnStyle.Primary)

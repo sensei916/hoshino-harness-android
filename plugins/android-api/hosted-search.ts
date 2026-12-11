@@ -74,6 +74,7 @@ function isHoshinoSearchTool(tool: any): boolean {
     || tool?.type === 'function' && tool.function?.name === HOSHINO_TOOL;
 }
 
+import {allowStudioEncrypted} from './studio-wire.js';
 function withoutSearchReplay(input: any[]): any[] {
   return input.filter(item => !(item?.type === 'reasoning' && (item.hoshino_web_search || typeof item.id === 'string' && /^ws_/.test(item.id) && !item.encrypted_content)));
 }
@@ -92,7 +93,13 @@ export function rewriteRequest(route: SearchRoute, body: any, method: string | u
   }
   if (route.kind === 'chatgpt' || route.kind === 'responses') {
     if (Array.isArray(next.input)) next.input = withoutSearchReplay(next.input);
-    if (next.reasoning && next.reasoning.effort && next.reasoning.effort !== 'none') {
+    if(!allowStudioEncrypted()){
+      if(Array.isArray(next.include))next.include=next.include.filter((item:unknown)=>item!=='reasoning.encrypted_content');
+      if(Array.isArray(next.input))next.input=next.input.map((item:any)=>{
+        if(item?.type!=='reasoning'||!Object.hasOwn(item,'encrypted_content'))return item;
+        const {encrypted_content:_removed,...rest}=item;return rest;
+      });
+    } else if (next.reasoning && next.reasoning.effort && next.reasoning.effort !== 'none') {
       next.include = [...new Set([...(Array.isArray(next.include) ? next.include : []), 'reasoning.encrypted_content'])];
     }
   }

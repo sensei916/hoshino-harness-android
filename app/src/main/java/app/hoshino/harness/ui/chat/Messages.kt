@@ -117,6 +117,9 @@ data class MessageActions(
     /** m3.4 人话错误卡的一键自愈与诊断导出。 */
     val onErrorAction: ((app.hoshino.harness.core.StabilityErrors.Action, ChatItem.Notice) -> Unit)? = null,
     val onExportDiagnostics: (() -> Unit)? = null,
+    val liveSession:String?=null,
+    val onLiveAction:((app.hoshino.harness.core.LiveSurfaceAction)->Unit)?=null,
+    val onStudioReview:((String)->Unit)?=null,
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -130,7 +133,19 @@ fun ChatItemView(item: ChatItem, actions: MessageActions, modifier: Modifier = M
         @Composable fun MessageContent() { when (val item=rendered) {
             is ChatItem.User -> UserBubble(item)
             // m2.29：思考 / 工具 / 命令 / 改文件 / 审批 / 提问 统一为步骤行（与一轮里的步骤流同一套样式）。
-            is ChatItem.Thinking, is ChatItem.Tool, is ChatItem.Terminal, is ChatItem.Diff, is ChatItem.Approval, is ChatItem.Question -> StandaloneStep(item, actions)
+            is ChatItem.Tool -> when {
+                item.name=="render_interactive_ui" && item.status == ToolStatus.Success &&
+                    !actions.liveSession.isNullOrBlank() && item.callId!=null && actions.onLiveAction!=null ->
+                    app.hoshino.harness.ui.iui.IntelligentUiRenderer(actions.liveSession,item.callId,actions.onLiveAction,item.output.take(4000))
+                item.name=="custom_ai_propose_patch" && item.status==ToolStatus.Success && actions.onStudioReview!=null -> {
+                    val reference=remember(item.output){app.hoshino.harness.core.studioProposalReference(item.output)}
+                    if(reference!=null) androidx.compose.material3.TextButton(onClick={actions.onStudioReview.invoke(reference)}) {
+                        Text("审阅智能体修改建议",color=HoshinoTheme.colors.accent)
+                    } else StandaloneStep(item,actions)
+                }
+                else -> StandaloneStep(item, actions)
+            }
+            is ChatItem.Thinking, is ChatItem.Terminal, is ChatItem.Diff, is ChatItem.Approval, is ChatItem.Question -> StandaloneStep(item, actions)
             is ChatItem.Assistant -> AssistantMessage(item)
             is ChatItem.Subagents -> SubagentCard(item, actions.onOpenSubTask)
             is ChatItem.Todos -> TodoCard(item)

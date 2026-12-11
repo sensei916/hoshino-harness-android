@@ -8,10 +8,6 @@ import app.hoshino.harness.core.ReasoningEffort
 import app.hoshino.harness.core.SquadTurnReceipt
 import java.util.UUID
 import dev.hoshino.bridge.KernelRpcException
-import app.hoshino.harness.ui.squad.SquadFile
-import app.hoshino.harness.ui.squad.SquadFileInfo
-import app.hoshino.harness.ui.squad.SquadFileStorage
-import app.hoshino.harness.ui.squad.SQUAD_MAX_FILES
 import app.hoshino.harness.ui.squad.publicSquadText
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -41,6 +37,8 @@ internal interface SquadTransport {
         check(images.isEmpty())
         send(id,body,model,effort)
     }
+    suspend fun hasRenderedCard(session:String,call:String):Boolean=false
+    suspend fun bindPublicProfile(session:String,profileId:String){error("此内核没有智能体工坊")}
     suspend fun steer(id: String, body: String)
     suspend fun stop(id: String)
     suspend fun recover(id: String, observedTurn: String): SquadTurnReceipt? = null
@@ -69,6 +67,11 @@ internal class KernelSquadTransport(private val client: DshHarnessClient) : Squa
     override suspend fun sendVisual(id: String, body: String, model: ModelRef, effort: SquadEffortDecision, images: List<SquadFileInfo>) =
         client.promptSquadMember(id, body, model, effort, images)
     override suspend fun steer(id: String, body: String) = client.steerSquadMember(id, body)
+    override suspend fun hasRenderedCard(session:String,call:String)=client.hasLiveCard(session,call)
+    override suspend fun bindPublicProfile(session:String,profileId:String) {
+        val req=JSONObject().put("op","bind").put("sessionId",session).put("id",profileId).put("publicOnly",true)
+        check(client.control("custom-ai",req).getJSONObject("profile").getString("id")==profileId)
+    }
     override suspend fun stop(id: String) = client.stopSquadMember(id)
     override suspend fun recover(id: String, observedTurn: String) = client.recoverSquadMemberTurn(id, observedTurn)
     override fun safeError(t: Throwable) = client.describeFailure(t).take(240)
@@ -193,7 +196,7 @@ internal class SquadEngine(
         SquadPlan.from("", members.map { it.seat }, emptySet(), RoomMode.Managed, before.rounds)
         replace(id) { room -> room.copy(members = members.map { value ->
             val same = before.members.firstOrNull { it.seat.id == value.seat.id && it.model == value.model &&
-                it.seat.role == value.seat.role && it.brief == value.brief }
+                it.seat.role == value.seat.role && it.brief == value.brief && it.profileId==value.profileId }
             value.copy(session = same?.session)
         }) }
     }
@@ -452,6 +455,7 @@ internal class SquadEngine(
                         })
                 }
                 try {
+                    m.profileId?.let{ profile -> deadline(SquadDispatchStep.Isolation,dispatchTimeout,"未能载入本成员的公开角色配置") {transport.bindPublicProfile(token,profile)} }
                     mayHaveSent = true
                     deadline(stage, dispatchTimeout, "内核没有确认收到这条消息；未自动重发") {
                         transport.sendVisual(token, request, m.model, decision, images)
@@ -479,7 +483,7 @@ internal class SquadEngine(
                 currentCoroutineContext().ensureActive()
                 if (active[id]?.id != run || active[id]?.stopping == true) throw CancellationException("本轮已停止")
                 replace(id) { room -> room.copy(
-                    lines = room.lines + bubble.copy(body = body, sample = answer.tokens, files = createdFiles.map{it.info}),
+                    lines = room.lines + bubble.copy(body = body, sample = answer.tokens, files = createdFiles.map{it.info},cardSession=token.takeIf{answer.cards.isNotEmpty()},cardCalls=answer.cards),
                     steps = room.steps.map {
                         if (it.id == round.id) it.copy(status = RoomStepStatus.Responded, detail = when {
                             rejectedOutput -> "已回复；部分附件未保存"
@@ -592,7 +596,7 @@ internal class SquadEngine(
                                            work: suspend () -> T): T =
         withTimeoutOrNull(ms) { work() } ?: throw SquadDispatchException(step,message)
 
-    private data class Answer(val public: ReplyPost, val tokens: Int?)
+    private data class Answer(val public: ReplyPost, val tokens: Int?,val cards:List<String> = emptyList())
     private class TurnAborted : IllegalStateException()
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -665,11 +669,12 @@ internal class SquadEngine(
         var turn: String? = null
         var probe: Job? = null
         var tokens: Int? = null
+        val cardCalls=linkedMapOf<String,String>();val completedCards=mutableListOf<String>();val cardText=mutableMapOf<String,String>();val cardFallback=mutableListOf<String>()
         val parts = linkedMapOf<String, StringBuilder>()
         var dirty = false
         var projectedAt: Long? = null
         val frameNanos = 33_333_333L
-        fun publicReply(finished:Boolean) = splitReplyFiles(publicSquadText(parts.values.joinToString("\n")),finished)
+        fun publicReply(finished:Boolean) = splitReplyFiles(publicSquadText((parts.values.map{it.toString()}+if(finished)cardFallback else emptyList()).joinToString("\n")),finished)
         fun flush() {
             if (!dirty) return
             preview(publicReply(false).text)
@@ -734,6 +739,15 @@ internal class SquadEngine(
                         dirty = true
                         flush()
                     }
+                    is HarnessEvent.ToolCallStarted -> if(turn!=null && e.recordedAt==null && e.name=="render_interactive_ui" && e.callId!=null && cardCalls.size<8){cardCalls[e.id]=e.callId;Unit}else Unit
+                    is HarnessEvent.ToolCallOutput -> if(e.id in cardCalls){cardText[e.id]=(cardText[e.id].orEmpty()+e.delta.take(2000)).take(2000);Unit}else Unit
+                    is HarnessEvent.ToolCallFinished -> cardCalls.remove(e.id)?.let{call->
+                        val fallback=cardText.remove(e.id)
+                        if(turn!=null && e.status==app.hoshino.harness.core.ToolStatus.Success){
+                            if(completedCards.size<8 && transport.hasRenderedCard(session,call))completedCards.add(call)
+                            else if(!fallback.isNullOrBlank() && cardFallback.size<3)cardFallback.add(fallback.take(1000))
+                        };Unit
+                    }?:Unit
                     is HarnessEvent.UsageReported -> if (turn != null && e.turnId == turn) tokens = e.usage.total else Unit
                     // An initial replay cannot arm a listener. A reconnect may deliver the
                     // exact same already-observed live turn's terminal event in a snapshot.
@@ -757,7 +771,7 @@ internal class SquadEngine(
                 if (!receipt.failure.isNullOrBlank()) throw SquadDispatchException(SquadDispatchStep.TurnEnd, receipt.failure)
                 return@coroutineScope Answer(splitReplyFiles(publicSquadText(receipt.text),true), tokens)
             }
-            Answer(publicReply(true), tokens)
+            Answer(publicReply(true), tokens,completedCards.toList())
         } finally {
             // Flush the exact last accumulated public fragment even when Pause or a timeout
             // occurs between display frames. Private protocol/file bytes never become preview.

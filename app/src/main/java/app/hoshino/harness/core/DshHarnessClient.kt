@@ -158,6 +158,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     override val uiCustomizationError=MutableStateFlow<String?>(null)
     override val configurationRollbackSupported=true
     // M2.7：交付文件归属轮次。currentTurn = 正在运行的 dsh 轮次（turn/start 事件 id），callTurn = 工具调用所在轮次。
+    private val liveCardCalls=dev.hoshino.bridge.LiveCallGate()
     private val currentTurn=java.util.concurrent.ConcurrentHashMap<String,String>()
     // Accessed by durable() and its event-coroutine housekeeping only, not normal direct chat.
     private val squadBoundaries=mutableMapOf<String,SquadTurnBoundary>()
@@ -207,7 +208,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             catch(failure: Exception) { runtime.diagnostic("mapping: ${failure.javaClass.simpleName}") }
         } }
         scope.launch { runtime.state.map { it.phase }.distinctUntilChanged().collect { if(it!="已连接") {
-            workspaceDav.stop();liveApprovalTurns.clear();approvals.values.forEach { pending -> pending.complete(ApprovalDecision.Deny) }
+            workspaceDav.stop();liveApprovalTurns.clear();liveCardCalls.reset();approvals.values.forEach { pending -> pending.complete(ApprovalDecision.Deny) }
         }; if(it=="已连接")runCatching { flushOutbox();refreshSessions();runtime.markStage("synced");scope.launch{runCatching{refreshControl();resumeInterrupted()}} }.onFailure { runtime.diagnostic("sessions: ${it.javaClass.simpleName}") } } }
     }
     fun startKernel(){if(runtime.state.value.phase in setOf("未连接","崩溃"))purgeDeleted();runtime.start()}
@@ -222,7 +223,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         val saved=JSONObject(record.readText());val proc=java.io.File("/proc/${saved.getInt("pid")}");if(!proc.isDirectory)return false
         val stat=java.io.File(proc,"stat").readText();stat.substring(stat.lastIndexOf(')')+2).split(' ')[19]==saved.optString("startTicks")&&java.io.File(proc,"cmdline").readText().contains("node-host")
     }.getOrDefault(false)
-    fun stopKernel() { workspaceDav.stop(); approvals.values.forEach { it.complete(ApprovalDecision.Deny) };systemShell.close();runtime.stop() }
+    fun stopKernel() { liveCardCalls.reset();workspaceDav.stop(); approvals.values.forEach { it.complete(ApprovalDecision.Deny) };systemShell.close();runtime.stop() }
     suspend fun closeForRestore(){stopKernel();runtime.stopAndWait()}
     fun disposeAfterRestore(){scope.cancel()}
     override suspend fun restartKernel() {
@@ -238,6 +239,22 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     private suspend fun publish(event: HarnessEvent)=eventBus.emit(event)
     private suspend fun callback(method: String,body: JSONObject): Any {
         when(method) {
+            "intelligent-ui" -> {
+                val sid=body.getString("sessionId");val call=body.getString("callId")
+                require(sid.length in 1..96 && call.length in 1..256)
+                val expected=when(body.getString("op")) { "render"->"render_interactive_ui"; "offerPin"->"pin_interactive_ui"; else->error("未知卡片请求") }
+                // Socket and callback are independent transports. Wait for THE matching durable call, never any id offered by a model.
+                val turn=(body.opt("turn") as? Number)?.toLong() ?: error("卡片缺少轮次")
+                val seq=(body.opt("seq") as? Number)?.toLong() ?: error("卡片缺少事件序号")
+                val key=dev.hoshino.bridge.LiveCallGate.Key(sid,turn,seq,call,expected)
+                check(liveCardCalls.await(key)){"未找到本轮对应的交互卡片调用"}
+                return withContext(Dispatchers.IO) { liveCardCalls.claim(key){ LiveSurfaceStore.handle(context,body) } ?: error("卡片调用已失效") }
+            }
+            "studio-approve-once" -> {
+                val sid=body.getString("sessionId")
+                check(sid==activeSession && currentTurn.containsKey(sid) && unlockedForApproval(context)){"必须在当前解锁的会话进行审批"}
+                return requestApproval(body,forceOneShot=true,explicitTitle="智能体权限确认")
+            }
             "workspace-dav-claim", "workspace-dav-active" -> return workspaceDav.callback(method,body)
             "system-access" -> {val route=refreshSystemAccess();return JSONObject().put("authorized",SystemAccess.authorized(route)).put("route",route.name.lowercase())}
             "system-shell" -> return systemShellCallback(body)
@@ -254,8 +271,8 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                         try{file.outputStream().use{bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,it)};AppMedia(context).imageBlock(file,"Hoshino-app-screenshot.jpg")}finally{bitmap.recycle();file.delete()}
                     }
                     "clipboard_read" -> {val cm=context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager;JSONObject().put("text",vault.redact(cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()))}
-                    "clipboard_write" -> {app.hoshino.harness.ui.components.copyToClipboard(context,body.getString("text"));JSONObject().put("written",true)}
-                    "share_text" -> {app.hoshino.harness.ui.components.shareText(context,body.getString("text"));JSONObject().put("opened",true)}
+                    "clipboard_write" -> {copyRedactedPlatformText(context,body.getString("text"));JSONObject().put("written",true)}
+                    "share_text" -> {shareRedactedPlatformText(context,body.getString("text"));JSONObject().put("opened",true)}
                     "share_file" -> {AppMedia(context).shareFile(files.resolve(body.getString("path")));JSONObject().put("opened",true)}
                     else -> error("Unknown UI action")
                 }
@@ -350,7 +367,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         if(method!="approve")error("手机能力即将支持")
         return requestApproval(body)
     }
-    private suspend fun requestApproval(body: JSONObject, forceOneShot: Boolean = false): JSONObject {
+    private suspend fun requestApproval(body: JSONObject, forceOneShot: Boolean = false, explicitTitle:String="调音变更确认"): JSONObject {
         val session=body.optString("sessionId").ifEmpty { activeSession }
         check(session.isNotEmpty())
         // Explicit audio delegation is separate from the generic session approval mode.
@@ -359,7 +376,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         val detail=if(network) "向所选模型接口发送本次上下文" else vault.redact(listOf(body.optString("path"),body.optString("before"),body.optString("after"),body.optJSONObject("arguments")?.toString(2).orEmpty()).filter {it.isNotBlank() && it!="null"}.joinToString("\n").take(12000))
         val tool=body.optString("tool");val phoneStep=tool=="phone_irreversible"
         val oneShot=forceOneShot||tool in ONE_SHOT_APPROVAL_TOOLS||body.optJSONObject("arguments")?.optBoolean("once")==true
-        val title=when{forceOneShot->"调音变更确认";network->"模型网络请求";phoneStep->"手机不可逆操作";else->"工具执行审批"}
+        val title=when{forceOneShot->explicitTitle;network->"模型网络请求";phoneStep->"手机不可逆操作";else->"工具执行审批"}
         val command=if(network) "发送到当前 provider" else vault.redact(body.optString("command").ifEmpty{tool}).take(12000)
         if (oneShot) singleUseApprovals.add(id)
         if (forceOneShot) explicitNativeApprovals.add(id)
@@ -371,7 +388,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             M2Notifications.postApproval(context,surface)
             val chosen=withTimeoutOrNull(ApprovalSurfaceLedger.LIFETIME_MS) { decision.await() } ?: ApprovalDecision.Deny
             publish(HarnessEvent.ApprovalResolved(session,id,chosen))
-            JSONObject().put("approved",if (forceOneShot) chosen == ApprovalDecision.AllowOnce else chosen != ApprovalDecision.Deny).put("remember",chosen==ApprovalDecision.AllowSession&&!oneShot)
+            JSONObject().put("approved",if (forceOneShot) chosen == ApprovalDecision.AllowOnce && unlockedForApproval(context) else chosen != ApprovalDecision.Deny).put("remember",chosen==ApprovalDecision.AllowSession&&!oneShot)
         } finally {
             M2Notifications.dismissApproval(context,surface)
             approvals.remove(id);approvalOwners.remove(id);singleUseApprovals.remove(id);explicitNativeApprovals.remove(id)
@@ -470,7 +487,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 if (metadata.getBoolean("squad:$sid",false) &&
                     !squadBoundaries.getOrPut(sid) { SquadTurnBoundary() }.start(seq,data)) return
                 // This is dsh's actual numeric turn identity (NOT the session, sequence number or timestamp).
-                if (!replay) (data.opt("turn") as? Number)?.toLong()?.takeIf { it >= 0 }?.let { liveApprovalTurns[sid]=it }
+                if (!replay) (data.opt("turn") as? Number)?.toLong()?.takeIf { it >= 0 }?.let { liveApprovalTurns[sid]=it;liveCardCalls.start(sid,it) }
                 attemptText.remove(sid)
                 if (!replay) M2SafeMode.recordRunningMemory(context)
                 val at = recordedAt ?: System.currentTimeMillis()
@@ -485,7 +502,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 // reconnect snapshot must never be attributed to the currently active turn.
                 val ownedId = if (squad) squadBoundaries[sid]?.end(seq,data) ?: return else null
                 if (!replay) (data.opt("turn") as? Number)?.toLong()?.takeIf { it >= 0 }?.let {
-                    liveApprovalTurns.remove(sid,it); M2Notifications.ledger.revokeSession(sid,it)
+                    liveApprovalTurns.remove(sid,it);liveCardCalls.end(sid,it); M2Notifications.ledger.revokeSession(sid,it)
                 }
                 if(!replay)metadata.edit().remove("pending:$sid").apply()
                 val turnId = ownedId?.also { currentTurn.remove(sid,it) } ?: currentTurn.remove(sid) ?: id
@@ -553,9 +570,11 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 }
             }
             "request/context" -> {data.optInt("contextWindow").takeIf{it>0}?.let{capacities[sid]=it;publish(HarnessEvent.ContextUsageChanged(sid,ContextUsage(0,it,emptyList())))}}
-            "tool/call" -> { val call=data.getString("callId");calls["$sid:$call"]=id;currentTurn[sid]?.let{callTurn["$sid:$call"]=it};val name=data.getString("name");publish(HarnessEvent.ToolCallStarted(sid,id,name,name,data.getString("arguments"),when(name){"bash","terminal" -> ToolKind.Bash;"write","edit" -> ToolKind.Edit;else -> ToolKind.Generic},callId=call, recordedAt = recordedAt.takeIf { replay }));if(name=="bash")appendAgentTerminal(sid,"$ "+JSONObject(data.getString("arguments")).optString("command"),TerminalStream.Input) }
+            "tool/call" -> { val call=data.getString("callId");calls["$sid:$call"]=id;currentTurn[sid]?.let{callTurn["$sid:$call"]=it};val name=data.getString("name");if(!replay && (name=="render_interactive_ui" || name=="pin_interactive_ui")) (data.opt("turn") as? Number)?.toLong()?.let{liveCardCalls.observed(dev.hoshino.bridge.LiveCallGate.Key(sid,it,seq.toLong(),call,name))};publish(HarnessEvent.ToolCallStarted(sid,id,name,name,data.getString("arguments"),when(name){"bash","terminal" -> ToolKind.Bash;"write","edit" -> ToolKind.Edit;else -> ToolKind.Generic},callId=call, recordedAt = recordedAt.takeIf { replay }));if(name=="bash")appendAgentTerminal(sid,"$ "+JSONObject(data.getString("arguments")).optString("command"),TerminalStream.Input) }
             "tool/result" -> {
-                val result=data.getJSONObject("message");val callId=calls["$sid:${result.getString("toolCallId")}"] ?: return
+                val result=data.getJSONObject("message")
+                if(!replay)(data.opt("turn") as? Number)?.toLong()?.let{liveCardCalls.finished(sid,it,result.getString("toolCallId"))}
+                val callId=calls["$sid:${result.getString("toolCallId")}"] ?: return
                 publish(HarnessEvent.ToolCallOutput(sid,callId,content(result.optJSONArray("content"),"text")))
                 publish(HarnessEvent.ToolCallFinished(sid,callId,if(result.optBoolean("isError"))ToolStatus.Failed else ToolStatus.Success, at = recordedAt))
                 if(result.optString("toolName")=="bash" || terminalRows.value.any{it.id=="agent:$sid"})appendAgentTerminal(sid,content(result.optJSONArray("content"),"text"),if(result.optBoolean("isError"))TerminalStream.Error else TerminalStream.Output)
@@ -688,8 +707,10 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         client.follow(sessionId)
         setApprovalMode(sessionId, ApprovalMode.Manual, ApprovalScope.Session)
         if (!found) renameSession(sessionId, "触发器 · ${rule.name}")
+        val attached=control("custom-ai",JSONObject().put("op","for_trigger").put("triggerId",rule.id)).optJSONObject("profile")
+        val scheduledProfile=attached?.let{control("custom-ai",JSONObject().put("op","bind").put("id",it.getString("id")).put("sessionId",sessionId).put("background",true)).getJSONObject("profile")}
         val options = TurnOptions("standard", PermissionTier.WorkspaceWrite, rule.model, model.defaultEffort, false)
-        sendOnce(sessionId, rule.prompt, emptyList(), options, backgroundRequest = dispatchId)
+        sendOnce(sessionId, rule.prompt, emptyList(), options, backgroundRequest = dispatchId, transientStudio=scheduledProfile)
         runCatching { refreshSessions() }
     }
 
@@ -729,6 +750,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         withContext(Dispatchers.IO) {
             val exact=groupDirectory.forRemoval(roomId,candidates,protected)
             if(exact.isNotEmpty()) {
+                for(sid in exact){liveCardCalls.forget(sid);LiveSurfaceStore.clearSession(context,sid)}
                 purge.mark(exact)
                 deletedIds.update { it+exact }
                 if(runtime.state.value.phase in setOf("未连接","崩溃"))purgeDeleted()
@@ -736,7 +758,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         }
     }
 
-    internal suspend fun promptSquadMember(sessionId: String, body: String, model: ModelRef, effort: app.hoshino.harness.squad.SquadEffortDecision, images: List<app.hoshino.harness.ui.squad.SquadFileInfo> = emptyList()) {
+    internal suspend fun promptSquadMember(sessionId: String, body: String, model: ModelRef, effort: app.hoshino.harness.squad.SquadEffortDecision, images: List<app.hoshino.harness.squad.SquadFileInfo> = emptyList()) {
         check(effort.localLevel != ReasoningEffort.Ultra)
         released.remove(sessionId)
         metadata.edit().putBoolean("squad:$sessionId",true).remove("pending:$sessionId").apply()
@@ -761,7 +783,9 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         }
     }
 
+    internal suspend fun hasLiveCard(sid:String,call:String)=withContext(Dispatchers.IO){LiveSurfaceStore.read(context,sid,call)!=null}
     internal suspend fun stopSquadMember(id: String) {
+        liveCardCalls.forget(id)
         M2Notifications.ledger.revokeSession(id)
         val transport=squadApi()
         transport.rpc("session/cancel",JSONObject().put("sessionId",id),timeoutSeconds=3)
@@ -774,36 +798,48 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         sessionId: String, text: String, attachments: List<Attachment>, options: TurnOptions,
         backgroundRequest: String? = null,
         preserveProviderSettings: Boolean = false,
-        squadImages: List<app.hoshino.harness.ui.squad.SquadFileInfo> = emptyList(),
+        squadImages: List<app.hoshino.harness.squad.SquadFileInfo> = emptyList(),
         allowRecovery: Boolean = true,
         squadReasoning: app.hoshino.harness.squad.SquadEffortDecision? = null,
+        transientStudio:org.json.JSONObject?=null,
+        beforeSubmit:(()->Unit)?=null,
     ) {
         if(runtime.state.value.phase!="已连接"){
-            check(backgroundRequest == null) { "内核已离线" }
+            check(backgroundRequest == null && transientStudio==null) { "内核已离线；没有把临时角色的消息改用普通身份发送" }
             val id="waiting:"+UUID.randomUUID();outbox.add(PendingKernelMessages.Pending(id,sessionId,text,attachments,options,workspaceRows.value.firstOrNull{it.id==sessionRows.value.firstOrNull{s->s.id==sessionId}?.workspaceId}?.path?:"/root/workspace"));Hoshino.store.enqueue(sessionId,QueuedMessage(id,text,attachments));persistCache();startKernel();return
         }
+        val bound=metadata.getString("studio-profile:$sessionId",null)
+        val studioOpts=transientStudio ?: if(bound!=null && !preserveProviderSettings) {
+            val value=control("custom-ai",JSONObject().put("op","bind").put("id",bound).put("sessionId",sessionId))
+            value.optJSONObject("profile") ?: error("未能验证智能体设置，本轮未发送")
+        } else null
+        val effective=studioOpts?.let { profile ->
+            val binding=StudioRoute.from(profile,providers.value,options.model,interactive=backgroundRequest==null)
+            options.copy(model=binding.ref,effort=binding.local)
+        } ?: options
+        val studioWire=studioOpts?.let{StudioRoute.from(it,providers.value,options.model,interactive=backgroundRequest==null).wire}
         val client=if(allowRecovery)api() else squadApi()
         if (backgroundRequest == null) activeSession=sessionId
         if(!allowRecovery)squadStep(SquadDispatchStep.FollowSession,"没有收到成员的消息订阅确认，未发送。",reset=true){
             client.followReady(sessionId)
         }
         val localDeadline=if(allowRecovery)0L else 8L
-        val model=options.model ?: error("请先配置模型供应商")
+        val model=effective.model ?: error("请先配置模型供应商")
         val provider=providers.value.first{it.id==model.providerId}
         metadata.edit().putString("session-provider:$sessionId",provider.id).apply()
         val modelInfo=provider.models.first{it.id==model.modelId}
         // m2.32: Max and Ultra both run the model's top reasoning level (ReasoningMap). Models whose 推理 switch is off get no
         // reasoning parameter at all — the kernel's deep-think prompt carries the level instead (plugins/hoshino-reasoning) —
         // so a level no longer silently flips a non-reasoning model to reasoning=true (that 400'd on APIs without the field).
-        val top=options.effort==ReasoningEffort.Max||options.effort==ReasoningEffort.Ultra
+        val top=effective.effort==ReasoningEffort.Max||effective.effort==ReasoningEffort.Ultra
         // Native Gemini's outputTokenLimit is the provider's ceiling, not an app preference to raise.
         val maxBudget=if(top&&modelInfo.reasoning&&provider.protocol!=ProviderProtocol.GeminiNative)maxOf(modelInfo.maxOutput,minOf(32768,(modelInfo.contextLength-1024).coerceAtLeast(modelInfo.maxOutput))) else modelInfo.maxOutput
-        if(!preserveProviderSettings && modelInfo.reasoning && (maxBudget!=modelInfo.maxOutput || provider.protocol==ProviderProtocol.Anthropic && top && modelInfo.defaultEffort!=ReasoningEffort.Max))
+        if(!preserveProviderSettings && studioOpts==null && modelInfo.reasoning && (maxBudget!=modelInfo.maxOutput || provider.protocol==ProviderProtocol.Anthropic && top && modelInfo.defaultEffort!=ReasoningEffort.Max))
             upsertProvider(provider.copy(models=provider.models.map{if(it.id==model.modelId)it.copy(defaultEffort=if(top)ReasoningEffort.Max else it.defaultEffort,maxOutput=maxBudget) else it}))
         if (squadReasoning?.key != null) check(squadReasoning.key in app.hoshino.harness.squad.SquadReasoning.choices(modelInfo, provider)) {
             "成员模型的推理能力在本次派发前已变化；未发送"
         }
-        val wire=if (squadReasoning != null) squadReasoning.key else ReasoningMap.wireEffort(options.effort,modelInfo.reasoning,availableReasoningLevels(modelInfo.id,modelInfo.reasoningLevels,modelInfo.defaultEffort))
+        val wire=if(studioOpts!=null) studioWire else if (squadReasoning != null) squadReasoning.key else ReasoningMap.wireEffort(effective.effort,modelInfo.reasoning,availableReasoningLevels(modelInfo.id,modelInfo.reasoningLevels,modelInfo.defaultEffort))
         val ultra=reasoningPrefs.ultra()
         val localPreferences = withContext(Dispatchers.IO) {
             LocalWorkbench.of(context).agentPreferences().map {
@@ -815,21 +851,22 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         val executor = phoneModel.executor()?.takeIf { ref ->
             providers.value.any { provider -> provider.enabled && provider.id == ref.providerId && provider.models.any { it.id == ref.modelId } }
         }
-        val optionBody=JSONObject().put("sessionId",sessionId).put("tier",options.tier.key).put("planMode",options.planMode).put("mode",options.presetId).put("model",model.modelId)
+        val optionBody=JSONObject().put("sessionId",sessionId).put("tier",effective.tier.key).put("planMode",effective.planMode).put("mode",effective.presetId).put("model",model.modelId)
             .put("phoneAdapter",phoneModel.mode().key)
             .put("phoneExecutorProvider",executor?.providerId.orEmpty()).put("phoneExecutorModel",executor?.modelId.orEmpty())
-            .put("reasoning",options.effort.key).put("nativeReasoning",modelInfo.reasoning).put("wireEffort",wire ?: JSONObject.NULL).put("preferences", JSONArray(localPreferences)).put("ultraConcurrency",ultra.concurrency).put("ultraFloor",ultra.floor.key)
+            .put("reasoning",effective.effort.key).put("nativeReasoning",modelInfo.reasoning).put("wireEffort",wire ?: JSONObject.NULL).put("preferences", JSONArray(localPreferences)).put("ultraConcurrency",ultra.concurrency).put("ultraFloor",ultra.floor.key)
         squadStep(SquadDispatchStep.Isolation,"内核未确认本轮的会话权限和设置，未发送。",group=!allowRecovery){
             client.mobile("control",JSONObject().put("action","session-options").put("request",optionBody),timeoutSeconds=localDeadline)
         }
         // The kernel now holds this turn's tier; keep the local row in step so system-shell callbacks agree with it.
-        if(sessionRows.value.firstOrNull{it.id==sessionId}?.tier!=options.tier)syncLocalTier(sessionId,options.tier)
+        if(sessionRows.value.firstOrNull{it.id==sessionId}?.tier!=effective.tier)syncLocalTier(sessionId,effective.tier)
         // A relay model whose hosted search was detected on Responses is served by its "<id>--responses" route (plugins/android-api/routes.ts).
         val route=if(provider.protocol==ProviderProtocol.OpenAICompatible&&provider.id!="openai-codex"&&modelInfo.webSearchMode!="off"&&modelInfo.webSearchMethod.startsWith("responses:"))provider.id+"--responses" else model.providerId
         val selection=JSONObject().put("sessionId",sessionId).put("provider",route).put("model",model.modelId)
         // dsh exposes no reasoning capability for a non-reasoning model; even
         // sending "off" then causes session/model-unavailable before any HTTP call.
-        if (squadReasoning != null) squadReasoning.applyTo(selection)
+        if(studioOpts!=null){if(wire!=null)selection.put("reasoningEffort",wire)}
+        else if (squadReasoning != null) squadReasoning.applyTo(selection)
         else if(providerRows.value.firstOrNull{it.id==model.providerId}?.models?.firstOrNull{it.id==model.modelId}?.reasoning==true)
             selection.put("reasoningEffort",wire ?: "off")
         squadStep(SquadDispatchStep.ModelSelection,"内核未能选中该成员的模型。请检查该成员的模型和登录。",group=!allowRecovery){
@@ -838,10 +875,10 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         val content=promptContent(client,sessionId,text,attachments)
         if(squadImages.isNotEmpty()) {
             check(preserveProviderSettings && backgroundRequest!=null && modelInfo.vision &&
-                squadImages.size <= app.hoshino.harness.ui.squad.SQUAD_MAX_FILES)
+                squadImages.size <= app.hoshino.harness.squad.SQUAD_MAX_FILES)
             val blocks=squadStep(SquadDispatchStep.Attachment,"本地图片无法读取或编码，未发送。"){
                 withContext(Dispatchers.IO){
-                    val storage=app.hoshino.harness.ui.squad.squadStorage(context)
+                    val storage=app.hoshino.harness.squad.squadStorage(context)
                     val media=AppMedia(context)
                     squadImages.map{ storage.selectedImageBlock(it,media,vault.redact(it.name)) }
                 }
@@ -851,6 +888,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         if(allowRecovery)metadata.edit().putBoolean("pending:$sessionId",true).apply()
         try {
             squadStep(SquadDispatchStep.Submit,"没有收到内核受理确认；不会自动再发。",group=!allowRecovery){
+                beforeSubmit?.invoke()
                 client.rpc("session/prompt",JSONObject().put("sessionId",sessionId)
                     .put("requestId",backgroundRequest ?: pendingRequestIds[sessionId] ?: UUID.randomUUID().toString())
                     .put("mode","queue").put("content",content),timeoutSeconds=if(allowRecovery)0 else 12)
@@ -862,6 +900,63 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
      * (see [ModelUnavailable]). The kernel's provider set can lag behind the app's (a refused reload, a capability update
      * stored after the last reload), so reload it once and ask again; a second refusal becomes a Chinese explanation.
      */
+    internal suspend fun bindStudioSession(sid:String,id:String) {
+        val row=control("custom-ai",JSONObject().put("op","bind").put("id",id).put("sessionId",sid))
+        check(row.optJSONObject("profile")?.optString("id")==id){"当前智能体不可用"}
+        metadata.edit().putString("studio-profile:$sid",id).apply()
+    }
+
+    internal suspend fun sendWithStudioMention(sid:String,id:String,text:String,attachments:List<Attachment>,options:TurnOptions) {
+        check(connection.value==ConnectionState.Connected && currentTurn[sid]==null){"本轮结束并连接内核后才能切换智能体"}
+        val binding=control("custom-ai",JSONObject().put("op","bind").put("id",id).put("sessionId",sid).put("once",true))
+        val profile=binding.getJSONObject("profile")
+        var submitted=false
+        try {sendOnce(sid,text,attachments,options,transientStudio=profile,beforeSubmit={submitted=true})}
+        catch(e:Exception){
+            // A timeout after submission has indeterminate acceptance. The plugin releases one-turn policy on turn/end.
+            val token=binding.optString("bindingToken");if(!submitted && token.isNotBlank() && currentTurn[sid]==null) runCatching{control("custom-ai",JSONObject().put("op","cancel_once").put("sessionId",sid).put("bindingToken",token))}
+            throw e
+        }
+    }
+    internal suspend fun submitStudioTrial(sid:String, draft:JSONObject, input:String):JSONObject {
+        val bound=control("custom-ai",JSONObject().put("op","bind_trial").put("sessionId",sid).put("profile",draft))
+        val profile=bound.getJSONObject("profile")
+        val route=StudioRoute.from(profile,providers.value,null)
+        check(bound.optBoolean("trial") && bound.optInt("hiddenTools",-1)>=0){"内核未确认试跑隔离，本次未发送"}
+        sendOnce(sid,input,emptyList(),TurnOptions("chat",PermissionTier.ReadOnly,route.ref,route.local,false),
+            backgroundRequest=UUID.randomUUID().toString(),preserveProviderSettings=true,allowRecovery=false,transientStudio=profile)
+        return JSONObject().put("providerId",route.ref.providerId).put("modelId",route.ref.modelId).put("protocol",route.protocol)
+            .put("effort",route.local.key).put("wireEffort",route.wire?:JSONObject.NULL)
+            .put("toolsHidden",bound.opt("hiddenTools")?:JSONObject.NULL).put("estimatedTokens",bound.opt("tokens")?:JSONObject.NULL)
+            .put("outputCap",profile.opt("outputCap")?:JSONObject.NULL)
+    }
+    /** Safe actions have explicit schemas. Never pass through arbitrary tool arguments, files, shell or endpoints. */
+    internal suspend fun runLiveStatus(sid:String, payload:JSONObject):String {
+        val tool=payload.getString("tool")
+        val profile=if(tool=="audio_master_switch_profile")payload.optString("profile").also{require(it in setOf("flat","quiet","soft"))} else null
+        val safeTool=when(tool){"phone_status"->"phone_device_status";"audio_master_status","audio_master_switch_profile"->tool;else->error("卡片不允许执行这个工具")}
+        val label=when(tool){"phone_status"->"查看手机连接状态";"audio_master_status"->"查看调音大师状态";else->"保存调音预设 $profile；若已启用当前音效，将同步应用。不改变系统音量。"}
+        val request=JSONObject().put("sessionId",sid).put("tool",safeTool)
+        suspend fun authorize(){
+            check(connection.value==ConnectionState.Connected && sid==activeSession && !metadata.getBoolean("squad:$sid",false) && unlockedForApproval(context)){"请在解锁的原会话内操作"}
+            check(app.hoshino.harness.phone.IrreversibleDetector.matchName(label)==null)
+            check(control("studio-card-permission",request).optBoolean("allowed")){"当前智能体、工具权限或会话模式不允许"}
+        }
+        authorize()
+        val tuning=if(profile!=null)app.hoshino.harness.audio.TuningMaster.of(context)else null
+        val prepared=if(tuning!=null)withContext(Dispatchers.Main){tuning.prepare(JSONObject().put("action","preset").put("profile",profile))}else null
+        val args=if(prepared!=null)JSONObject().put("profile",profile).put("anchors",prepared.curve.json())else JSONObject()
+        val approval=requestApproval(JSONObject().put("sessionId",sid).put("tool",tool).put("command",label).put("arguments",args),true,"微工具执行确认")
+        check(approval.optBoolean("approved")){"未执行：没有本次操作的确认"}
+        authorize()
+        val result=when(tool){
+            "phone_status"->app.hoshino.harness.phone.PhoneController.of(context).handle(JSONObject().put("action","status").put("sessionId",sid))
+            "audio_master_status"->withContext(Dispatchers.Main){app.hoshino.harness.audio.TuningMaster.of(context).result()}
+            "audio_master_switch_profile"->withContext(Dispatchers.Main){checkNotNull(tuning).apply(checkNotNull(prepared))}
+            else->error("未授权")
+        }
+        return vault.redact(result.toString()).take(1200)
+    }
     private suspend fun selectModelOrExplain(client:dev.hoshino.bridge.SessionClient,selection:JSONObject,provider:Provider,modelInfo:ModelInfo,timeoutSeconds:Long=0){
         val first=try{client.rpc("session/selectModel",selection,timeoutSeconds);return}catch(failure:dev.hoshino.bridge.KernelRpcException){if(failure.code!=ModelUnavailable.CODE)throw failure;failure}
         val second=try{runCatching{client.reloadProviders(timeoutSeconds)};client.rpc("session/selectModel",selection,timeoutSeconds);return}catch(failure:dev.hoshino.bridge.KernelRpcException){if(failure.code!=ModelUnavailable.CODE)throw failure;failure}
@@ -910,7 +1005,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                         val original = files.resolve(attachment.name)
                         if (!original.isFile || !original.canRead()) throw DocumentReferenceUnavailable(attachment.name)
                         DocumentReferencePrompt.workspace(files.publicPath(original), vault.redact(original.name),
-                            original.length(), app.hoshino.harness.ui.squad.readSquadDocument(original,original.name), budget)
+                            original.length(), app.hoshino.harness.squad.readSquadDocument(original,original.name), budget)
                     }
                     content.put(block)
                 }
@@ -1019,6 +1114,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     /** M3.5 beta.2：外部执行器设置页（status / enable / configure / test / download）。 */
     suspend fun executorControl(request:JSONObject):JSONObject=api().mobile("executor",request)
     override suspend fun stop(sessionId: String) {
+        liveCardCalls.forget(sessionId)
         M2Notifications.ledger.revokeSession(sessionId)
         // live 归事件协程所有；这里只读一次快照，读失败就不带草稿。
         val draft=runCatching{live[sessionId]?.text?.toString()}.getOrNull().orEmpty()
@@ -1053,6 +1149,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     override suspend fun deleteSessions(sessionIds:List<String>){
         val targets=sessionIds.distinct().filter{it.matches(Regex("[A-Za-z0-9_-]{1,150}"))}
         if(targets.isEmpty())return
+        targets.forEach{liveCardCalls.forget(it)}
         purge.mark(targets);deletedIds.value=deletedIds.value+targets
         for((approval,owner) in approvalOwners)if(owner in targets)approvals[approval]?.complete(ApprovalDecision.Deny)
         if(runtime.state.value.phase=="已连接"){
@@ -1073,7 +1170,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         for(id in targets)for(prefix in listOf("workspace:","preset:","tier:","archived:","local:","pending:","squad:","session-provider:","pinned-at:","withdrawn:"))edit.remove(prefix+id)
         if(preferredSessionId in targets)edit.remove("last-active-session")
         edit.apply()
-        for(id in targets){cachedRecords.remove(id);steerTrackers.remove(id);capacities.remove(id);restartAfter.remove(id);released.remove(id);currentTurn.remove(id);callTurn.keys.removeIf{it.startsWith("$id:")}}
+        for(id in targets){withContext(Dispatchers.IO){LiveSurfaceStore.clearSession(context,id)}; metadata.edit().remove("studio-profile:$id").apply();cachedRecords.remove(id);steerTrackers.remove(id);capacities.remove(id);restartAfter.remove(id);released.remove(id);currentTurn.remove(id);callTurn.keys.removeIf{it.startsWith("$id:")}}
         // seen/live/calls/tokenTurns 只在事件协程里读写（M2.7 perf 约定），交给 housekeeping 清理。
         housekeeping.add{for(id in targets)forgetSession(id)}
         if(activeSession in targets)activeSession=""
@@ -1379,6 +1476,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     private fun drainHousekeeping(){while(true){val task=housekeeping.poll()?:break;runCatching{task()}}}
     private fun forgetSession(sid:String){squadBoundaries.remove(sid);seen.remove(sid);live.remove(sid);tokenTurns.remove(sid);calls.keys.removeAll{it.startsWith("$sid:")}}
     override fun releaseSession(sessionId:String){
+        liveCardCalls.forget(sessionId)
         released.add(sessionId)
         callTurn.keys.removeIf{it.startsWith("$sessionId:")}
         if(sessionId!=preferredSessionId)cachedRecords.remove(sessionId)

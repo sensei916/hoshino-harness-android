@@ -1,5 +1,6 @@
 package app.hoshino.harness.core
 
+import app.hoshino.harness.ui.chat.ApprovalReviewActivity
 import android.app.Application
 import android.app.KeyguardManager
 import android.app.Notification

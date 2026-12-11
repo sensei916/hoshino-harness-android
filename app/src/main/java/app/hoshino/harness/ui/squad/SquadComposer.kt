@@ -1,5 +1,8 @@
 package app.hoshino.harness.ui.squad
 
+import app.hoshino.harness.squad.SquadFile
+import app.hoshino.harness.squad.SQUAD_MAX_FILES
+import app.hoshino.harness.squad.squadStorage
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility

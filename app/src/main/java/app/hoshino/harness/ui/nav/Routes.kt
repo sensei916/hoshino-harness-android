@@ -3,6 +3,10 @@ package app.hoshino.harness.ui.nav
 object Routes {
     const val CHAT = "chat"
     const val SQUAD = "squad"
+    const val CUSTOM_AI = "custom-ai"
+    const val CUSTOM_AI_DIFF = "custom-ai/review/{key}"
+    fun customAiDiff(key:String) = "custom-ai/review/" + android.net.Uri.encode(key)
+    const val MICRO_TOOLS = "workbench/micro-tools"
     const val SETTINGS = "settings"
     const val M2 = "settings/m2"
     const val APPEARANCE = "settings/appearance"

@@ -345,7 +345,7 @@
     },
     {
       "name": "inspect_render",
-      "description": "Render a workspace SVG or HTML offline and check clipping, overflow and blank areas. responsive=true checks 390×844 and 1280×800. Scripts and remote assets are disabled: this does not test animation playback. vision=true gives an image directly to an image-capable model, once per file content; deliver_preview=false avoids temporary chat cards.",
+      "description": "Render a workspace SVG or HTML offline and check clipping, overflow and blank areas. responsive=true checks 390×844 and 1280×800. Remote assets are blocked. Only a bounded local button assertion (verify_click_id plus verify_text) allows inline scripts, still offline; it measures console errors and checks new visible text. vision=true gives an image directly to an image-capable model, once per file content; deliver_preview=false avoids temporary chat cards.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -369,6 +369,12 @@
           },
           "deliver_preview": {
             "type": "boolean"
+          },
+          "verify_click_id": {
+            "type": "string"
+          },
+          "verify_text": {
+            "type": "string"
           }
         },
         "required": [
@@ -473,9 +479,9 @@
   ],
   "size": {
     "systemChars": 1881,
-    "toolsChars": 9799,
+    "toolsChars": 9982,
     "contextChars": 1298,
     "tools": 17,
-    "estimatedTokens": 3245
+    "estimatedTokens": 3291
   }
 }

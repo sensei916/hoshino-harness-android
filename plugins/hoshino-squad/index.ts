@@ -7,6 +7,7 @@ export const name = 'hoshino-squad';
 export const inject = ['androidBridge', 'hoshinoUnified', 'agents'];
 export interface SquadPolicy {
   lock(id: string): Promise<void>;
+  canPresent(id:string):boolean;
   locked(id: string | undefined): boolean;
 }
 declare module '@deepseek-ai/cordis' { interface Context { hoshinoSquadPolicy: SquadPolicy } }
@@ -26,6 +27,7 @@ export async function openSquadPolicy(path: string): Promise<SquadPolicy> {
   }
   let queue: Promise<unknown> = Promise.resolve();
   return {
+    canPresent(id){return !problem && ids.has(id);},
     locked(id) { return !!id && (problem || ids.has(id)); },
     lock(id) {
       const update = queue.then(async () => {
@@ -51,7 +53,10 @@ export async function apply(ctx: Context) {
   ctx.hoshinoUnified.tap(ctx, 'tools/pre-execute', async (exec, next) => {
     let agent: typeof exec.agent | undefined = exec.agent;
     for (let i=0; agent && i<8; i++) {
-      if (policy.locked(agent.id)) return { kind: 'deny' as const, reason: 'A squad discussion session has no tool access' };
+      if (policy.locked(agent.id)) {
+        if(i===0 && policy.canPresent(agent.id) && exec.name==='render_interactive_ui') return next();
+        return { kind: 'deny' as const, reason: 'A squad discussion session cannot run device, file or general agent tools' };
+      }
       const parent = (agent.session.header as {parentSession?: unknown})?.parentSession;
       if (typeof parent !== 'string' || parent === agent.id) break;
       agent = (ctx.agents as any).get?.(parent);

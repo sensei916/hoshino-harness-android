@@ -18,7 +18,7 @@ test('original DSH composes REST, MCP structured output, local filesystem and na
   const dir=await mkdtemp(join(tmpdir(),'hoshino-workflow-kernel-'));
   const workspace=join(dir,'workspace');
   await mkdir(workspace);
-  await writeFile(join(workspace,'page.html'),'<h1>Workflow fixture</h1>');
+  await writeFile(join(workspace,'page.html'),'<main><h1>Workflow fixture</h1><button id="run">Check</button><output></output><script>document.getElementById("run").onclick=()=>document.querySelector("output").textContent="Verified"</script></main>');
   await writeFile(join(workspace,'preview.png'),Buffer.from([1,2,3]));
   const jpeg=Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAP/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABQb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwC4BRKP/9k=','base64');
   const captures=join(workspace,'web-captures');
@@ -64,7 +64,7 @@ test('original DSH composes REST, MCP structured output, local filesystem and na
           visualRequests.push(body);
           const hasResult=body.messages.slice(visual+1).some(m=>m.role==='tool'&&m.tool_call_id==='call_visual');
           const data=hasResult?{content:'Visual result received.'}:{tool_calls:[{
-            index:0,id:'call_visual',type:'function',function:{name:'inspect_render',arguments:JSON.stringify({path:'page.html',responsive:true,vision:true,deliver_preview:false})},
+            index:0,id:'call_visual',type:'function',function:{name:'inspect_render',arguments:JSON.stringify({path:'page.html',responsive:true,vision:true,deliver_preview:false,verify_click_id:'run',verify_text:'Verified'})},
           }]};
           const format=(delta,finish)=>'data: '+JSON.stringify({id:'fixture',object:'chat.completion.chunk',created:1,model:body.model,choices:[{index:0,delta,finish_reason:finish}]})+'\n\n';
           res.writeHead(200,{'Content-Type':'text/event-stream'});
@@ -95,7 +95,11 @@ test('original DSH composes REST, MCP structured output, local filesystem and na
         approve.push(body.tool);response={approved:enabled||body.tool!==route,remember:false};
       }
       if(url.pathname==='/bridge-v1'&&body.action==='web.inspect'){
-        render.push(body.request);response={views:{phone:{screenshot:join(workspace,'preview.png'),...(body.request.vision ? {visionImage,visionBytes:jpeg.length} : {})}}};
+        render.push(body.request);
+        // Simulate the trusted Android renderer in this Node-only end-to-end test.
+        const view=cssWidth=>({screenshot:join(workspace,'preview.png'),cssWidth,findings:[],consoleErrors:0,blockedRequests:0,
+          localInteraction:body.request.verify_click_id==='run'&&body.request.verify_text==='Verified'});
+        response={views:{phone:{...view(390),...(body.request.vision ? {visionImage,visionBytes:jpeg.length} : {})},desktop:view(1280)}};
       }
       if(url.pathname==='/bridge-v1'&&body.action==='file.deliver'){
         deliver.push(body.request);response={ok:true};
@@ -190,7 +194,7 @@ test('original DSH composes REST, MCP structured output, local filesystem and na
     const startAt=events.length;
     const requestAt=visualRequests.length;
     await rpc('session/selectModel',{sessionId,provider:'compat',model});
-    await rpc('session/prompt',{sessionId,requestId:crypto.randomUUID(),mode:'queue',content:text('创建适合手机的 HTML 和 SVG 动画 VISUAL_SMOKE')});
+    await rpc('session/prompt',{sessionId,requestId:crypto.randomUUID(),mode:'queue',content:text('创建适合手机的 HTML 和 SVG 动画 page.html VISUAL_SMOKE')});
     assert.equal((await finish(startAt)).data.reason.kind,'completed');
     const calls=visualRequests.slice(requestAt);
     assert.equal(calls.length,2,'one tool pass with no extra planning call');

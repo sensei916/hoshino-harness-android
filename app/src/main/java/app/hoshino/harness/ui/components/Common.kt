@@ -420,20 +420,21 @@ fun HSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boole
     renderSwitch(checked, onCheckedChange, enabled, settingsThumb = false)
 
 @Composable
-internal fun HSettingsSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) =
-    renderSwitch(checked, onCheckedChange, enabled, settingsThumb = true)
+internal fun HSettingsSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) =
+    renderSwitch(checked, onCheckedChange, enabled, settingsThumb = true, modifier = modifier)
 
 @Composable
-private fun renderSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean, settingsThumb: Boolean) {
+private fun renderSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean, settingsThumb: Boolean, modifier: Modifier = Modifier) {
     val c = HoshinoTheme.colors
     if (settingsThumb && HoshinoTheme.allowsLiquid(LiquidSurface.SettingsThumb)) {
-        LiquidSwitch(checked, onCheckedChange, enabled)
+        LiquidSwitch(checked, onCheckedChange, enabled, modifier)
         return
     }
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         enabled = enabled,
+        modifier = modifier,
         colors = SwitchDefaults.colors(
             checkedThumbColor = Color.White,
             checkedTrackColor = c.accent,

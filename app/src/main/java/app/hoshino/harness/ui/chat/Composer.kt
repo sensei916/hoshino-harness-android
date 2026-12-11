@@ -136,6 +136,8 @@ fun Composer(
     /** 按住说话（null 时只能打字）。 */
     voice: VoiceHoldController? = null,
     onVoiceProblem: (String) -> Unit = {},
+    agentSuggestions:List<app.hoshino.harness.core.StudioChoice> = emptyList(),
+    onAgentPick:(app.hoshino.harness.core.StudioChoice)->Unit = {},
 ) {
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
@@ -150,11 +152,13 @@ fun Composer(
     LaunchedEffect(aq) { if (aq != null) onFileQuery(aq) }
     var highlight by remember { mutableIntStateOf(0) }
     LaunchedEffect(sq, aq) { highlight = 0 }
-    val paletteSize = if (sq != null) filteredSlash.size else if (aq != null) fileSuggestions.size else 0
+    val matchingAgents=if(aq!=null)agentSuggestions.filter{it.name.contains(aq,ignoreCase=true)}.take(8) else emptyList()
+    val paletteSize = if (sq != null) filteredSlash.size else if (aq != null) matchingAgents.size + fileSuggestions.size else 0
 
     fun pick(index: Int) {
         if (sq != null) filteredSlash.getOrNull(index)?.let(onSlash)
-        else if (aq != null) fileSuggestions.getOrNull(index)?.let { onValueChange(insertFile(value, it)) }
+        else if(aq!=null && index in matchingAgents.indices) {val agent=matchingAgents[index]; onValueChange(insertFile(value,agent.name));onAgentPick(agent)}
+        else if (aq != null) fileSuggestions.getOrNull(index-matchingAgents.size)?.let { onValueChange(insertFile(value, it)) }
     }
 
     Column(modifier.fillMaxWidth()) {
@@ -187,7 +191,7 @@ fun Composer(
         if (paletteSize > 0) {
             Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).hairlineCard(c.surface, c.line)) {
                 Text(
-                    stringResource(if (sq != null) R.string.composer_commands else R.string.composer_files),
+                    if(aq!=null && matchingAgents.isNotEmpty()) "临时召唤智能体 · 引用文件" else stringResource(if (sq != null) R.string.composer_commands else R.string.composer_files),
                     style = t.caption, color = c.text3,
                     modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 4.dp),
                 )
@@ -205,7 +209,12 @@ fun Composer(
                             }
                         }
                     } else {
-                        itemsIndexed(fileSuggestions, key = { _, it -> it }) { i, f ->
+                        itemsIndexed(matchingAgents,key={_,v->"persona:"+v.id}){ i, agent->
+                            Row(Modifier.fillMaxWidth().clickable{pick(i)}.heightIn(min=44.dp).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
+                                HIcon(HIcons.Sparkle,size=16.dp,tint=c.accent);Spacer(Modifier.width(8.dp));Text(agent.name,color=c.text,style=t.body)
+                            }
+                        }
+                        itemsIndexed(fileSuggestions, key = { _, it -> "file:"+it }) { i, f ->
                             Row(
                                 Modifier.fillMaxWidth().background(if (i == highlight) c.surface2 else c.surface)
                                     .clickable { onValueChange(insertFile(value, f)) }.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),

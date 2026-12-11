@@ -1,5 +1,7 @@
 package app.hoshino.harness.ui.squad
 
+import app.hoshino.harness.squad.SquadFileInfo
+import app.hoshino.harness.squad.squadStorage
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -131,7 +133,15 @@ import java.util.Date
                     }
                 } else LazyColumn(Modifier.fillMaxSize().testTag("squad.stream"),state=list,reverseLayout=true,contentPadding=PaddingValues(horizontal=15.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(13.dp)){
                     items(room.posts.asReversed(),key={it.id}){p->
-                        PostRow(p,p.memberId?.let{members[it]},modelMap,onFile,p.id !in history,{inspectPost=p.id}){file->
+                        PostRow(p,p.memberId?.let{members[it]},modelMap,onFile,p.id !in history,{inspectPost=p.id},onCard={action->
+                            if(action.sessionId==p.cardSession && action.callId in p.cardCalls) {
+                                val bound=app.hoshino.harness.core.LiveSurfaceStore.resolve(context,action)
+                                if(bound?.kind=="send_structured_reply" && p.memberId!=null){
+                                    val text=bound.payload.toString()
+                                    if(text.length<=16000)dispatch(SquadAction.Send(room.id,text,listOf(p.memberId)),SquadNoop)
+                                }else saveNote="群聊仅支持本地交互及已确认的结构化回复；不会执行设备操作。"
+                            }
+                        }){file->
                             if(toSave==null){
                                 toSave=file;saveNote=null
                                 runCatching { saveOriginal.launch(file.name) }.onFailure{toSave=null;saveNote="无法打开系统保存窗口"}
@@ -270,7 +280,7 @@ import java.util.Date
     }
     Box(modifier.size(10.dp).background(fill,CircleShape).border(1.6.dp,c.bg,CircleShape))
 }
-@Composable private fun PostRow(p:SquadPost,member:SquadMember?,models:Map<String,SquadModelChoice>,onFile:((String)->Unit)?,animate:Boolean,more:()->Unit,saveFile:(SquadFileInfo)->Unit) {
+@Composable private fun PostRow(p:SquadPost,member:SquadMember?,models:Map<String,SquadModelChoice>,onFile:((String)->Unit)?,animate:Boolean,more:()->Unit,onCard:(app.hoshino.harness.core.LiveSurfaceAction)->Unit,saveFile:(SquadFileInfo)->Unit) {
     val c=HoshinoTheme.colors;val t=HoshinoTheme.type
     val motion=HoshinoTheme.motion
     if(p.author==SquadAuthor.SYSTEM) {
@@ -304,6 +314,9 @@ import java.util.Date
             if(own)Text(message,style=t.body,color=c.text,
                 modifier=Modifier.padding(start=35.dp,top=5.dp).background(c.fill,RoundedCornerShape(15.dp)).padding(horizontal=12.dp,vertical=8.dp))
             else MarkdownText(message,Modifier.fillMaxWidth().padding(start=35.dp,top=4.dp,end=4.dp))
+        }
+        if(!own && p.cardSession!=null) p.cardCalls.take(8).forEach{call->
+            key(call){app.hoshino.harness.ui.iui.IntelligentUiRenderer(p.cardSession,call,onCard)}
         }
         p.files.forEach{file->
             Row(Modifier.padding(start=35.dp,top=4.dp).border(1.dp,c.line,RoundedCornerShape(10.dp))

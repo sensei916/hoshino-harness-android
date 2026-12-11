@@ -91,7 +91,7 @@ internal class SquadPresentation(
         val model = offer.value.firstOrNull { it.choice.id == spec.modelId } ?: error("选择一个已启用的模型")
         require((spec.effort.isEmpty() || spec.effort in model.choice.efforts) && spec.tools.isEmpty()) { "当前档位或工具不可用" }
         return RoomMember(Seat(spec.id, spec.name.trim(), spec.role.trim().take(120)), model.reference, ReasoningEffort.Off,
-            brief = spec.brief.take(1000), avatar = spec.avatar.also { require(SquadAvatars.valid(it)) { "无效的成员头像" } }).withSquadEffort(spec.effort)
+            brief = spec.brief.take(1000), profileId=spec.profileId, avatar = spec.avatar.also { require(SquadAvatars.valid(it)) { "无效的成员头像" } }).withSquadEffort(spec.effort)
     }
 
     private fun mode(mode: SquadMode) = when (mode) {
@@ -126,7 +126,7 @@ internal fun presentSquadRoom(room: SquadRoom, live: List<RoomLine>, modelId: (M
             else -> SquadPhase.IDLE
         }
         val tokens = room.lines.lastOrNull { it.member == m.seat.id }?.sample?.toLong()
-        SquadMember(SquadMemberSpec(m.seat.id,m.seat.name,m.seat.role,modelId(m.model).orEmpty(),m.squadEffortKey,m.brief,avatar=m.avatar),
+        SquadMember(SquadMemberSpec(m.seat.id,m.seat.name,m.seat.role,modelId(m.model).orEmpty(),m.squadEffortKey,m.brief,avatar=m.avatar,profileId=m.profileId),
             phase, steps.map { waitNote(it) ?: it.detail }.filter { it.isNotBlank() }.takeLast(4), tokens)
     }
     val tasks = room.steps.map { s ->
@@ -153,7 +153,7 @@ internal fun presentSquadRoom(room: SquadRoom, live: List<RoomLine>, modelId: (M
         val role = room.members.firstOrNull { it.seat.id == l.member }?.seat?.role
         SquadPost(l.id, if (l.member != null) SquadAuthor.MEMBER else if (l.note) SquadAuthor.SYSTEM else SquadAuthor.USER,
             l.body,l.member,timestamp=l.at,roleLabel=role,modelLabel=l.model,effortLabel=l.effort,
-            streaming=l.id in openIds, interrupted=l.interrupted, files=l.files)
+            streaming=l.id in openIds, interrupted=l.interrupted, files=l.files,cardSession=l.cardSession,cardCalls=l.cardCalls)
     }
     return UiRoom(room.id,room.title,members, when(room.mode) {
         RoomMode.Managed -> SquadMode.MANAGED
