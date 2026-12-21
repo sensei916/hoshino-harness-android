@@ -61,6 +61,8 @@ test('original dsh: both protocols, streams, Android callback, built-in write, s
   };
   const socket=new WebSocket(base.replace('http','ws')+'/api/remote.mux',{headers:{Cookie:cookie}});await once(socket,'open');t.after(()=>socket.terminate());
   const {sessionId}=await rpc('session/create',{cwd:workspace});
+  // This integration test exercises explicit manual tool approval rejection; opt the test session into manual mode.
+  await fetch(`${base}/mobile/control`,{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify({action:'m2',request:{operation:'approval-mode',sessionId,scope:'session',mode:'manual'}})});
   const frames=[];socket.on('message',data=>frames.push(JSON.parse(data.toString())));
   socket.send(JSON.stringify({type:'open',streamId:'follow',endpoint:'session/follow',payload:{args:{request:{address:{kind:'session',sessionId},assistantStream:true}}}}));
   const wait=async(predicate)=>{const deadline=Date.now()+20000;while(!predicate()){if(Date.now()>deadline)throw new Error(`Timed out; frames=${JSON.stringify(frames).slice(-12000)}; logs=${logs}`);await new Promise(r=>setTimeout(r,50));}};

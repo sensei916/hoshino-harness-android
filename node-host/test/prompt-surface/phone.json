@@ -49,7 +49,7 @@
     },
     {
       "name": "phone_annotate",
-      "description": "Highlight one observed ref with a ring and pointer for four seconds. No input.",
+      "description": "Highlight a ref, target, or 0..999 point on the virtual display (4s, no input).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -58,12 +58,17 @@
           },
           "ref": {
             "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
           }
-        },
-        "required": [
-          "observation_id",
-          "ref"
-        ]
+        }
       }
     },
     {
@@ -179,7 +184,7 @@
     },
     {
       "name": "phone_back",
-      "description": "Manual only in visible mode.",
+      "description": "Press Back on the agent display.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -214,7 +219,7 @@
     },
     {
       "name": "phone_clear_text",
-      "description": "Clear a focused field by ref.",
+      "description": "Clear a text field (ref/target, x/y, else focused).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -409,7 +414,7 @@
     },
     {
       "name": "phone_do_steps",
-      "description": "Send a reviewed single-app plan. Prefer 2–4 exact labeled taps. Each non-final expect.text must be the next newly visible target.",
+      "description": "Run 1..20 steps or a script on the virtual screen, incl. cross-app jumps. Prefer batched expect steps; goal uses dual executor.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -581,7 +586,7 @@
     },
     {
       "name": "phone_finish",
-      "description": "Release the agent display when the phone task is finished (restores muted apps).",
+      "description": "Release the agent display when done (restores muted apps).",
       "parameters": {
         "type": "object",
         "properties": {}
@@ -620,7 +625,7 @@
     },
     {
       "name": "phone_handoff",
-      "description": "Hand the current app to the user (login, captcha, payment, password, anything you must not do). Waits until the user taps 处理好了 or 跳过; skipped means NOT done.",
+      "description": "Hand the current app to the user when needed; waits for 处理好了 or 跳过.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -739,7 +744,7 @@
     },
     {
       "name": "phone_launch_app",
-      "description": "Manual only. Ask the user to open the chosen app on the visible virtual display.",
+      "description": "Open an app by package or label on the virtual screen (created on demand). cold=true restarts when safe.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -748,7 +753,7 @@
           },
           "cold": {
             "type": "boolean",
-            "description": "Force-stop and start fresh (only when the app has no task outside the agent display)"
+            "description": "Force-stop and start fresh when safe"
           },
           "expect": {
             "type": "object",
@@ -842,7 +847,7 @@
     },
     {
       "name": "phone_long_press",
-      "description": "Manual only in visible mode.",
+      "description": "Long-press an element or point.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1006,7 +1011,7 @@
     },
     {
       "name": "phone_observe",
-      "description": "Read the agent display (the visible user-authorized screen): compressed elements with stable refs, or only what changed since your last read. Set full=true for the whole screen.",
+      "description": "Read the agent display: compressed elements with stable refs, or changes since last read. full=true for whole screen.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1063,7 +1068,7 @@
     },
     {
       "name": "phone_press_key",
-      "description": "Manual only in visible mode.",
+      "description": "Press a key: enter, tab, del, search, up, down, left, right, page_up, page_down, escape, move_home, move_end, space, forward_del, center, back.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1138,7 +1143,7 @@
     },
     {
       "name": "phone_scroll",
-      "description": "Scroll one list by ref, up or down.",
+      "description": "Scroll a list (ref) or screen: direction up/down/left/right.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1238,7 +1243,7 @@
     },
     {
       "name": "phone_status",
-      "description": "Phone control readiness and diagnosis (helper, accessibility, OCR, Android version, lock state, P50/P90 timing of the last 50 steps) with setup steps when something is missing. No screen content. Call it first when a phone_* tool reports that phone control is not ready.",
+      "description": "Phone readiness and diagnosis (helper, accessibility, OCR, SDK, lock, step P50/P90) with setup steps.",
       "parameters": {
         "type": "object",
         "properties": {}
@@ -1246,7 +1251,7 @@
     },
     {
       "name": "phone_swipe",
-      "description": "Manual only in visible mode.",
+      "description": "Straight swipe from x,y to x2,y2 (0..999).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1302,7 +1307,7 @@
     },
     {
       "name": "phone_tap",
-      "description": "Tap one exact, unique, labeled node on the visible display.",
+      "description": "Tap an element (ref or visible text) or a 0..999 point on the agent display.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1465,7 +1470,7 @@
     },
     {
       "name": "phone_type_text",
-      "description": "Draft in an already focused field identified by ref. Enter is disabled.",
+      "description": "Replace text in a ref, target or focused field. x/y taps first; enter=true submits.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1525,7 +1530,7 @@
     },
     {
       "name": "phone_view",
-      "description": "Observe the virtual screen with semantic text. mode=semantic sends zero images; auto adds a compact image only for sparse screens when the selected model declares image input; visual requests an image if supported. Secure and handoff screens never attach an image.",
+      "description": "Observe virtual screen text. semantic sends no images; auto adds a compact image on sparse screens when vision-capable; visual requests an image.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1545,7 +1550,7 @@
     },
     {
       "name": "phone_wait",
-      "description": "Manual only in visible mode.",
+      "description": "Wait until text appears/disappears, an app is in front, or screen is quiet.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1632,9 +1637,9 @@
   ],
   "size": {
     "systemChars": 1095,
-    "toolsChars": 24783,
+    "toolsChars": 24592,
     "contextChars": 463,
     "tools": 50,
-    "estimatedTokens": 6586
+    "estimatedTokens": 6538
   }
 }

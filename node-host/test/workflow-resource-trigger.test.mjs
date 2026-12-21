@@ -107,6 +107,7 @@ test('pinned DSH restores authorized MCP resource workflow bindings without trus
   ]}});
   const binding=(name,workflow)=>({op:'resource-rule',server:'fixture',uri:uri(name),workflow});
   await until(async()=>streams.size>0&&(await mcp({op:'status'})).servers.some(row=>row.name==='fixture'&&row.status==='connected'));
+  await post('m2',{operation:'approval-mode',scope:'default',mode:'manual'});
   await flow(setup('unchanged','Fixture resource workflow'));
   await flow(setup('changed','Fixture original revision'));
   await mcp(binding('denied','unchanged'),false);

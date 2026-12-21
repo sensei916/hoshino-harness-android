@@ -1,5 +1,12 @@
 # 更新日志
 
+## 0.3.2-m3.6-visible.3（测试版，versionCode 286）
+
+- **彻底放宽虚拟屏与审批限制**：恢复「无审批（`none`）」模式并设为默认（与 `danger-full-access` 对齐，含子 Agent 继承与 Android 侧自动兜底，仍可随时切回手动 / 规则 / 审批模型 / 自动），不再被 284/285 安全门覆盖。
+- **跨 App 与后台自由操作默认放行**：移除 284/285 叠加的计划门控（`ControlArbiter` / `PlanGuard` / 强制前台可见预览）、敏感操作 3 秒逐次确认弹窗、单屏所有者互斥拦截、同 App 主屏让行拦截（`START_IN_USE_ON_MAIN` / `yieldToUser`）、不可逆检测与 `handsOnly` / `needs_user` 遇意外停批，以及触摸/语音/切会话导致的预览中断；恢复 `phone_launch_app`、`phone_back`、`phone_swipe`、`phone_long_press`、`phone_press_key`、`phone_wait`、`phone_find`、`phone_collect`、`display` 等完整工具能力与「移到手机主屏」接管按钮。
+- **仅保留用户主动控制边界**：用户随时可在对话、小窗、全屏虚拟屏与悬浮球点击「停止」或「手动接管」，立刻中断并交还控制权。
+- **保留 284/285 有效增强**：保留虚拟屏小鼠标光标与按压扩散环（`GuideScene` / `CursorTrack` / `GuideOverlay` / 悬浮球 `drawGuide`）、教学标注（`phone_annotate`，放宽支持 `ref`/`target`/`x,y`）、单次 JPEG 内存编码与 32×18 局部变化裁剪（`AppMedia.jpegBlock` / `VisualDelta`）、帧序号缓存（`AgentDisplay.FrameStamp` / `ocrCache`）及本机计时追踪（`PhoneTrace` / `realtime.py` / `MovingTargetActivity`）。详见[286 自由控制说明](docs/free-control-286.md)。
+
 ## 0.3.2-m3.6-visible.1（测试版，versionCode 284）
 
 - 保留 Studio、群聊、对话与内核预热改动。新增可见虚拟屏单应用确认、停止、精确短计划、指针、局部截图和本机计时。详见[使用与回归说明](docs/visible-control-284.md)。

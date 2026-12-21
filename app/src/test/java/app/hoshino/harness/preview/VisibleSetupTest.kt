@@ -18,14 +18,14 @@ import org.robolectric.annotation.Config
 class VisibleSetupTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun optInAndRevokeAreIndependentOfAndroidPermissions() {
+    @Test fun freeControlAndCursorEnabledByDefaultAndToggleStaysIndependentOfAndroidPermissions() {
         val prefs = PhoneConsent.of(ui.activity)
         val original = prefs.state.value
-        assertFalse(original.visibleControl)
+        assertTrue(original.visibleControl)
         ui.setContent { HoshinoTheme { PhoneSetupScreen {} } }
-        ui.onNodeWithText("允许可见虚拟屏请求").performScrollTo().performClick()
-        ui.runOnIdle { assertEquals(original.copy(confirmed=true, visibleControl=true),prefs.state.value) }
-        ui.onNodeWithText("撤销可见虚拟屏请求").performScrollTo().performClick()
-        ui.runOnIdle { assertEquals(original.copy(confirmed=true),prefs.state.value) }
+        ui.onNodeWithText("关闭虚拟屏小鼠标光标").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(original.copy(confirmed = true, visibleControl = false), prefs.state.value) }
+        ui.onNodeWithText("开启虚拟屏小鼠标光标").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(original.copy(confirmed = true, visibleControl = true), prefs.state.value) }
     }
 }

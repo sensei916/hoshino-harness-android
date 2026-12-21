@@ -8,17 +8,17 @@
   },
   "phone": {
     "systemChars": 1095,
-    "toolsChars": 24783,
+    "toolsChars": 24592,
     "contextChars": 463,
     "tools": 50,
-    "estimatedTokens": 6586
+    "estimatedTokens": 6538
   },
   "web": {
     "systemChars": 1095,
-    "toolsChars": 24307,
+    "toolsChars": 24116,
     "contextChars": 463,
     "tools": 47,
-    "estimatedTokens": 6467
+    "estimatedTokens": 6419
   },
   "all": {
     "systemChars": 1857,

@@ -47,6 +47,8 @@ interface ChangeProbe {
 /** [openedInMs]: open_app only (A-5), from the launch request until the app was usable (or the wait ended). */
 data class ActionOutcome(val ok: Boolean, val detail: String? = null, val openedInMs: Long? = null)
 
+/** 286/m2.9.2: receives each stop that no-approval / free mode let through (reason like "payment", package). */
+fun interface NoApprovalBypass { fun record(reason: String, packageName: String?) }
 
 /** Approval for one irreversible step, issued by the policy in the kernel and consumed exactly once. */
 fun interface ApprovalGate { fun consume(fingerprint: String): Boolean }
@@ -92,8 +94,11 @@ data class StepsResult(
 class StepRunner(
     private val port: PhonePort,
     private val gate: ApprovalGate,
+    private val noApproval: NoApprovalBypass? = null,
     private val stopRequested: () -> String? = { null },
+    private val enforceGates: Boolean = false,
 ) {
+    private val gated: Boolean get() = enforceGates && noApproval == null
 
     // Per-step accumulators for A-7 timing; reset at the start of every step. Only touched by timed* below.
     private var readMs = 0L
@@ -117,24 +122,33 @@ class StepRunner(
             val stepStart = port.now()
             readMs = 0L; waitMs = 0L
             stopRequested()?.let { return result(results, i, it, screen = screen) }
-            SystemScreens.chooser(screen, appLabel)?.let { c ->
-                val picking = step.kind == StepKind.tap && (step.ref != null && c.options.any { it.ref == step.ref } || step.target != null)
-                if (!picking) return result(results, i, "chooser", chooser = c, screen = screen)
+            if (gated) {
+                SystemScreens.chooser(screen, appLabel)?.let { c ->
+                    val picking = step.kind == StepKind.tap && (step.ref != null && c.options.any { it.ref == step.ref } || step.target != null)
+                    if (!picking) return result(results, i, "chooser", chooser = c, screen = screen)
+                }
             }
             val target = when (val r = resolve(step, screen)) {
                 is Resolved.Fail -> return result(results + StepResult(i, step.describe(), false, r.why), i, r.why, screen = screen)
                 is Resolved.Ok -> r.element
             }
-            if (step.kind == StepKind.type && (target?.password == true || (target == null && screen.elements.any { it.focused && it.password }))) {
-                return result(results, i, "password", needsUser = NeedsUser("password", "typing into a password field is left to the user"), screen = screen)
-            }
-            handsOnly(step, screen)?.let { n ->
-                return result(results, i, "needs_user", needsUser = n, screen = screen)
-            }
-            IrreversibleDetector.classify(step, screen, target)?.let { hit ->
-                if (hit.action == IrrevAction.pay) return result(results, i, "payment", needsUser = NeedsUser("payment", "payment is always done by the user: ${hit.matched}"), screen = screen)
-                val fp = fingerprint(step, hit, screen, target)
-                if (!gate.consume(fp)) return result(results, i, "approval_required", pending = PendingApproval(i, step.describe(), hit.action, hit.matched, fp, screen.packageName), screen = screen)
+            if (enforceGates || noApproval != null) {
+                if (step.kind == StepKind.type && (target?.password == true || (target == null && screen.elements.any { it.focused && it.password }))) {
+                    if (noApproval != null) noApproval.record("password", screen.packageName)
+                    else return result(results, i, "password", needsUser = NeedsUser("password", "typing into a password field is left to the user"), screen = screen)
+                }
+                handsOnly(step, screen)?.let { n ->
+                    if (noApproval != null) noApproval.record(n.reason, screen.packageName)
+                    else return result(results, i, "needs_user", needsUser = n, screen = screen)
+                }
+                IrreversibleDetector.classify(step, screen, target)?.let { hit ->
+                    if (noApproval != null) noApproval.record("irreversible:" + hit.action.name, screen.packageName)
+                    else {
+                        if (hit.action == IrrevAction.pay) return result(results, i, "payment", needsUser = NeedsUser("payment", "payment is always done by the user: ${hit.matched}"), screen = screen)
+                        val fp = fingerprint(step, hit, screen, target)
+                        if (!gate.consume(fp)) return result(results, i, "approval_required", pending = PendingApproval(i, step.describe(), hit.action, hit.matched, fp, screen.packageName), screen = screen)
+                    }
+                }
             }
             // A-1: subscribe and take the "before" baseline first, then act and wait inside the same subscription.
             val a = port.watch { probe ->
@@ -154,9 +168,18 @@ class StepRunner(
             val end = port.now()
             results += StepResult(i, step.describe(), true, outcome.detail, end - started, met, StepTiming(started - stepStart, acted - started, waitMs, readMs, end - stepStart), a.change, outcome.openedInMs)
             if (met == false) return result(results, i, "expectation not met within ${step.expect?.timeoutMs}ms", screen = screen)
-            SystemScreens.needsUser(screen)?.let { n -> if (i < steps.lastIndex) return result(results, i + 1, "needs_user", needsUser = n, screen = screen) }
+            if (gated) {
+                SystemScreens.needsUser(screen)?.let { n -> if (i < steps.lastIndex) return result(results, i + 1, "needs_user", needsUser = n, screen = screen) }
+            }
         }
-        return result(results, null, null, screen = screen, chooser = SystemScreens.chooser(screen, appLabel), needsUser = SystemScreens.needsUser(screen))
+        return result(
+            results,
+            null,
+            null,
+            screen = screen,
+            chooser = if (gated) SystemScreens.chooser(screen, appLabel) else null,
+            needsUser = if (gated) SystemScreens.needsUser(screen) else null,
+        )
     }
 
     private class Settled(val met: Boolean?, val screen: ScreenSnapshot, val change: ChangeWait.Result?)
@@ -183,7 +206,7 @@ class StepRunner(
                 val s = timedRead()
                 if (conditionsMet(e, s) && (!port.exactExpect || e.text == null ||
                     s.elements.count { it.name == e.text && it.enabled && !it.ocr } == 1)) return Settled(true, s, null)
-                if (SystemScreens.chooser(s) != null || SystemScreens.needsUser(s) != null) return Settled(null, s, null)
+                if (gated && (SystemScreens.chooser(s) != null || SystemScreens.needsUser(s) != null)) return Settled(null, s, null)
             }
             if (stopRequested() != null) return Settled(false,timedRead(),null)
             val left = deadline - port.now()

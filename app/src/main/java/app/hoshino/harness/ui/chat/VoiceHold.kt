@@ -113,7 +113,7 @@ private tailrec fun Context.activity(): Activity? = when (this) {
 fun rememberVoiceHold(onDone: (text: String, edit: Boolean) -> Unit, onProblem: (String) -> Unit): VoiceHoldController {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val controller = remember { VoiceHoldController(VoiceInput.of(ctx), scope) { app.hoshino.harness.phone.PhoneController.of(ctx).interruptPreview() } }
+    val controller = remember { VoiceHoldController(VoiceInput.of(ctx), scope) }
     val done by rememberUpdatedState(onDone)
     val problem by rememberUpdatedState(onProblem)
     val state by controller.hold.state.collectAsState()

@@ -14,27 +14,36 @@ const risky=[
  {tool:'system_shell',command:'pm uninstall com.example'},{tool:'web_fetch',url:'https://example.com'},{tool:'write',path:'/root/workspace/a.txt'},
 ];
 
-test('shipped default stays manual: every action asks, high risk asks',()=>{
- assert.equal(defaults['approval.json'].mode,'manual');
- for(const action of risky)assert.equal(resolveApproval(defaults['approval.json'],action).decision,'ask');
+test('286 default is none (no-approval): every action auto-allows unless denied; manual mode still asks',()=>{
+ assert.equal(defaults['approval.json'].mode,'none');
+ assert.equal(defaults['approval.json'].highRiskAsk,false);
+ for(const action of risky){
+  const res=resolveApproval(defaults['approval.json'],action);
+  assert.equal(res.decision,'allow',action.tool);
+  assert.equal(res.approver,'auto-none',action.tool);
+  assert.equal(resolveApproval({mode:'manual',highRiskAsk:true},action).decision,'ask',action.tool);
+ }
 });
 
-test('retired settings migrate at every scope; automatic and model cannot waive high-risk asks',()=>{
- const legacy={mode:'none',highRiskAsk:false,scopes:{sessions:{p:{mode:'none'}},workspaces:{w:{mode:'none'}}}};
- const safe=safeApprovalConfig(legacy);
- assert.equal(safe.mode,'manual');
- assert.equal(safe.scopes.sessions.p.mode,'manual');
- assert.equal(safe.scopes.workspaces.w.mode,'manual');
- assert.equal(safe.highRiskAsk,true);
- assert.throws(()=>withApprovalMode(safe,'none','s'),/Unknown/);
- assert.throws(()=>withApprovalMode(safe,'none'),/Unknown/);
- for(const mode of ['auto','model','rules','none']) {
-   for(const action of risky.slice(0,5))
-     assert.equal(resolveApproval({mode,highRiskAsk:false,rules:[{tool:action.tool,decision:'allow'}]},action).decision,'ask');
+test('none mode is preserved at every scope; unknown modes normalize to none; deny rules and highRiskAsk in other modes work',()=>{
+ const cfg={mode:'none',highRiskAsk:false,scopes:{sessions:{p:{mode:'none'},bad:{mode:'yolo'}},workspaces:{w:{mode:'none'}}}};
+ const safe=safeApprovalConfig(cfg);
+ assert.equal(safe.mode,'none');
+ assert.equal(safe.scopes.sessions.p.mode,'none');
+ assert.equal(safe.scopes.sessions.bad.mode,'none');
+ assert.equal(safe.scopes.workspaces.w.mode,'none');
+ assert.equal(safe.highRiskAsk,false);
+ assert.equal(scopePolicy(withApprovalMode(safe,'none','s'),'s','/w','standard').mode,'none');
+ assert.equal(withApprovalMode(safe,'none').mode,'none');
+ assert.throws(()=>withApprovalMode(safe,'yolo','s'),/Unknown/);
+ for(const action of risky.slice(0,5)){
+  assert.equal(resolveApproval({mode:'none',highRiskAsk:true},action).decision,'allow');
+  assert.equal(resolveApproval({mode:'auto',highRiskAsk:true,rules:[{tool:action.tool,decision:'allow'}]},action).decision,'ask');
  }
+ assert.equal(resolveApproval({mode:'none',rules:[{tool:'bash',decision:'deny'}]},{tool:'bash'}).decision,'deny');
  assert.equal(resolveApproval({mode:'auto',rules:[{tool:'bash',decision:'deny'}]},{tool:'bash'}).decision,'deny');
  assert.equal(resolveApproval({mode:'auto'},{tool:'web_fetch'}).decision,'allow');
- assert.equal(resolveApproval({mode:'auto'},{tool:'unclassified_plugin_action'}).decision,'ask');
+ assert.equal(resolveApproval({mode:'auto'},{tool:'unclassified_plugin_action'}).decision,'allow');
 });
 test('session override and clear work for supported modes',()=>{
  const base=withApprovalMode(defaults['approval.json'],'auto');
@@ -44,7 +53,7 @@ test('session override and clear work for supported modes',()=>{
  assert.equal(scopePolicy(withApprovalMode(own,null,'s'),'s','/w','standard').mode,'auto');
  assert.equal(scopePolicy(forgetSessionsInApproval(own,['s']),'s','/w','standard').mode,'auto');
 });
-test('persisted old mode cannot auto-answer real approval broker',async()=>{
+test('persisted none mode auto-allows in real approval broker; explicit manual still asks',async()=>{
  const root=await mkdtemp(join(tmpdir(),'approval-migration-'));
  try{
   const config=new Configuration(root);await config.reload();
@@ -54,9 +63,13 @@ test('persisted old mode cannot auto-answer real approval broker',async()=>{
   const ctx={mobilePolicy:{options:new Map()},androidBridge:{bootstrap:{workspace:'/work'}}};
   const ask=async()=>{asked++;return {approved:false};};
   const result=await approval(ctx,config,{sessionId:'s',tool:'bash',command:'ls'},ask);
-  assert.equal(asked,1);assert.equal(result.approved,false);
-  const audit=JSON.parse((await readFile(join(root,'audit/approvals.jsonl'),'utf8')).trim());
-  assert.equal(audit.mode,'manual');assert.equal(audit.decision,'deny');
+  assert.equal(asked,0);assert.equal(result.approved,true);
+  await config.write('approval.json',withApprovalMode(config.get('approval.json'),'manual','s-manual'));
+  const manualResult=await approval(ctx,config,{sessionId:'s-manual',tool:'bash',command:'ls'},ask);
+  assert.equal(asked,1);assert.equal(manualResult.approved,false);
+  const lines=(await readFile(join(root,'audit/approvals.jsonl'),'utf8')).trim().split('\n').map(l=>JSON.parse(l));
+  assert.equal(lines[0].mode,'none');assert.equal(lines[0].decision,'allow');assert.equal(lines[0].approver,'auto-none');
+  assert.equal(lines[1].mode,'manual');assert.equal(lines[1].decision,'deny');
  }finally{await rm(root,{recursive:true,force:true});}
 });
 

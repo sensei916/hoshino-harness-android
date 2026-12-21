@@ -272,7 +272,9 @@ fun ChatScreen(
     fun pickTier(t: PermissionTier) {
         showTier = false
         if (t == PermissionTier.FullAccess && tier != PermissionTier.FullAccess) {
-            showRisk = true
+            if (!app.hoshino.harness.core.ApprovalModeRules.fullAccessNeedsRiskDialog(approval)) {
+                if (SystemAccess.authorized(systemAccess)) vm.setTier(PermissionTier.FullAccess) else showShizuku = true
+            } else showRisk = true
         } else vm.setTier(t)
     }
 

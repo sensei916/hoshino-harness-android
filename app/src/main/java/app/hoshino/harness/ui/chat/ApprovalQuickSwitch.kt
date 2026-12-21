@@ -40,7 +40,7 @@ import app.hoshino.harness.ui.theme.HoshinoTheme
 @Composable
 fun ApprovalPill(state: ApprovalState, onClick: () -> Unit) {
     Pill(
-        "审批 · ${state.effective.label}",
+        if (state.noApproval) "无审批" else "审批 · ${state.effective.label}",
         icon = HIcons.Shield,
         trailing = HIcons.ChevronDown,
         onClick = onClick,

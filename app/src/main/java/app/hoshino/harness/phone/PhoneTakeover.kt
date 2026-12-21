@@ -22,7 +22,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** Manual handoff stays on the virtual display. Prior observation authority is revoked. */
+/** Manual handoff when explicitly requested: user may handle on the virtual display or move to the main screen. */
 class PhoneTakeover private constructor(private val context: Context) {
     data class Pending(val sessionId: String, val reason: String, val taskId: Int, val movedToMain: Boolean = false) {
         val acceptsInput: Boolean get() = !movedToMain
@@ -59,8 +59,16 @@ class PhoneTakeover private constructor(private val context: Context) {
                 withTimeoutOrNull(TIMEOUT_MS) {
                     while (true) {
                         val choice = choices.receive()
-                        if (_pending.value == null) break
-                        if (choice != Choice.Take) {
+                        val p = _pending.value ?: break
+                        if (choice == Choice.Take) {
+                            input.withLock {
+                                if (!p.movedToMain) {
+                                    val moved = runCatching { shell.moveTask(taskId, Display.DEFAULT_DISPLAY) }.getOrDefault(false)
+                                    _pending.value = p.copy(movedToMain = moved)
+                                    PhoneNotifier.takeover(context, sessionId, reason, moved = moved)
+                                }
+                            }
+                        } else {
                             result = when (choice) {
                                 Choice.Done -> "done"
                                 Choice.Stop -> "stopped"
@@ -73,6 +81,9 @@ class PhoneTakeover private constructor(private val context: Context) {
             } finally {
                 withContext(NonCancellable) {
                     input.withLock {
+                        if (_pending.value?.movedToMain == true && !runCatching { shell.moveTask(taskId, display) }.getOrDefault(false) && result == "done") {
+                            result = "return_failed"
+                        }
                         _pending.value = null
                         answer = null
                         choices.close()
@@ -83,6 +94,7 @@ class PhoneTakeover private constructor(private val context: Context) {
             }
             val out = JSONObject().put("ok", result == "done").put("result", result)
             if (result == "skipped") out.put("note", "the user skipped this step: it is NOT done")
+            controller.reread(sessionId)?.let { out.put("screen", it.optString("screen")).put("app", it.opt("app")) }
             return out
         } finally { queue.unlock() }
     }
@@ -134,6 +146,7 @@ object PhoneNotifier {
 
     fun takeover(context: Context, sessionId: String, reason: String, moved: Boolean) {
         val b = builder(context, if (moved) "已把 App 挪到主屏 · 处理好后点「处理好了」" else "Hoshino 需要你处理一步", reason.ifBlank { "这一步需要你亲手完成" }).setOngoing(true)
+        if (!moved) b.addAction(action(context, "我来处理", PhoneTakeover.Choice.Take))
         b.addAction(action(context, "处理好了", PhoneTakeover.Choice.Done)).addAction(action(context, "跳过", PhoneTakeover.Choice.Skip))
         runCatching { manager(context).notify(TAKEOVER_ID, b.build()) }
     }

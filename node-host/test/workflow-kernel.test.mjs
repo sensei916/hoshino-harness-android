@@ -143,6 +143,7 @@ test('original DSH composes REST, MCP structured output, local filesystem and na
   await post('/mobile/control',{action:'m2',request:{operation:'connectors',op:'reload'}});
   await post('/mobile/control',{action:'m2',request:{operation:'mcp',op:'reload'}});
   const {sessionId}=await rpc('session/create',{cwd:workspace});
+  await post('/mobile/control',{action:'m2',request:{operation:'approval-mode',sessionId,scope:'session',mode:'manual'}});
   await rpc('session/selectModel',{sessionId,provider:'compat',model:'gemini-fixture'});
   ws=new WebSocket(base.replace('http','ws')+'/api/remote.mux',{headers:{Cookie:cookie}});
   await once(ws,'open');

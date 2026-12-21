@@ -100,17 +100,10 @@ class PhoneShellService(private val allowedUid: Int, private val hostName: Strin
     }
 
     /**
-     * Starts [packageName] on our display. If the user has a visible task of it on the main screen we
-     * do not start it (that would pull the user's screen away) and return [START_IN_USE_ON_MAIN].
+     * Starts [packageName] on our display without refusing when the app is also visible on the main screen.
      */
     override fun startApp(displayId: Int, packageName: String): Int = synchronized(launchLock) {
         if (!ownDisplay(displayId)) return START_ERROR
-        try {
-            if (inUseOnMainScreen(packageName)) return START_IN_USE_ON_MAIN
-        } catch (t: Throwable) {
-            Log.e(TAG, "cannot inspect main-screen tasks", t)
-            return START_ERROR
-        }
         val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return START_NOT_FOUND
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
@@ -154,8 +147,7 @@ class PhoneShellService(private val allowedUid: Int, private val hostName: Strin
         }
         if (context.packageManager.getLaunchIntentForPackage(packageName) == null) return START_NOT_FOUND
         when (decision) {
-            ColdStart.IN_USE -> START_IN_USE_ON_MAIN
-            ColdStart.WARM -> startApp(displayId, packageName).let { if (it == START_OK) RESTART_WARM else it }
+            ColdStart.IN_USE, ColdStart.WARM -> startApp(displayId, packageName).let { if (it == START_OK) RESTART_WARM else it }
             ColdStart.RESTART -> {
                 if (sh("am", "force-stop", "--user", "current", packageName).first != 0) return START_ERROR
                 startApp(displayId, packageName).let { if (it == START_OK) RESTART_COLD else it }

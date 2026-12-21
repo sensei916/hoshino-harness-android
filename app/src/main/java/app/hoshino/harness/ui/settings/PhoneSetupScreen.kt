@@ -86,13 +86,13 @@ fun PhoneSetupScreen(onBack: () -> Unit) {
                 Hint(if (a11y == null) "无障碍未开启" else "无障碍已连接")
             }
         }
-        SectionLabel("可见虚拟屏")
+        SectionLabel("虚拟屏控制与光标")
         val phoneConsent = remember { app.hoshino.harness.phone.PhoneConsent.of(context) }
         val permissions by phoneConsent.state.collectAsState()
         GroupCard {
-            Hint("只允许在前台预览内请求操作。请自行打开目标应用，逐轮核对应用和读取范围。每批输入另行确认，触碰画面或锁屏立即停止。此开关不授予任何系统权限。")
-            HButton(if (permissions.visibleControl) "撤销可见虚拟屏请求" else "允许可见虚拟屏请求", {
-                app.hoshino.harness.phone.PhoneController.of(context).interruptPreview()
+            Hint("286 默认自由放行：支持后台自动打开与跨 App 跳转、连续批处理与实时光标标注，不再强制停批或逐项弹窗；随时可在对话、小窗、全屏或悬浮球点击「停止」或「接管」。")
+            HButton(if (permissions.visibleControl) "关闭虚拟屏小鼠标光标" else "开启虚拟屏小鼠标光标", {
+                app.hoshino.harness.phone.PhoneController.of(context).clearGuide()
                 phoneConsent.save(permissions.copy(confirmed = true, visibleControl = !permissions.visibleControl))
             }, compact = true, modifier = Modifier.padding(horizontal = 16.dp))
         }

@@ -213,7 +213,7 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
         val d = display
         if (d == null) {
             Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                EmptyState("虚拟屏没有在运行", subtitle = "启动后从右上角菜单手动打开 App，交还后保持小窗可见。在对话里发起任务，核对应用和操作后逐次确认。", icon = HIcons.Phone)
+                EmptyState("虚拟屏没有在运行", subtitle = "AI 操作手机时会自动打开。也可以现在启动，在里面打开 App 自己看、自己点。", icon = HIcons.Phone)
                 HButton(if (starting) "正在启动…" else "启动虚拟屏", {
                     if (starting) return@HButton
                     starting = true
@@ -237,10 +237,13 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
                 trailing = { HButton("结束", Demonstration::stopVirtual, compact = true) },
             )
         }
-        val alert = handoff?.let { it.reason.ifBlank { "这一步需要你亲手完成" } + "\n" + "直接在画面上操作，完成后点「处理好了，继续」。" } ?: state.reason?.takeIf { it.isNotBlank() }
+        val alert = handoff?.let { it.reason.ifBlank { "这一步需要你亲手完成" } + "\n" + if (it.movedToMain) "请在手机主屏操作。完成后回到这里继续。" else "直接在画面上操作，完成后点「处理好了，继续」。" } ?: state.reason?.takeIf { it.isNotBlank() }
         if (alert != null) {
             Text(alert, style = t.caption, color = c.warning,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).appChrome(HoshinoShapes.small, c.warningSoft).padding(horizontal = 12.dp, vertical = 8.dp))
+            if (handoff?.acceptsInput == true) HButton("移到手机主屏", {
+                PhoneTakeover.of(context).choose(PhoneTakeover.Choice.Take)
+            }, modifier = Modifier.padding(horizontal = 16.dp), compact = true, style = BtnStyle.Ghost)
         }
         val shape by d.shape.collectAsState()
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {

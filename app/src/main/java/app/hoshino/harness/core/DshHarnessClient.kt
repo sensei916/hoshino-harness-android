@@ -180,7 +180,7 @@ class DshHarnessClient internal constructor(
     override val preferredSessionId:String? get()=metadata.getString("last-active-session",null)?.takeIf { id ->
         groupDirectory.owned.value?.let { id !in it } == true && id !in deletedIds.value
     }
-    private fun activateSessionInternal(sessionId:String) { if (activeSession != sessionId) phoneControl.interruptPreview()
+    private fun activateSessionInternal(sessionId:String) {
         activeSession=sessionId;metadata.edit().putString("last-active-session",sessionId).apply();if(runtime.state.value.phase=="已连接")scope.launch{runCatching{api().follow(sessionId)}} else showOfflineHistory(sessionId) }
     /**
      * m2.22：内核还没连上时打开任意会话，直接读磁盘上的 dsh 会话日志（只读）显示历史，不等内核。连上后 follow 的快照按 seq 去重。
@@ -214,7 +214,7 @@ class DshHarnessClient internal constructor(
             catch(failure: Exception) { runtime.diagnostic("mapping: ${failure.javaClass.simpleName}") }
         } }
         scope.launch { runtime.state.map { it.phase }.distinctUntilChanged().collect { if(it!="已连接") {
-            phoneControl.interruptPreview();workspaceDav.stop();liveApprovalTurns.clear();liveCardCalls.reset();approvals.values.forEach { pending -> pending.complete(ApprovalDecision.Deny) }
+            phoneControl.clearGuide();workspaceDav.stop();liveApprovalTurns.clear();liveCardCalls.reset();approvals.values.forEach { pending -> pending.complete(ApprovalDecision.Deny) }
         }; if(it=="已连接")runCatching { flushOutbox();refreshSessions();runtime.markStage("synced");scope.launch{runCatching{refreshControl();resumeInterrupted()}} }.onFailure { runtime.diagnostic("sessions: ${it.javaClass.simpleName}") } } }
     }
     fun startKernel(){if(runtime.state.value.phase in setOf("未连接","崩溃"))purgeDeleted();runtime.start()}
@@ -229,7 +229,7 @@ class DshHarnessClient internal constructor(
         val saved=JSONObject(record.readText());val proc=java.io.File("/proc/${saved.getInt("pid")}");if(!proc.isDirectory)return false
         val stat=java.io.File(proc,"stat").readText();stat.substring(stat.lastIndexOf(')')+2).split(' ')[19]==saved.optString("startTicks")&&java.io.File(proc,"cmdline").readText().contains("node-host")
     }.getOrDefault(false)
-    fun stopKernel() { phoneControl.interruptPreview(); liveCardCalls.reset();workspaceDav.stop(); approvals.values.forEach { it.complete(ApprovalDecision.Deny) };systemShell.close();runtime.stop() }
+    fun stopKernel() { phoneControl.clearGuide(); liveCardCalls.reset();workspaceDav.stop(); approvals.values.forEach { it.complete(ApprovalDecision.Deny) };systemShell.close();runtime.stop() }
     suspend fun closeForRestore(){stopKernel();runtime.stopAndWait()}
     fun disposeAfterRestore(){scope.cancel()}
     override suspend fun restartKernel() {
@@ -312,14 +312,7 @@ class DshHarnessClient internal constructor(
                 publish(HarnessEvent.QuestionAsked(sid,id,"需要你的输入",body.getString("question"),(0 until options.length()).map{QuestionOption(it.toString(),options.getString(it))},true));M2Notifications.question(context,sid,id,body.getString("question"))
                 return try{val value=withTimeout(290000){answer.await()};publish(HarnessEvent.QuestionAnswered(sid,id,value));JSONObject().put("answer",value)}finally{questions.remove(id);M2Notifications.dismiss(context,id)}
             }
-            "phone" -> {
-                val sid = body.optString("sessionId")
-                val number = liveApprovalTurns[sid]
-                return phoneControl.handle(body, number) {
-                    number != null && sid == activeSession && liveApprovalTurns[sid] == number &&
-                        currentTurn.containsKey(sid) && unlockedForApproval(context)
-                }
-            }
+            "phone" -> return phoneControl.handle(body.put("sessionId",body.optString("sessionId").ifEmpty{activeSession}))
             "app-knowledge" -> return app.hoshino.harness.phone.AppKnowledge.handle(context,body)
             "notifications" -> return app.hoshino.harness.phone.AgentNotifications.handle(context,body)
             "data" -> return app.hoshino.harness.phone.AgentData.handle(context,body)
@@ -383,6 +376,9 @@ class DshHarnessClient internal constructor(
     private suspend fun requestApproval(body: JSONObject, forceOneShot: Boolean = false, explicitTitle:String="调音变更确认"): JSONObject {
         val session=body.optString("sessionId").ifEmpty { activeSession }
         check(session.isNotEmpty())
+        if (!forceOneShot && ApprovalModeRules.autoAnswer(approvalStates.value[session]) != null) {
+            return JSONObject().put("approved", true).put("remember", false)
+        }
         // Explicit audio delegation is separate from the generic session approval mode.
         val id=UUID.randomUUID().toString();val decision=CompletableDeferred<ApprovalDecision>()
         val network=body.optString("kind")=="network"
@@ -500,9 +496,7 @@ class DshHarnessClient internal constructor(
                 if (metadata.getBoolean("squad:$sid",false) &&
                     !squadBoundaries.getOrPut(sid) { SquadTurnBoundary() }.start(seq,data)) return
                 // This is dsh's actual numeric turn identity (NOT the session, sequence number or timestamp).
-                if (!replay) (data.opt("turn") as? Number)?.toLong()?.takeIf { it >= 0 }?.let { liveApprovalTurns[sid]=it;liveCardCalls.start(sid,it)
-                    if (sid == activeSession && !metadata.getBoolean("squad:$sid", false)) phoneControl.startTurn(sid,it)
-                 }
+                if (!replay) (data.opt("turn") as? Number)?.toLong()?.takeIf { it >= 0 }?.let { liveApprovalTurns[sid]=it;liveCardCalls.start(sid,it) }
                 attemptText.remove(sid)
                 if (!replay) M2SafeMode.recordRunningMemory(context)
                 val at = recordedAt ?: System.currentTimeMillis()
@@ -517,7 +511,7 @@ class DshHarnessClient internal constructor(
                 // reconnect snapshot must never be attributed to the currently active turn.
                 val ownedId = if (squad) squadBoundaries[sid]?.end(seq,data) ?: return else null
                 if (!replay) (data.opt("turn") as? Number)?.toLong()?.takeIf { it >= 0 }?.let {
-                    if (liveApprovalTurns.remove(sid,it)) phoneControl.endTurn(sid);liveCardCalls.end(sid,it); M2Notifications.ledger.revokeSession(sid,it)
+                    liveApprovalTurns.remove(sid,it);liveCardCalls.end(sid,it); M2Notifications.ledger.revokeSession(sid,it)
                 }
                 if(!replay)metadata.edit().remove("pending:$sid").apply()
                 val turnId = ownedId?.also { currentTurn.remove(sid,it) } ?: currentTurn.remove(sid) ?: id
@@ -720,7 +714,6 @@ class DshHarnessClient internal constructor(
         metadata.edit().putString("workspace:$sessionId", "ws-default").putString("preset:$sessionId", "standard")
             .putString("tier:$sessionId", PermissionTier.WorkspaceWrite.key).apply()
         client.follow(sessionId)
-        setApprovalMode(sessionId, ApprovalMode.Manual, ApprovalScope.Session)
         if (!found) renameSession(sessionId, "触发器 · ${rule.name}")
         val attached=control("custom-ai",JSONObject().put("op","for_trigger").put("triggerId",rule.id)).optJSONObject("profile")
         val scheduledProfile=attached?.let{control("custom-ai",JSONObject().put("op","bind").put("id",it.getString("id")).put("sessionId",sessionId).put("background",true)).getJSONObject("profile")}

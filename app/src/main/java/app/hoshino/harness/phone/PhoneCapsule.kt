@@ -867,7 +867,8 @@ object PhoneCapsule {
             // Only the most urgent thing gets buttons (CU4): takeover, then approval, then question.
             // m2.25：一块浅底的「请你决定」区：一行说明 + 一排胶囊，第一个是主操作（实色），其余浅填充。
             if (takeover != null) {
-                decision("这一步要你来：" + takeover.reason.ifBlank { "请在 App 里完成" }, listOf(
+                decision("这一步要你来：" + takeover.reason.ifBlank { "请在 App 里完成" }, listOfNotNull(
+                    if (!takeover.movedToMain) "我来处理" to { PhoneTakeover.of(ctx).choose(PhoneTakeover.Choice.Take) } else null,
                     "跳过" to { PhoneTakeover.of(ctx).choose(PhoneTakeover.Choice.Skip) },
                 ))
             } else approvals.value.firstOrNull()?.let { a ->
@@ -1096,7 +1097,6 @@ object PhoneCapsule {
                 val disp = controller.display.value
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        controller.interruptPreview()
                         pinching = false
                         stroking = false
                         val hit = disp?.let { transform(it).toDisplay(e.x, e.y) }

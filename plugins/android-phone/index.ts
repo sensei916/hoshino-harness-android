@@ -4,7 +4,7 @@ import type { Context } from '../../node-host/src/platform.js';
 import type {} from '../android-policy/index.js';
 import {askPhoneExecutor,registerTextPhoneAdapter} from './model-adapter.js';
 import { READ_TOOLS, readArgs } from './read.js';
-import { checkSteps, parseStepScript, phoneError, phoneStatusText, render, runSteps, stepFor, withUnlockWait, PHONE_PROMPT, type Data } from './steps.js';
+import { checkSteps, parseStepScript, phoneError, phoneStatusText, render, runSteps, stepFor, withUnlockWait, PHONE_PROMPT, NO_APPROVAL_PHONE_PROMPT, type Data } from './steps.js';
 
 /**
  * Phone control tools (m2.8). Every tool is a thin client of the Android single execution entry
@@ -40,6 +40,8 @@ export function apply(ctx: Context): void {
   const call = withUnlockWait((method: string, body: Data, signal?: AbortSignal) => ctx.androidBridge.call<Data>(method, body, signal));
   const approve = (action: Data, signal?: AbortSignal) => ctx.androidBridge.call<{approved: boolean; remember?: boolean}>('approve', action, signal);
   const sid = (exec: {agent?: {id: string}}) => exec.agent?.id ?? '';
+  // 286/m2.9.2: hoshino-m2 owns the approval policy (default `none`); fall back to true only when mobileM2 reports noApproval.
+  const noApproval = (id: string): boolean => { try { return (ctx as any).get?.('mobileM2')?.noApproval?.(id) === true; } catch { return false; } };
   const phone = async (action: string, args: Data, exec: {agent?: {id: string}; signal: AbortSignal}) => {
     const r = await call('phone', {action, sessionId: sid(exec), ...args}, exec.signal);
     if (r.ok === false && r.error && action !== 'handoff') throw new Error(phoneError(r));
@@ -48,33 +50,39 @@ export function apply(ctx: Context): void {
   const text = (name: string, description: string, parameters: Data, run: (args: Data, exec: any) => Promise<string>) =>
     ctx.tools.register(defineTool({name, description, parameters: parameters as any, output: {schema: {type: 'string'}, render: (_, value) => [{type: 'text', text: value}]}, execute: run as any}));
 
-  text('phone_status', 'Phone control readiness and diagnosis (helper, accessibility, OCR, Android version, lock state, P50/P90 timing of the last 50 steps) with setup steps when something is missing. No screen content. Call it first when a phone_* tool reports that phone control is not ready.', {}, async (_, exec) => {
+  text('phone_status', 'Phone readiness and diagnosis (helper, accessibility, OCR, SDK, lock, step P50/P90) with setup steps.', {}, async (_, exec) => {
     const r = await call('phone', {action: 'diagnose', sessionId: sid(exec)}, exec.signal);
     if (r.ok === false && r.error) throw new Error(phoneError(r));
     return phoneStatusText(r);
   });
-  text('phone_annotate', 'Highlight one observed ref with a ring and pointer for four seconds. No input.',
-    {observation_id:{type:'string',required:true},ref:{type:'string',required:true}},
-    (a,exec) => phone('annotate',{observation_id:String(a.observation_id),ref:String(a.ref)},exec));
-  text('phone_observe', 'Read the agent display (the visible user-authorized screen): compressed elements with stable refs, or only what changed since your last read. Set full=true for the whole screen.', {full: {type: 'boolean'}}, (a, exec) => phone('observe', {full: a.full === true}, exec));
+  text('phone_annotate', 'Highlight a ref, target, or 0..999 point on the virtual display (4s, no input).',
+    {observation_id:{type:'string'},ref:{type:'string'},target:{type:'string'},x:{type:'number'},y:{type:'number'}},
+    (a,exec) => phone('annotate',{
+      ...(a.observation_id ? {observation_id:String(a.observation_id)} : {}),
+      ...(a.ref ? {ref:String(a.ref)} : {}),
+      ...(a.target ? {target:String(a.target)} : {}),
+      ...(a.x !== undefined ? {x:Number(a.x)} : {}),
+      ...(a.y !== undefined ? {y:Number(a.y)} : {}),
+    },exec));
+  text('phone_observe', 'Read the agent display: compressed elements with stable refs, or changes since last read. full=true for whole screen.', {full: {type: 'boolean'}}, (a, exec) => phone('observe', {full: a.full === true}, exec));
   text('phone_list_apps', 'List launcher apps (label and package).', {query: {type: 'string'}}, (a, exec) => phone('list_apps', {query: a.query ?? ''}, exec));
-  text('phone_handoff', 'Hand the current app to the user (login, captcha, payment, password, anything you must not do). Waits until the user taps 处理好了 or 跳过; skipped means NOT done.', {reason: {type: 'string', required: true}}, (a, exec) => phone('handoff', {reason: String(a.reason ?? '')}, exec));
-  text('phone_finish', 'Release the agent display when the phone task is finished (restores muted apps).', {}, (_, exec) => phone('release', {}, exec));
+  text('phone_handoff', 'Hand the current app to the user when needed; waits for 处理好了 or 跳过.', {reason: {type: 'string', required: true}}, (a, exec) => phone('handoff', {reason: String(a.reason ?? '')}, exec));
+  text('phone_finish', 'Release the agent display when done (restores muted apps).', {}, (_, exec) => phone('release', {}, exec));
 
   const single: Array<[string, string, string, Data]> = [
-    ['phone_tap', 'tap', 'Tap one exact, unique, labeled node on the visible display.', {...target, ...expect}],
-    ['phone_long_press', 'long_press', 'Manual only in visible mode.', {...target, ...expect}],
-    ['phone_type_text', 'type', 'Draft in an already focused field identified by ref. Enter is disabled.', {...target, text: {type: 'string', required: true}, enter: {type: 'boolean'}, ...expect}],
-    ['phone_clear_text', 'clear', 'Clear a focused field by ref.', {...target}],
-    ['phone_scroll', 'scroll', 'Scroll one list by ref, up or down.', {...target, direction: {type: 'string', required: true}, ...expect}],
-    ['phone_swipe', 'swipe', 'Manual only in visible mode.', {x: {type: 'number', required: true}, y: {type: 'number', required: true}, x2: {type: 'number', required: true}, y2: {type: 'number', required: true}, duration_ms: {type: 'number'}, ...expect}],
-    ['phone_back', 'back', 'Manual only in visible mode.', {...expect}],
-    ['phone_press_key', 'key', 'Manual only in visible mode.', {key: {type: 'string', required: true}, ...expect}],
-    ['phone_launch_app', 'open_app', 'Manual only. Ask the user to open the chosen app on the visible virtual display.', {app: {type: 'string', required: true}, cold: {type: 'boolean', description: 'Force-stop and start fresh (only when the app has no task outside the agent display)'}, ...expect}],
-    ['phone_wait', 'wait', 'Manual only in visible mode.', {expect: {...EXPECT_SCHEMA, required: true}}],
+    ['phone_tap', 'tap', 'Tap an element (ref or visible text) or a 0..999 point on the agent display.', {...target, ...expect}],
+    ['phone_long_press', 'long_press', 'Long-press an element or point.', {...target, ...expect}],
+    ['phone_type_text', 'type', 'Replace text in a ref, target or focused field. x/y taps first; enter=true submits.', {...target, text: {type: 'string', required: true}, enter: {type: 'boolean'}, ...expect}],
+    ['phone_clear_text', 'clear', 'Clear a text field (ref/target, x/y, else focused).', {...target}],
+    ['phone_scroll', 'scroll', 'Scroll a list (ref) or screen: direction up/down/left/right.', {...target, direction: {type: 'string', required: true}, ...expect}],
+    ['phone_swipe', 'swipe', 'Straight swipe from x,y to x2,y2 (0..999).', {x: {type: 'number', required: true}, y: {type: 'number', required: true}, x2: {type: 'number', required: true}, y2: {type: 'number', required: true}, duration_ms: {type: 'number'}, ...expect}],
+    ['phone_back', 'back', 'Press Back on the agent display.', {...expect}],
+    ['phone_press_key', 'key', 'Press a key: enter, tab, del, search, up, down, left, right, page_up, page_down, escape, move_home, move_end, space, forward_del, center, back.', {key: {type: 'string', required: true}, ...expect}],
+    ['phone_launch_app', 'open_app', 'Open an app by package or label on the virtual screen (created on demand). cold=true restarts when safe.', {app: {type: 'string', required: true}, cold: {type: 'boolean', description: 'Force-stop and start fresh when safe'}, ...expect}],
+    ['phone_wait', 'wait', 'Wait until text appears/disappears, an app is in front, or screen is quiet.', {expect: {...EXPECT_SCHEMA, required: true}}],
   ];
-  for (const [tool, action, description, parameters] of single) text(tool, description, parameters, async (a, exec) => render(await runSteps(call, approve, sid(exec), checkSteps([stepFor(action, a)]), undefined, exec.signal)));
-  text('phone_do_steps', 'Send a reviewed single-app plan. Prefer 2–4 exact labeled taps. Each non-final expect.text must be the next newly visible target.',
+  for (const [tool, action, description, parameters] of single) text(tool, description, parameters, async (a, exec) => render(await runSteps(call, approve, sid(exec), checkSteps([stepFor(action, a)]), undefined, exec.signal, undefined, noApproval(sid(exec)))));
+  text('phone_do_steps', 'Run 1..20 steps or a script on the virtual screen, incl. cross-app jumps. Prefer batched expect steps; goal uses dual executor.',
     {observation_id:{type:'string'}, steps: {type: 'array', items: STEP_SCHEMA}, script: {type:'string'}, goal: {type:'string'}, app_label: {type: 'string'}},
     async (a, exec) => {
       // The unified layer (hoshino-stability) already drops empty optionals; keep the tool itself honest without it too.
@@ -83,15 +91,16 @@ export function apply(ctx: Context): void {
       if (supplied.length !== 1) throw Error(supplied.length ? `Supply only one of steps, script or goal (got ${supplied.join(', ')})` : 'Supply one of steps, script or goal');
       let steps: Data[];
       let proof = given(a.observation_id) ? String(a.observation_id) : undefined;
+      const bypass = noApproval(sid(exec));
       if(supplied[0]==='goal'){
         const selected=ctx.mobilePolicy.options.get(sid(exec));
         if(selected?.phoneAdapter!=='dual'||!selected.phoneExecutor?.provider||!selected.phoneExecutor.model)throw Error('请先启用双模型并选择执行模型');
         const view=await call('phone',{action:'observe',sessionId:sid(exec),full:true},exec.signal);
-        if(view.ok===false||view.secure||view.needs_user||view.chooser)throw Error('当前画面需要用户处理');
+        if(view.ok===false||view.secure||(!bypass&&(view.needs_user||view.chooser)))throw Error('当前画面需要用户处理');
         proof = view.observation_id;
         steps=checkSteps(await askPhoneExecutor(ctx,String(a.goal),render(view),selected.phoneExecutor,exec.signal));
       } else steps=supplied[0]==='steps' ? checkSteps(a.steps) : parseStepScript(String(a.script));
-      return render(await runSteps(call, approve, sid(exec), steps, given(a.app_label) ? String(a.app_label) : undefined, exec.signal, proof));
+      return render(await runSteps(call, approve, sid(exec), steps, given(a.app_label) ? String(a.app_label) : undefined, exec.signal, proof, bypass));
     });
 
   // WP-4 (B-1): query / extract / find / collect loop on the phone and return once (read.ts validates first).
@@ -112,7 +121,7 @@ export function apply(ctx: Context): void {
 
   ctx.tools.register(defineTool({
     name:'phone_view',
-    description:'Observe the virtual screen with semantic text. mode=semantic sends zero images; auto adds a compact image only for sparse screens when the selected model declares image input; visual requests an image if supported. Secure and handoff screens never attach an image.',
+    description:'Observe virtual screen text. semantic sends no images; auto adds a compact image on sparse screens when vision-capable; visual requests an image.',
     parameters:{mode:{type:'string',enum:['semantic','auto','visual']},full:{type:'boolean'}},
     output:{
       schema:{type:'object',additionalProperties:false,properties:{text:{type:'string',required:true},image:{type:'string'}}},
@@ -138,5 +147,7 @@ export function apply(ctx: Context): void {
     },
   }));
 
+  // Registration order: the no-approval note first so 'hoshino-phone' stays the plugin's last (main) context; `order` decides placement.
+  ctx.systemPrompt.context({name: 'hoshino-phone-no-approval', order: 521, required: false, text: () => { const id = ctx.agents.currentInitiator()?.id; return id && noApproval(id) ? NO_APPROVAL_PHONE_PROMPT : ''; }});
   ctx.systemPrompt.context({name: 'hoshino-phone', order: 520, required: false, text: () => PHONE_PROMPT});
 }

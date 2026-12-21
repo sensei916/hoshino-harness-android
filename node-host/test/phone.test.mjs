@@ -73,13 +73,14 @@ import {approval} from '../dist/plugins/hoshino-m2/approval.js';
 
 const irreversible = {sessionId: 's', tool: PHONE_IRREVERSIBLE_TOOL, command: 'send: tap "发送" @ com.tencent.mm', arguments: {step: 'type e3 text(5 chars)', action: 'send', matched: '发送', app: 'com.tencent.mm', once: true}};
 
-test('irreversible phone steps: always requires confirmation regardless of mode', () => {
+test('irreversible phone steps: none auto-allows and audits; manual/auto with highRiskAsk still ask', () => {
   assert.equal(resolveApproval({mode: 'manual', highRiskAsk: true}, irreversible).decision, 'ask');
   assert.equal(resolveApproval({mode: 'auto', highRiskAsk: true}, irreversible).decision, 'ask');
   assert.equal(resolveApproval({mode: 'rules', highRiskAsk: true, rules: [{tool: PHONE_IRREVERSIBLE_TOOL, decision: 'allow'}]}, irreversible).decision, 'ask');
-  assert.equal(resolveApproval({mode: 'auto', highRiskAsk: false}, irreversible).decision, 'ask');
+  assert.equal(resolveApproval({mode: 'auto', highRiskAsk: false}, irreversible).decision, 'allow');
   const none = resolveApproval({mode: 'none', highRiskAsk: true}, irreversible);
-  assert.equal(none.decision, 'ask');
+  assert.equal(none.decision, 'allow');
+  assert.equal(none.approver, 'auto-none');
   // An explicit deny still blocks an irreversible step.
   assert.equal(resolveApproval({mode: 'none', rules: [{tool: PHONE_IRREVERSIBLE_TOOL, decision: 'deny'}]}, irreversible).decision, 'deny');
   // Audit label carries kind and package only, never the step text or matched words.
@@ -87,14 +88,15 @@ test('irreversible phone steps: always requires confirmation regardless of mode'
   assert.equal(riskOf({tool: 'bash'}), undefined);
 });
 
-test('automatic settings still prompt exactly once; payment goes to the user', async () => {
+test('no-approval mode runs without prompts; explicit manual/highRiskAsk still prompts once', async () => {
   const root = await mkdtemp(join(tmpdir(), 'hh-phone-none-'));
   try {
     const config = new Configuration(root); await config.reload();
-    await config.write('approval.json', withApprovalMode(config.get('approval.json'), 'auto', 's'));
+    await config.write('approval.json', withApprovalMode(config.get('approval.json'), 'manual', 's-manual'));
+    await config.write('approval.json', withApprovalMode(config.get('approval.json'), 'none', 's'));
     const ctx = {mobilePolicy: {options: new Map()}, androidBridge: {bootstrap: {workspace: '/work'}}};
     let cards = 0;
-    const approve = (action) => approval(ctx, config, action, async () => { cards++; return {approved: cards === 1}; });
+    const approve = (action) => approval(ctx, config, action, async () => { cards++; return {approved: false}; });
     let round = 0;
     const {calls, call} = fakePhone((method, body) => {
       if (body.action === 'grant') return {ok: true};
@@ -102,21 +104,17 @@ test('automatic settings still prompt exactly once; payment goes to the user', a
       if (round === 1) return {ok: false, results: [], pending: {index: 0, step: 'tap "发送"', action: 'send', matched: '发送', fingerprint: fp, app: 'com.tencent.mm'}};
       return {ok: true, completed: true, results: [{index: 0, step: 'tap "发送"', ok: true}]};
     });
-    const r = await runSteps(call, approve, 's', checkSteps([{action: 'tap', target: '发送'}]));
-    assert.equal(r.completed, true); assert.equal(cards, 1);
+    const r = await runSteps(call, approve, 's', checkSteps([{action: 'tap', target: '发送'}]), undefined, undefined, undefined, true);
+    assert.equal(r.completed, true); assert.equal(cards, 0);
+    assert.equal(calls[0].body.no_approval, true);
     assert.equal(calls.filter(c => c.body.action === 'grant').length, 1);
     const audit = (await readFile(join(root, 'audit/approvals.jsonl'), 'utf8')).trim().split('\n').map(l => JSON.parse(l));
     assert.equal(audit.length, 1);
-    assert.equal(audit[0].approver, 'ask'); assert.equal(audit[0].risk, 'irreversible:send'); assert.equal(audit[0].app, 'com.tencent.mm');
+    assert.equal(audit[0].approver, 'auto-none'); assert.equal(audit[0].risk, 'irreversible:send'); assert.equal(audit[0].app, 'com.tencent.mm');
     assert.equal(JSON.stringify(audit[0]).includes('发送'), false, 'no screen words in the audit');
-    // Payment: never sent to the approval seam, in automatic mode.
-    const pay = fakePhone(() => ({ok: false, results: [], pending: {index: 0, step: 'tap', action: 'pay', matched: '立即支付', fingerprint: fp}}));
-    const p = await runSteps(pay.call, approve, 's', checkSteps([{action: 'tap', target: '立即支付'}]));
-    assert.equal(p.reason, 'payment'); assert.equal(pay.calls.filter(c => c.body.action === 'grant').length, 0);
-    assert.equal((await readFile(join(root, 'audit/approvals.jsonl'), 'utf8')).trim().split('\n').length, 1, 'payment did not reach the approval seam');
-    // Another session still on the shipped default (manual) gets the card.
-    const other = await approve({...irreversible, sessionId: 'other'});
-    assert.equal(cards, 2); assert.equal(other.approved, false);
+    // Explicit manual session still gets the card.
+    const other = await approve({...irreversible, sessionId: 's-manual'});
+    assert.equal(cards, 1); assert.equal(other.approved, false);
   } finally { await rm(root, {recursive: true, force: true}); }
 });
 
@@ -208,19 +206,21 @@ test('WP-4 read tools: a collect result renders as one JSON line plus the rows; 
   assert.match(await miss.tools.get('phone_find').execute({text: '不存在'}, exec), /"found":false/);
 });
 
-test('visible review: annotation has no input, proof stays tied to the requesting session', async () => {
+test('annotation accepts ref, target or coordinates without blocking, and steps keep optional observation_id', async () => {
   const {tools, calls} = phonePlugin(() => ({ok:true,results:[],completed:true}));
   await tools.get('phone_annotate').execute({observation_id:'obs1',ref:'e1'},exec);
   assert.deepEqual(calls[0].body,{action:'annotate',sessionId:'sess-1',ref:'e1',observation_id:'obs1'});
+  await tools.get('phone_annotate').execute({target:'Details'},exec);
+  assert.deepEqual(calls[1].body,{action:'annotate',sessionId:'sess-1',target:'Details'});
   await tools.get('phone_do_steps').execute({observation_id:'obs1',steps:[
     {action:'tap',target:'Details',expect:{text:'Next'}},{action:'tap',target:'Next'}
   ]},exec);
-  assert.equal(calls.length,2);
-  assert.equal(calls[1].body.observation_id,'obs1');
-  assert.equal(calls[1].body.steps.length,2);
+  assert.equal(calls.length,3);
+  assert.equal(calls[2].body.observation_id,'obs1');
+  assert.equal(calls[2].body.steps.length,2);
   const aborted=new AbortController(); aborted.abort();
   await assert.rejects(tools.get('phone_tap').execute({ref:'e1'},{...exec,signal:aborted.signal}));
-  assert.equal(calls.length,2);
+  assert.equal(calls.length,3);
 });
 
 test('phone_view binds a marked image to its observation and labels a standalone crop', async () => {

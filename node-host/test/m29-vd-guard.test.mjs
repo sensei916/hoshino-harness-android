@@ -89,24 +89,26 @@ test('system commands that touch no screen pass untouched', () => {
   assert.equal(screenCommands('sh -c "sh -c \'input tap 1 1\'"').length, 1, 'nested scripts are inspected');
 });
 
-test('visible virtual display only, exact plans and explicit review in every tier', () => {
-  assert.match(PHONE_PROMPT, /visible virtual display/);
-  assert.match(PHONE_PROMPT, /Never use system_shell/);
+test('prompts say: free background virtual display with cross-app jumps, never via system_shell; batches + annotation kept', () => {
+  assert.match(PHONE_PROMPT, /ONLY on that background virtual display, concurrently with the user's main screen/);
+  assert.match(PHONE_PROMPT, /keeps running while Hoshino itself is in the background/);
+  assert.match(PHONE_PROMPT, /do not use system_shell \(monkey, am start/);
+  assert.match(PHONE_PROMPT, /created only while a phone task runs/);
+  assert.match(PHONE_PROMPT, /does NOT mean the feature is missing: just call phone_launch_app/);
   assert.match(PHONE_PROMPT, /observation_id/);
-  assert.match(PHONE_PROMPT, /Local review is mandatory/);
+  assert.match(PHONE_PROMPT, /phone_annotate/);
   assert.match(FULL_ACCESS_PROMPT, /Never use system_shell for that/);
-  assert.match(FULL_ACCESS_PROMPT, /visible user-selected/);
+  assert.match(FULL_ACCESS_PROMPT, /concurrently with the user's main screen/);
 });
 
 test('phone_status gives clear setup steps when phone control is not set up', () => {
   const out = phoneStatusText({ok: true, sdk: 35, supported: true, accessibility: false, helper: false, ready: false, locked: false});
   assert.match(out, /设置 → 设置手机操作/);
-  assert.match(out, /external Shizuku service/);
+  assert.match(out, /Phone helper not running/);
   assert.match(out, /Hoshino 手机操作/);
-  assert.match(out, /authorize it separately/);
   assert.deepEqual(phoneSetupSteps({supported: true, helper: true, accessibility: true, locked: false}), []);
   assert.match(phoneSetupSteps({supported: false, sdk: 31})[0], /Android 13/);
-  assert.match(phoneStatusText({ok: true, ready: true, locked: false}), /phone_observe/);
+  assert.match(phoneStatusText({ok: true, ready: true, locked: false}), /phone_launch_app/);
   assert.match(phoneStatusText({ok: true, ready: true, locked: true, helper: true, accessibility: true}), /locked/);
 });
 

@@ -44,6 +44,7 @@ class AndroidPhoneScreen(
     private val display: AgentDisplay?,
     private val ocr: () -> PhoneOcr?,
     val refs: RefStabilizer = RefStabilizer(),
+    private val yieldOnSharedApp: Boolean = false,
 ) : PhonePort {
     @Volatile private var nodes: Map<String, AccessibilityNodeInfo> = emptyMap()
     @Volatile var last: ScreenSnapshot? = null
@@ -63,10 +64,10 @@ class AndroidPhoneScreen(
         val raw = AccessibilityReader.read(service().windowsOn(displayId), width, height)
         var elements = raw.elements
         var ocrUsed = false
-        var secure = display != null && !display.permitsCapture()
+        var secure = false
         val verdict = TreeQuality.judge(elements, raw.rootMissing, false)
         val engine = ocr()
-        if (!secure && verdict != TreeQuality.Verdict.Skip) {
+        if (verdict != TreeQuality.Verdict.Skip) {
             val frame = frame()
             if (frame != null) try {
                 secure = FrameMath.isBlack(frame.width, frame.height) { x, y -> frame.getPixel(x, y) }
@@ -159,7 +160,7 @@ class AndroidPhoneScreen(
     }
 
     override suspend fun perform(step: PhoneStep, target: UiElement?): ActionOutcome = withContext(Dispatchers.Default) {
-        if (step.kind != StepKind.open_app && step.kind != StepKind.wait) yieldToUser()?.let { return@withContext it }
+        if (yieldOnSharedApp && step.kind != StepKind.open_app && step.kind != StepKind.wait) yieldToUser()?.let { return@withContext it }
         val node = target?.ref?.let { nodes[it] }?.takeIf { runCatching { it.refresh() }.getOrDefault(false) }
         when (step.kind) {
             StepKind.tap -> outcome(click(node, point(step, target)), "tap")
@@ -360,7 +361,6 @@ class AndroidPhoneScreen(
 
     private suspend fun typeInto(start: AccessibilityNodeInfo, text: String, enter: Boolean): ActionOutcome {
         var field = start
-        if (field.isPassword) return ActionOutcome(false, "password: typing passwords is left to the user")
         val web = inWebView(field)
         // WebView editors only take paste/keys into the focused element: make sure the field holds focus first.
         if (!ensureFocus(field, web)) return ActionOutcome(false, "${TypeFlow.NO_FOCUS}: the input field did not take focus; tap it first")
