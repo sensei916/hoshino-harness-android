@@ -17,6 +17,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,6 +34,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
@@ -42,6 +44,7 @@ import app.hoshino.harness.phone.PhoneController
 import app.hoshino.harness.phone.PreviewGeometry
 import app.hoshino.harness.phone.PreviewTransform
 import app.hoshino.harness.phone.PreviewZoom
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
 
@@ -83,6 +86,9 @@ fun VirtualScreenSurface(
     val takeover = remember { InAppTakeover.of(context) }
     val scope = rememberCoroutineScope()
     val shape by display.shape.collectAsState()
+    val generation = display.generation
+    val previewToken = remember(display, generation) { Any() }
+    val view = LocalView.current
     var size by remember { mutableStateOf(IntSize.Zero) }
     val currentZoom by rememberUpdatedState(zoom)
     val currentView by rememberUpdatedState(viewMode)
@@ -92,9 +98,9 @@ fun VirtualScreenSurface(
     // Read by the GL thread for every drawn frame: always the latest shape and zoom.
     val holder = remember(display) { ViewportHolder() }
     holder.srcW = shape.first; holder.srcH = shape.second; holder.zoom = zoom
-    var zeroCopy by remember(display) { mutableStateOf(display.zeroCopy) }
-    var shownGeneration by remember(display) { mutableStateOf<Long?>(null) }
-    var liveSurface by remember(display) { mutableStateOf<Surface?>(null) }
+    var zeroCopy by remember(display, generation) { mutableStateOf(display.zeroCopy) }
+    var shownGeneration by remember(display, generation, zeroCopy) { mutableStateOf<Long?>(null) }
+    var liveSurface by remember(display, generation) { mutableStateOf<Surface?>(null) }
 
     fun transform(): PreviewTransform = PreviewTransform(display.width, display.height, size.width, size.height, currentZoom)
 
@@ -195,35 +201,43 @@ fun VirtualScreenSurface(
             },
     ) {
         if (zeroCopy) {
-            AndroidView(
-                factory = { ctx ->
-                    TextureView(ctx).apply {
-                        isOpaque = true
-                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                                val s = Surface(st)
-                                if (display.attachPreview(s) { vw, vh -> holder.viewport(vw, vh) }) liveSurface = s
-                                else { s.release(); zeroCopy = false }
-                            }
-                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) { liveSurface?.let { display.redrawPreview(it) } }
-                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                                liveSurface?.let { display.detachPreview(it); it.release() }
-                                shownGeneration = null
-                                controller.interruptPreview()
-                                liveSurface = null
-                                return true
-                            }
-                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
-                                if (liveSurface?.isValid == true) shownGeneration = display.generation
+            LaunchedEffect(display, generation) {
+                delay(1200)
+                // Some drivers attach a TextureView successfully without ever presenting a frame.
+                // Switch renderer, not permission: still require the bitmap to actually draw.
+                if (generation == display.generation && shownGeneration != generation) zeroCopy = false
+            }
+            key(display, generation) {
+                AndroidView(
+                    factory = { ctx ->
+                        TextureView(ctx).apply {
+                            isOpaque = true
+                            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                                override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                                    val s = Surface(st)
+                                    if (display.attachPreview(s) { vw, vh -> holder.viewport(vw, vh) }) liveSurface = s
+                                    else { s.release(); zeroCopy = false }
+                                }
+                                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) { liveSurface?.let { display.redrawPreview(it) } }
+                                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                    liveSurface?.let { display.detachPreview(it); it.release() }
+                                    shownGeneration = null
+                                    controller.previewFrame(previewToken, display, generation, false)
+                                    liveSurface = null
+                                    return true
+                                }
+                                override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                                    if (generation == display.generation && liveSurface?.isValid == true) shownGeneration = generation
+                                }
                             }
                         }
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-            // Zoom / shape changed while the screen itself is static: draw the current frame again.
-            LaunchedEffect(zoom, shape) { liveSurface?.let { display.redrawPreview(it) } }
-            DisposableEffect(display) { onDispose { liveSurface?.let { display.detachPreview(it); it.release() }; liveSurface = null } }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // Zoom / shape changed while the screen itself is static: draw the current frame again.
+                LaunchedEffect(zoom, shape) { liveSurface?.let { display.redrawPreview(it) } }
+                DisposableEffect(display) { onDispose { liveSurface?.let { display.detachPreview(it); it.release() }; liveSurface = null } }
+            }
         } else {
             DisposableEffect(display, hiRes) {
                 display.previewWatchers++
@@ -233,19 +247,11 @@ fun VirtualScreenSurface(
                     if (hiRes) display.hiResWatchers = (display.hiResWatchers - 1).coerceAtLeast(0)
                 }
             }
-            val frame by display.frames.collectAsState()
-            val first = remember(display,shape) { display.previewNow() }
-            val bitmap = frame ?: first
-            LaunchedEffect(display,shape,bitmap != null) {
-                shownGeneration = null
-                if (bitmap != null && !bitmap.isRecycled) {
-                    val generation = display.generation
-                    androidx.compose.runtime.withFrameNanos { }
-                    if (generation == display.generation && !bitmap.isRecycled) shownGeneration = generation
-                }
-            }
+            val frame by display.stampedFrames.collectAsState()
+            val first = remember(display, generation) { display.previewNow(generation) }
+            val reportFirst = remember(display, generation) { java.util.concurrent.atomic.AtomicBoolean() }
             Canvas(Modifier.fillMaxSize()) {
-                val bmp = frame ?: first
+                val bmp = frame?.takeIf { it.generation == generation }?.bitmap ?: first
                 if (bmp != null && !bmp.isRecycled) {
                     val vp = PreviewTransform(shape.first, shape.second, this.size.width.toInt(), this.size.height.toInt(), zoom).viewport
                     drawImage(
@@ -255,11 +261,16 @@ fun VirtualScreenSurface(
                         dstOffset = IntOffset(vp.x, vp.y),
                         dstSize = IntSize(vp.w, vp.h),
                     )
+                    if (vp.w > 0 && vp.h > 0 && reportFirst.compareAndSet(false, true)) {
+                        view.post {
+                            if (view.isAttachedToWindow && generation == display.generation) shownGeneration = generation
+                        }
+                    }
                 }
             }
         }
-        if (size.width > 0 && size.height > 0 && shownGeneration == display.generation) {
-            GuideOverlay(controller,display,zoom)
+        if (size.width > 0 && size.height > 0) {
+            GuideOverlay(controller, display, previewToken, generation, shownGeneration == generation, zoom)
         }
     }
 }

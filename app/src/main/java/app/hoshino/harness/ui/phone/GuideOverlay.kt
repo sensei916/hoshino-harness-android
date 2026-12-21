@@ -17,15 +17,17 @@ import app.hoshino.harness.phone.*
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun GuideOverlay(c: PhoneController, display: AgentDisplay, zoom: PreviewZoom) {
+internal fun GuideOverlay(c: PhoneController, display: AgentDisplay, token: Any, generation: Long, frameReady: Boolean, zoom: PreviewZoom) {
     val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val shape by display.shape.collectAsState()
     val scene by c.guide.collectAsState()
     if (state != Lifecycle.State.RESUMED) return
-    DisposableEffect(display,shape) {
-        c.visiblePreview(true)
-        onDispose { c.visiblePreview(false) }
+    DisposableEffect(token) {
+        c.mountPreview(token, display, generation)
+        onDispose { c.unmountPreview(token, display, generation) }
     }
+    SideEffect { c.previewFrame(token, display, generation, frameReady) }
+    if (!frameReady) return
     val track = remember(display,shape) { CursorTrack() }
     scene?.let { mark ->
         val tick = remember(mark,zoom) { mutableIntStateOf(0) }
@@ -46,7 +48,7 @@ internal fun GuideOverlay(c: PhoneController, display: AgentDisplay, zoom: Previ
     }
     val r by c.control.review.collectAsState()
     val request = r ?: return
-    if (request.lease.display != display.displayId) return
+    if (request.lease.display != display.displayId || request.lease.generation != generation) return
     var remaining by remember(request) { mutableIntStateOf((request.delayMs / 1000).toInt()) }
     LaunchedEffect(request) {
         withFrameNanos { }

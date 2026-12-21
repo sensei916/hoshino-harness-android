@@ -65,6 +65,9 @@ class AgentDisplay(private val shell: IHoshinoPhoneShell, width: Int, height: In
 
     private val _frames = MutableStateFlow<Bitmap?>(null)
     val frames: StateFlow<Bitmap?> = _frames.asStateFlow()
+    internal data class PreviewFrame(val generation: Long, val bitmap: Bitmap)
+    private val _stampedFrames = MutableStateFlow<PreviewFrame?>(null)
+    internal val stampedFrames = _stampedFrames.asStateFlow()
     /** Number of on-screen consumers of [frames]; previews are only produced while > 0 (saves CPU and memory). */
     @Volatile var previewWatchers = 0
     /**
@@ -147,6 +150,7 @@ class AgentDisplay(private val shell: IHoshinoPhoneShell, width: Int, height: In
                     val (pw, ph) = previewSize(w, h)
                     val preview = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
                     Canvas(preview).drawBitmap(bmp, Rect(0, 0, w, h), Rect(0, 0, pw, ph), paint)
+                    _stampedFrames.value = PreviewFrame(generation, preview)
                     _frames.value = preview
                 }
             }
@@ -172,6 +176,8 @@ class AgentDisplay(private val shell: IHoshinoPhoneShell, width: Int, height: In
         synchronized(frameLock) {
             generation++
             latest.value = null
+            _frames.value = null
+            _stampedFrames.value = null
             reader = next
             width = newW; height = newH
             previewWidth = minOf(PREVIEW_MAX_WIDTH, newW)
@@ -201,9 +207,11 @@ class AgentDisplay(private val shell: IHoshinoPhoneShell, width: Int, height: In
     }
 
     /** Small copy for an immediate preview (capsule opens before the next frame arrives). */
-    fun previewNow(): Bitmap? = synchronized(frameLock) {
+    fun previewNow(): Bitmap? = previewNow(generation)
+
+    internal fun previewNow(expectedGeneration: Long): Bitmap? = synchronized(frameLock) {
         val bmp = fullFrame ?: return null
-        if (!hasFrame || bmp.isRecycled) return null
+        if (expectedGeneration != generation || !hasFrame || bmp.isRecycled) return null
         Bitmap.createBitmap(previewWidth, previewHeight, Bitmap.Config.ARGB_8888).also {
             Canvas(it).drawBitmap(bmp, Rect(0, 0, bmp.width, bmp.height), Rect(0, 0, previewWidth, previewHeight), paint)
         }

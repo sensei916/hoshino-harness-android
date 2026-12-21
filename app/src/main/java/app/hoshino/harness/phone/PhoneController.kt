@@ -201,7 +201,7 @@ class PhoneController private constructor(private val context: Context) {
     internal val trace = PhoneTrace(SystemClock::elapsedRealtimeNanos)
     internal val guide = MutableStateFlow<GuideScene?>(null)
     private val lane = Mutex()
-    private val visible = java.util.concurrent.atomic.AtomicInteger()
+    private val previewPresence = PreviewPresence()
     private var lastImage: Pair<ControlArbiter.Lease, VisualDelta>? = null
     private var evidence: Pair<ControlArbiter.Lease, ScreenSnapshot>? = null
     init {
@@ -219,9 +219,22 @@ class PhoneController private constructor(private val context: Context) {
         .put("clock","elapsedRealtimeNanos").put("marks",JSONArray(trace.snapshot().map {
             JSONArray(listOf(it.batch,it.phase.name,it.ns))
         })).toString()
-    internal fun visiblePreview(enter: Boolean) {
-        if (enter) visible.incrementAndGet()
-        else if (visible.decrementAndGet() == 0) interruptPreview()
+    internal fun mountPreview(token: Any, display: AgentDisplay, generation: Long) {
+        previewPresence.mount(token, display, generation)
+    }
+    internal fun previewFrame(token: Any, display: AgentDisplay, generation: Long, ready: Boolean) {
+        if (previewPresence.frame(token, ready) && _display.value === display && display.generation == generation) interruptPreview()
+    }
+    internal fun unmountPreview(token: Any, display: AgentDisplay, generation: Long) {
+        if (previewPresence.unmount(token) && _display.value === display && display.generation == generation) interruptPreview()
+    }
+    private fun previewState(d: AgentDisplay) = previewPresence.state(d, d.generation)
+    private fun requireVisiblePreview(d: AgentDisplay) = when (previewState(d)) {
+        PreviewPresence.State.READY -> Unit
+        PreviewPresence.State.WAITING_FRAME -> throw PhoneUnavailable("preview_waiting_frame",
+            "虚拟屏预览已打开，正在等第一帧。画面显示后再尝试；如果未显示，请在虚拟屏页面检查画面。")
+        PreviewPresence.State.NOT_VISIBLE -> throw PhoneUnavailable("preview_not_visible",
+            "虚拟屏在运行，但没有可见预览。请打开全屏虚拟屏预览，或在虚拟屏页点「显示小窗」后回到聊天。")
     }
     internal fun interruptPreview() {
         control.close()
@@ -246,7 +259,7 @@ class PhoneController private constructor(private val context: Context) {
                 JSONObject().put("ok", true)
             }
             "handoff" -> {
-                if (!active() || visible.get() == 0) blocked()
+                if (!active() || _display.value?.let(::previewState) != PreviewPresence.State.READY) blocked()
                 interruptPreview()
                 PhoneTakeover.of(context).request(session(body), body.optString("reason").take(300), this)
             }
@@ -272,7 +285,7 @@ class PhoneController private constructor(private val context: Context) {
         fun check() {
             if (!control.valid(lease) || !consent.state.value.confirmed || !consent.state.value.visibleControl ||
                 !active() || device.refresh() || locked() || !manual.aiMayAct ||
-                visible.get() == 0 || _display.value !== d || screen !== s || d.generation != lease.generation ||
+                previewState(d) != PreviewPresence.State.READY || _display.value !== d || screen !== s || d.generation != lease.generation ||
                 helper == null || helper !== lease.helper || service !== lease.service || services.shell.value !== helper || service == null ||
                 service !== PhoneAccessibilityService.instance.value || !d.permitsCapture()) blocked()
             val w = service.windowsOn(d.displayId).singleOrNull() ?: blocked()
@@ -297,12 +310,13 @@ class PhoneController private constructor(private val context: Context) {
     private suspend fun visibleCall(t: ControlArbiter.Turn, action: String, body: JSONObject, active: () -> Boolean): JSONObject {
         trace.mark(Phase.START)
         val d = _display.value ?: blocked()
+        requireVisiblePreview(d)
         val s = screen ?: blocked()
         val sid = t.session
         val service = PhoneAccessibilityService.instance.value ?: blocked()
         val win = service.windowsOn(d.displayId).singleOrNull() ?: blocked()
         val pkg = win.root?.packageName?.toString() ?: blocked()
-        if (pkg == context.packageName || !active() || !consent.state.value.confirmed || !consent.state.value.visibleControl || visible.get() == 0 ||
+        if (pkg == context.packageName || !active() || !consent.state.value.confirmed || !consent.state.value.visibleControl ||
             pkg in setOf("android","com.android.systemui","com.android.permissioncontroller","com.google.android.permissioncontroller")) blocked()
         val l = control.open(t, d.displayId, d.generation, pkg, win.id, service, services.shell.value)
             ?: run { control.close(sid); blocked() }
@@ -761,6 +775,7 @@ class PhoneController private constructor(private val context: Context) {
             .put("ready", sdk >= PhoneServices.MIN_SDK && a11y && shell != null)
             .put("task", _state.value.status.name)
             .put("visible_control",1)
+            .put("preview_state", _display.value?.let { previewState(it).wire } ?: "no_display")
             .put("agent_display", _display.value?.let { d -> JSONObject().put("orientation", d.orientation.key).put("width", d.width).put("height", d.height).put("mode", _orientationMode.value.key).put("coordinates", "0..999 of the current orientation") } ?: JSONObject().put("mode", _orientationMode.value.key))
             .put("step_timing", telemetry.summary())
     }
