@@ -43,12 +43,9 @@ internal class SquadPresentation(
         } }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    private val projection = SquadRoomProjection()
     override val state = combine(engine?.rooms ?: emptyRooms, engine?.streaming ?: flowOf(emptyMap()), offer, errors, engine?.problem ?: noProblem) { rooms, live, models, err, load ->
-        val projected = rooms.map { room ->
-            presentSquadRoom(room, live[room.id].orEmpty()) { ref ->
-                models.firstOrNull { it.reference == ref }?.choice?.id
-            }
-        }
+        val projected = projection.rooms(rooms, live, models) { ref -> models.firstOrNull { it.reference == ref }?.choice?.id }
         SquadState(projected, models.map { it.choice }, tools = emptyList(), error = err ?: load)
     }.stateIn(scope, SharingStarted.Eagerly, SquadState())
 
@@ -105,14 +102,16 @@ internal fun presentSquadRoom(room: SquadRoom, live: List<RoomLine>, modelId: (M
     // Never store a separate wait flag: the opener's terminal or paused snapshot
     // immediately clears every follower's wait, even without a successful handoff.
     val opening = if (room.paused) null else
-        singlePassOpener(room.steps, RoomStep::phase, RoomStep::member)?.takeIf {
-            it.status == RoomStepStatus.Waiting || it.status == RoomStepStatus.Running
+        room.steps.firstOrNull()?.takeIf { head ->
+            room.steps.size > 1 && room.steps.all { it.phase == RoundRole.Statement } &&
+                (head.status == RoomStepStatus.Waiting || head.status == RoomStepStatus.Running) &&
+                room.steps.none { it.member != head.member && it.status != RoomStepStatus.Waiting }
         }
     val openingNote = opening?.let { opener ->
         room.members.firstOrNull { it.seat.id == opener.member }?.seat?.name?.let { "等待「$it」结束开场" }
     }
     fun waitNote(step: RoomStep) = openingNote?.takeIf {
-        step.id != opening?.id && step.status == RoomStepStatus.Waiting
+        step.member != opening?.member && step.status == RoomStepStatus.Waiting
     }
     val members = room.members.map { m ->
         val steps = room.steps.filter { it.member == m.seat.id }
@@ -146,19 +145,55 @@ internal fun presentSquadRoom(room: SquadRoom, live: List<RoomLine>, modelId: (M
         }
         SquadTask(s.id, task, s.member, stage, dependencies = s.after, note = waitNote(s) ?: s.detail)
     }
-    val finished = room.lines.mapTo(hashSetOf()) { it.id }
-    val open = live.filterNot { it.id in finished }
-    val openIds = open.mapTo(hashSetOf()) { it.id }
-    val posts = (room.lines + open).sortedBy { it.at }.map { l ->
-        val role = room.members.firstOrNull { it.seat.id == l.member }?.seat?.role
-        SquadPost(l.id, if (l.member != null) SquadAuthor.MEMBER else if (l.note) SquadAuthor.SYSTEM else SquadAuthor.USER,
-            l.body,l.member,timestamp=l.at,roleLabel=role,modelLabel=l.model,effortLabel=l.effort,
-            streaming=l.id in openIds, interrupted=l.interrupted, files=l.files,cardSession=l.cardSession,cardCalls=l.cardCalls)
-    }
+    val roles = room.members.associate { it.seat.id to it.seat.role }
+    val posts = room.lines.sortedBy { it.at }.map { it.toSquadPost(roles[it.member], live = false) }
     return UiRoom(room.id,room.title,members, when(room.mode) {
         RoomMode.Managed -> SquadMode.MANAGED
         RoomMode.Brainstorm -> SquadMode.DISCUSS
         RoomMode.Mention -> SquadMode.MENTION
     },room.paused,posts,tasks,room.rounds,
-        busy=room.steps.any { it.status in setOf(RoomStepStatus.Running,RoomStepStatus.Waiting) })
+        busy=room.steps.any { it.status in setOf(RoomStepStatus.Running,RoomStepStatus.Waiting) }).withLivePosts(live)
+}
+
+private fun RoomLine.toSquadPost(role: String?, live: Boolean) = SquadPost(id,
+    if (member != null) SquadAuthor.MEMBER else if (note) SquadAuthor.SYSTEM else SquadAuthor.USER,
+    body, member, timestamp = at, roleLabel = role, modelLabel = model, effortLabel = effort,
+    streaming = live, interrupted = interrupted, files = files, cardSession = cardSession, cardCalls = cardCalls)
+
+private fun UiRoom.withLivePosts(lines: List<RoomLine>): UiRoom {
+    if (lines.isEmpty()) return this
+    // At most two live turns. During durable finalization a live id can briefly coincide
+    // with the receipt. Keep the final post, never show both or revive a streaming badge.
+    val extra = lines.filterNot { line -> posts.any { it.id == line.id } }
+        .map { l -> l.toSquadPost(members.firstOrNull { it.spec.id == l.member }?.spec?.role, live = true) }
+    if (extra.isEmpty()) return this
+    return copy(posts = (posts + extra).sortedBy { it.timestamp })
+}
+
+/** The combine collector owns this cache. A token changes a public post, not every seat,
+ * task, archived post and other room. New model choices invalidate projections immediately. */
+internal class SquadRoomProjection {
+    private class Entry(val source: SquadRoom, val static: UiRoom) {
+        var live: List<RoomLine>? = null
+        var projected: UiRoom = static
+    }
+    private val byId = mutableMapOf<String, Entry>()
+    private var modelRevision: Any? = null
+
+    fun rooms(rooms: List<SquadRoom>, live: Map<String, List<RoomLine>>, revision: Any,
+              modelId: (ModelRef) -> String?): List<UiRoom> {
+        if (modelRevision !== revision) { byId.clear(); modelRevision = revision }
+        byId.keys.retainAll(rooms.mapTo(hashSetOf()) { it.id })
+        return rooms.map { room ->
+            val existing = byId[room.id]
+            val entry = if (existing != null && existing.source === room) existing else
+                Entry(room, presentSquadRoom(room, emptyList(), modelId)).also { byId[room.id] = it }
+            val lines = live[room.id].orEmpty()
+            if (entry.live !== lines) {
+                entry.projected = entry.static.withLivePosts(lines)
+                entry.live = lines
+            }
+            entry.projected
+        }
+    }
 }

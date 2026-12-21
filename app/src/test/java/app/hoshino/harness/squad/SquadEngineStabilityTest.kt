@@ -39,6 +39,7 @@ class SquadEngineStabilityTest {
         override val connected get() = connectionState.value == ConnectionState.Connected
         override val events = MutableSharedFlow<HarnessEvent>(extraBufferCapacity = 64)
         @Volatile var disabled: Set<String> = emptySet()
+        @Volatile var brokenEfforts: Set<String> = emptySet()
         @Volatile var brokenOpen: Set<String> = emptySet()
         val opened = CopyOnWriteArrayList<String>()
         private val next = AtomicInteger()
@@ -49,7 +50,10 @@ class SquadEngineStabilityTest {
         val steers = CopyOnWriteArrayList<String>()
         val lastExpiredSessions = mutableSetOf<String>()
         val ready = MutableStateFlow<List<Input>>(emptyList())
-        override fun effortChoices(model: ModelRef) = listOf("off","low","medium","high")
+        override fun effortChoices(model: ModelRef): List<String> {
+            if (model.providerId in brokenEfforts) throw IllegalStateException("fixture raw metadata")
+            return listOf("off","low","medium","high")
+        }
         override fun available(model: ModelRef) = model.providerId !in disabled
         override suspend fun open(title: String): String {
             if(title in brokenOpen) throw SquadDispatchException(SquadDispatchStep.OpenSession,
@@ -352,8 +356,9 @@ class SquadEngineStabilityTest {
             val last = withTimeout(5000){host.ready.first{it.size==4}}.last()
             assertTrue(last.model !in responses.map{it.model} + a.model)
             val lastHandoff = JSONObject(last.body.substringAfterLast("\n")).getJSONArray("本轮已确认交接")
-            assertEquals(1,lastHandoff.length())
+            assertTrue(lastHandoff.length() in 2..3)
             assertEquals(a.seat.name,lastHandoff.getJSONObject(0).getString("成员"))
+            assertTrue(lastHandoff.toString().contains("片段1"))
             host.events.emit(HarnessEvent.AssistantDelta(last.session,last.turn,"最后一位补充"))
             host.finish(last)
             assertTrue(settled(engine).steps.all{it.status==RoomStepStatus.Responded})
@@ -393,10 +398,16 @@ class SquadEngineStabilityTest {
             assertEquals(1,host.requests.count{it.model==a.model})
             for (request in host.requests.filter{it.model!=a.model}) {
                 val msg=JSONObject(request.body.substringAfterLast("\n"))
-                assertEquals(0,msg.getJSONArray("本轮已确认交接").length())
+                val confirmed=msg.getJSONArray("本轮已确认交接")
                 assertEquals(a.seat.name,msg.getJSONArray("本轮未完成环节").getJSONObject(0).getString("成员"))
                 assertFalse(msg.toString().contains("临时片段不可进入接力"))
-                assertTrue(msg.getString("本次发言重点").contains("只依据用户原题"))
+                if (request in firstFollowers) {
+                    assertEquals(0,confirmed.length())
+                    assertTrue(msg.getString("本次发言重点").contains("只依据用户原题"))
+                } else {
+                    assertTrue(confirmed.length() >= 1)
+                    assertTrue(confirmed.toString().contains("按原题回答"))
+                }
             }
         } finally { scope.cancel() }
     }
@@ -420,6 +431,66 @@ class SquadEngineStabilityTest {
             engine.resume(room)
             assertTrue(view(engine).members.all { it.phase == SquadPhase.IDLE })
             assertEquals(1,host.requests.size)
+        } finally { scope.cancel() }
+    }
+
+    @Test fun slowOpeningReleasesLaneAndSecondPassRespondsWithoutWaitingOrReplaying() = runBlocking {
+        val host=Fixture { start(it) }
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Default)
+        try {
+            val engine=SquadEngine(SquadStore(File(folder.root,"slow-opening")),host,scope,discussionGrace=180)
+            val room=engine.create("慢开场",listOf(a,b,c),RoomMode.Brainstorm,rounds=2)
+            engine.submit(room,"台灯应该放哪边？",emptySet())
+            val lead=withTimeout(5000){host.ready.first{it.isNotEmpty()}.first()}
+            suspend fun next(count: Int)=withTimeout(5000){host.ready.first{it.size>=count}[count-1]}
+            suspend fun reply(i: Input, text: String){
+                host.events.emit(HarnessEvent.AssistantDelta(i.session,i.turn,text)); host.finish(i)
+            }
+            // The opener stays live throughout. A partial cannot become anyone else's context.
+            host.events.emit(HarnessEvent.AssistantDelta(lead.session,lead.turn,"未完成的开场标记"))
+            val b1=next(2)
+            assertEquals(b.model,b1.model)
+            assertFalse(b1.body.contains("未完成的开场标记"))
+            assertEquals(2,host.requests.size)
+            assertTrue(view(engine).members.none{it.phase==SquadPhase.WAITING_FOR_OPENING})
+            reply(b1,"灯放左侧，不挡惯用右手。")
+            val c1=next(3)
+            assertEquals(c.model,c1.model)
+            assertTrue(c1.body.contains("不挡惯用右手"))
+            assertFalse(c1.body.contains("未完成的开场标记"))
+            reply(c1,"如果惯用左手，摆到右侧。")
+            val b2=next(4)
+            assertEquals(b.model,b2.model)
+            assertTrue(b2.body.contains("如果惯用左手"))
+            assertTrue(b2.body.contains("这是你第二次发言"))
+            reply(b2,"对，按惯用手调整。")
+            val c2=next(5)
+            assertEquals(c.model,c2.model)
+            reply(c2,"光线从非惯用手一侧来。")
+            host.finish(lead,failed="测试慢开场未完成")
+            val roomDone=settled(engine)
+            assertEquals(4,roomDone.steps.count{it.status==RoomStepStatus.Responded})
+            assertEquals(2,roomDone.steps.count{it.status==RoomStepStatus.Blocked})
+            assertEquals(1,host.requests.count{it.model==a.model})
+            assertEquals(5,host.requests.size)
+            assertTrue(host.steers.isEmpty())
+        } finally { scope.cancel() }
+    }
+
+    @Test fun memberMetadataFailureDoesNotCancelSiblingOrTriggerRetry() = runBlocking {
+        val host=Fixture()
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Default)
+        try {
+            val engine=SquadEngine(SquadStore(File(folder.root,"metadata")),host,scope)
+            val room=engine.create("配置",listOf(a,b),RoomMode.Brainstorm,rounds=2)
+            host.brokenEfforts=setOf(a.model.providerId)
+            engine.submit(room,"一起看",emptySet())
+            val done=settled(engine)
+            assertEquals(listOf(b.model,b.model),host.requests.map{it.model})
+            assertEquals(listOf(RoomStepStatus.Blocked,RoomStepStatus.Responded,RoomStepStatus.Blocked,RoomStepStatus.Responded),
+                done.steps.map{it.status})
+            assertTrue(done.steps.first().detail.contains("模型配置"))
+            assertFalse(done.lines.any { "fixture raw" in it.body })
         } finally { scope.cancel() }
     }
 

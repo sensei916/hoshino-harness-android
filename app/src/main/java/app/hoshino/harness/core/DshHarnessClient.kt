@@ -17,7 +17,11 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Only adapts the real dsh Session Controller/Gateway to the ZIP's unmodified event reducer. */
-class DshHarnessClient(private val context: Context) : UnavailableHarnessClient() {
+class DshHarnessClient internal constructor(
+    private val context: Context,
+    launcher: dev.hoshino.bridge.KernelLauncher,
+) : UnavailableHarnessClient() {
+    constructor(context: Context) : this(context, dev.hoshino.bridge.ProotKernelLauncher())
     override val supportedPermissionTiers=PermissionTier.entries.toSet()
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private val vault=ProviderStore(context)
@@ -44,7 +48,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     override suspend fun refreshSystemAccess():SystemAccessRoute{shizukuConnection.refresh();return currentSystemAccess()}
     /** Resolved on each use so a debug test fixture installed later (ChatGptAuth.installForTest) is the one in effect. */
     val chatGptAuth:dev.hoshino.bridge.ChatGptAuth get()=dev.hoshino.bridge.ChatGptAuth.get(context)
-    val runtime=NativeKernel(context,callbackHandler=::callback)
+    val runtime=NativeKernel(context, launcher, callbackHandler=::callback)
     private val eventBus=MutableSharedFlow<HarnessEvent>(extraBufferCapacity=1024)
     override val events=eventBus.asSharedFlow()
     override val connection=runtime.state.map { when(it.phase) { "已连接" -> ConnectionState.Connected; "启动中", "重新连接" -> ConnectionState.Connecting; else -> ConnectionState.Disconnected } }.stateIn(scope,SharingStarted.Eagerly,ConnectionState.Disconnected)
@@ -1252,14 +1256,20 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         saveChatGptProvider(enabled)
         providerRows.value=readProviders();if(runtime.state.value.phase=="已连接")api().reloadProviders()
     }
-    /** After sign-in: the plan's own model list (GET /v1/models) merged with offline metadata; gpt-6.1-terra appears when the plan lists it. */
-    suspend fun refreshChatGptModels(){
-        val stored=vault.list().firstOrNull{it.id=="openai-codex"} ?: return
-        val listed=runCatching{chatGptAuth.listModels()}.getOrNull() ?: return
+    /** Refresh just the account's catalog; no inference and no change to model routing. */
+    suspend fun refreshChatGptModels(): Boolean {
+        val stored=vault.list().firstOrNull{it.id=="openai-codex" && it.metadata.optBoolean("enabled",true)} ?: return false
+        val listed=try { chatGptAuth.listModels() }
+            catch(cancelled: CancellationException) { throw cancelled }
+            catch(_: Exception) { return false }
         val merged=dev.hoshino.bridge.chatgpt.ChatGptModels.merge(listed,chatGptOfflineModels())
-        if(merged.length()==0)return
-        saveChatGptProvider(stored.metadata.optBoolean("enabled",true),merged)
+        if(merged.length()==0)return false
+        val current=vault.list().firstOrNull{it.id==stored.id && it.baseURL==stored.baseURL &&
+            it.metadata.optBoolean("enabled",true)} ?: return false
+        if(!chatGptAuth.state.value.signedIn)return false
+        saveChatGptProvider(current.metadata.optBoolean("enabled",true),merged)
         providerRows.value=readProviders();if(runtime.state.value.phase=="已连接")runCatching{api().reloadProviders()}
+        return true
     }
     fun beginChatGptLogin(openBrowser:(String)->Unit)=chatGptAuth.beginLogin(openBrowser){refreshChatGptModels()}
     override suspend fun upsertProvider(provider: Provider) {

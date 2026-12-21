@@ -69,6 +69,22 @@ class ChatGptModelsTest {
         } finally { server.shutdown() }
     }
 
+    @Test fun refreshShowsAstraWhenTheAccountListsIt() {
+        val file = listOf("../app/src/main/assets/codex-models.json", "app/src/main/assets/codex-models.json").map { java.io.File(it) }.first { it.exists() }
+        val table = JSONArray(file.readText())
+        val listed = ChatGptModels.parse("""{"data":[{"id":"gpt-6.2-astra"},{"id":"gpt-6.3-astra"}]}""")
+        val merged = ChatGptModels.merge(listed, table)
+        assertEquals(2, merged.length())
+        assertEquals("gpt-6.2-astra", merged.getJSONObject(0).getString("id"))
+        val astra = merged.getJSONObject(1)
+        assertEquals("gpt-6.3-astra", astra.getString("id"))
+        assertEquals("GPT-6.3 Astra", astra.getString("displayName"))
+        assertEquals("max", astra.getJSONArray("reasoningLevels").getString(4))
+        val notListed = ChatGptModels.merge(ChatGptModels.parse("""{"data":[{"id":"gpt-6.2-astra"}]}"""), table)
+        assertEquals(1, notListed.length())
+        assertEquals("gpt-6.2-astra", notListed.getJSONObject(0).getString("id"))
+    }
+
     @Test fun shippedOfflineTableHasTerraWithDocumentedLimits() {
         val file = listOf("../app/src/main/assets/codex-models.json", "app/src/main/assets/codex-models.json").map { java.io.File(it) }.first { it.exists() }
         val table = JSONArray(file.readText())

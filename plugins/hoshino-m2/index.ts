@@ -191,10 +191,15 @@ export async function apply(ctx:Context){
  await refresh();
  ctx.on('system-prompt/assemble',async(assembly,context,next)=>{
   const sid=ctx.agents.currentInitiator()?.id??(context as Data).hoshinoSessionId??'';const p=config.get('prompts.json');const mode=modeFor(sid);
+  // An unavailable tool is not a writing style. Drop only our known tool manuals; never
+  // strip the user's prompt, a custom role, permissions or the untrusted-content boundary.
+  const plainChat=mode.id==='chat'&&Array.isArray(mode.tools)&&mode.tools.length===0;
+  if(!modeAllows(mode,'bash'))assembly.sections=assembly.sections.filter(s=>s.name!=='tool:bash');
+  if(plainChat)assembly.sections=assembly.sections.filter(s=>s.name!=='hoshino-self-index');
   const variables={date:new Date().toISOString().slice(0,10),time:new Date().toISOString(),workspace,mode:mode.id,model:String((ctx.mobilePolicy.options.get(sid) as Data)?.model??''),device:'Android',language:'zh-CN',memory:'',...p.variables};
   const layers=[{source:'base-custom',...(p.base??{})},{source:'global',...(p.global??{})},...Array.from(workspacePrompts,([source,text])=>({source,operation:'append',text})),{source:'mode:'+mode.id,operation:mode.promptOperation??'append',text:mode.systemPrompt??''},{source:'session',...(p.sessions?.[sid]??{})}];
   for(const layer of layers){if(layer.operation==='replace')assembly.sections=[];if(layer.text)assembly.sections.push({name:'hoshino-'+layer.source,text:interpolate(String(layer.text),variables),interpolate:false});}
-  if(p.injectTools!==false)assembly.sections.push({name:'hoshino-tool-protocol',text:'Call available tools using the model provider native tool-call protocol and declared JSON schemas. Never invent tool results or claim a create, save or change that no result confirmed.',interpolate:false});
+  if(p.injectTools!==false&&!plainChat)assembly.sections.push({name:'hoshino-tool-protocol',text:'Use native tool calls and declared schemas. Report only confirmed changes. A saved file is not delivered until its file card is confirmed.',interpolate:false});
   assembly.variables={cwd:workspace,home:workspace,os:'Android',platform:'android',...assembly.variables,...Object.fromEntries(Object.entries(variables).map(([k,v])=>[k,String(v)]))};
   // A persona/agent text carrying a {{name}} this Android kernel never registers (e.g. {{cwd}} from a desktop preset) must not fail the whole turn: keep it literal.
   const tolerate=(target:Data)=>{if(!target||typeof target!=='object')return;const vars=(target.variables??={}) as Record<string,string>;for(const item of [...(target.sections??[]),...(target.contexts??[])] as Data[]){if(item?.interpolate===false||typeof item?.text!=='string')continue;for(const m of item.text.matchAll(/\{\{([a-z][a-z0-9_]*)\}\}/g))if(!Object.hasOwn(vars,m[1]))vars[m[1]]='{{'+m[1]+'}}';}};

@@ -110,10 +110,32 @@ export function guardTranscript<T extends Msg>(input: readonly T[], exclude: Rea
   }
   // 2) 工具调用配对：每个 tool-call 后紧跟它的结果；缺的补「已中断」，多的（孤儿结果）移除，被隔开的结果挪回来。
   // 同一个 id 可能在不同轮次重复出现（部分中转站固定返回 call_0 之类），所以按位置找「这条调用之后第一条未用过的同 id 结果」。
-  const resultsOf = new Map<string, number[]>();
-  cleaned.forEach((m, i) => { if (m.role === 'tool' && m.toolCallId) { const list = resultsOf.get(m.toolCallId) ?? []; list.push(i); resultsOf.set(m.toolCallId, list); } });
+  // Index pairing once. Older conversations often reuse call_0; searching the
+  // full transcript for each tool call made request assembly quadratic on a phone.
+  const resultsOf = new Map<string, { at: number[]; cursor: number }>();
+  const nextAssistant = new Int32Array(cleaned.length);
+  let boundary = cleaned.length;
+  for (let i = cleaned.length - 1; i >= 0; i--) {
+    nextAssistant[i] = boundary;
+    if (cleaned[i]!.role === 'assistant') boundary = i;
+  }
+  cleaned.forEach((m, i) => {
+    if (m.role !== 'tool' || !m.toolCallId) return;
+    let queue = resultsOf.get(m.toolCallId);
+    if (!queue) resultsOf.set(m.toolCallId, queue = { at: [], cursor: 0 });
+    queue.at.push(i);
+  });
   const used = new Set<number>();
-  const nextResult = (id: string, after: number) => (resultsOf.get(id) ?? []).find(k => k > after && !used.has(k));
+  const nextResult = (id: string, after: number): number | undefined => {
+    const queue = resultsOf.get(id);
+    if (!queue) return;
+    while (queue.cursor < queue.at.length && queue.at[queue.cursor]! <= after) queue.cursor++;
+    const at = queue.at[queue.cursor];
+    // Do not steal a later batch's result when a relay repeats the same call id.
+    if (at === undefined || at >= nextAssistant[after]!) return;
+    queue.cursor++;
+    return at;
+  };
   const out: T[] = [];
   for (let i = 0; i < cleaned.length; i++) {
     const m = cleaned[i]!;
@@ -128,9 +150,8 @@ export function guardTranscript<T extends Msg>(input: readonly T[], exclude: Rea
     for (const id of calls) {
       if (seen.has(id)) continue; seen.add(id);
       // 结果必须在下一条 assistant 之前（否则属于后面那次同 id 的调用）
-      const nextAssistant = cleaned.findIndex((x, k) => k > i && x.role === 'assistant');
       const at = nextResult(id, i);
-      if (at !== undefined && (nextAssistant < 0 || at < nextAssistant)) {
+      if (at !== undefined) {
         // 结果在后面：若中间隔了别的消息就算挪回
         if (at !== expect) report.reordered++;
         expect = at + 1; used.add(at); out.push(cleaned[at]!);

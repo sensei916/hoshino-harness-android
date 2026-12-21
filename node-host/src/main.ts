@@ -36,7 +36,7 @@ row('token-meter');
 row('agent-default-model', 'agent-default-model', { provider: 'unconfigured', model: 'unconfigured' });
 row('session-title', 'session-title', { fallbackMaxWords: 5, fallbackMaxBytes: 40, maxTitleBytes: 80 });
 row('agent-loop', 'agent-loop', { agents: [] });
-row('system-prompt', 'system-prompt', { personaPrefix: 'You are Hoshino, an Android assistant. Use get_device_info when asked about this device. Use write for file creation.', includeRuntimeContext: false });
+row('system-prompt', 'system-prompt', { personaPrefix: 'You are Hoshino on Android. 先答对方刚问的事，用日常说法，闲聊不写成报告。Follow the requested voice, language and exact format; keep code and quoted text intact.', includeRuntimeContext: false });
 row('filesystem', 'fs-local', { cwd: bootstrap.workspace });
 row('sandbox', 'sandbox-local');
 row('sandbox-policy', 'sandbox-policy', { mode: 'danger-full-access', workspaceRoot: bootstrap.workspace });

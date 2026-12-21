@@ -9,6 +9,7 @@ import type { Context } from '../../node-host/src/platform.js';
 import { createUserMessage, type ContextFormed, type GenerateOptions, type TokenUsage, type ToolSchema } from '@deepseek-ai/dsh-llm';
 import { completeStream, emptyReply, outputBudget, taskPhase, receiptSummary, taskMode, toolSnapshot, userText, visualBuild, splitVolatileSystemHint, VISUAL_BUILD_NOTE, type TaskMode } from './unified.js';
 import type {} from '../hoshino-intelligent-ui/index.js';
+import type {} from '../hoshino-delivery-gate/index.js';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import type {} from '../hoshino-unified/index.js';
 import type {} from '../hoshino-context/index.js';
@@ -132,7 +133,7 @@ export async function apply(ctx: Context) {
     if (session?.planMode || session?.tier === 'read-only' || session?.mode === 'chat') return decision;
     const human = payload.messages.findLast(m => m.source.kind === 'user');
     const request = human?.content.flatMap(b => b.type === 'text' ? [b.text] : []).join(' ') ?? '';
-    if (!visualBuild(request)) return decision;
+    if (!visualBuild(request) || ctx.get('hoshinoDeliveryGate')?.wantsWorkspaceGuidance(request) === false) return decision;
     const guidance = createUserMessage({
       content: [{ type: 'text', text: VISUAL_BUILD_NOTE }],
       source: { kind: 'hoshino-visual-build', form: 'notice', summary: 'Visual artifact review' },

@@ -52,6 +52,19 @@ fun KernelStartupSection(client: DshHarnessClient?) {
 
     SectionLabel("启动与常驻")
     GroupCard {
+        if (state.phase == "崩溃") {
+            ListRow(
+                "重新启动内核",
+                icon = HIcons.Refresh,
+                subtitle = when {
+                    state.startupSummary.startsWith("本地握手") -> "本地连接未完成，点此重试"
+                    state.startupSummary.startsWith("内核退出") -> "内核意外退出，点此重试"
+                    else -> "内核启动失败，点此重试"
+                },
+                onClick = { client.startKernel() },
+            )
+            Hairline()
+        }
         ListRow(
             "最近一次冷启动",
             icon = HIcons.Gauge,

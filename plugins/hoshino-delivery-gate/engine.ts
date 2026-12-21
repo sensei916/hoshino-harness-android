@@ -63,9 +63,32 @@ export class DeliveryLedger {
     s.status={state,issues,attempt:s.attempts,limit,changeStrategy,evidence};return structuredClone(s.status);
   }
 }
+// This decides whether to validate a *workspace deliverable*, not whether to let a tool run.
+// Quoted tasks, inline examples and "How would I …?" are not evidence that the user ordered a file.
+const INLINE_ONLY = /(?:只(?:要|给|需|输出|返回|回复|贴)|(?:原样|逐字)(?:输出|返回|回复)).{0,12}(?:代码|源码|文本|正文|一句话|字符串|命令|JSON|CSV|YAML|XML)|(?:不要|不必|不用|别|禁止|无需)(?:再|真的|单独)?(?:创建|生成|写入|保存|修改|改动|动|交付|上传|输出)?(?:任何)?(?:文件|工作区|工具)|\b(?:code|source|text|json|csv|yaml|xml) only\b|\b(?:no tools?|no files?|without (?:using tools|(?:creating|changing|writing) files))\b/i;
+const DISCUSSION = /^(?:(?:请(?:问)?|麻烦|帮我|能否|可以|能不能|你能|先|就|用(?:一句话|大白话|中文|英文)|please)\s*)*(?:(?:只)?(?:解释|讲讲|聊聊|说明|说说|翻译|引用|转述|复述|分析|比较|对比|举例)|什么是|为什么|为啥|(?:要|该|应该)?(?:怎么|怎样|如何)|区别|我在想|我想知道|我想了解|听说|难道|假设|举个例子|如果.{0,100}(?:会|怎样|怎么|是否|好不好|吗)|what\b|why\b|how (?:do|does|can I|would|to|should|could|is)\b|explain\b|translate\b|quote\b|compare\b|tell me (?:how|why|about)\b|should (?:I|we)\b)/i;
+const EMBEDDED_QUESTION = /(?:与|和|跟|有什么|有啥).{0,40}(?:区别|不同)|(?:是|该|应该|要)?(?:如何|怎么|怎样)(?:写|做|创建|开发|构建|打包|优化)|(?:是什么意思|是什么(?:原理)?|指什么|是啥意思|有什么用)/;
+const PERSONAL_REPORT = /^(?:(?:我|我们)(?:刚|已经|之前|以前|正在|昨天|昨晚|一直|总是|试着|自己|在做|在写|打算|准备以后)|(?:刚(?:才)?|昨天|昨晚|前天|之前)(?:在|我|做|写))|(?:写|做|修|改)(?:得|好了|完了|了(?:半天|一天|一晚))|\b(?:I (?:just|already|finished|was|used to)|we (?:just|already|finished|were))\b/i;
+const EXPLICIT_SECOND_ACTION = /(?:然后|顺便|另外|并且|接着|之后|再帮我|再请你|但请|but (?:please|actually)|then|also)\s*(?:(?:请|帮我|你|直接|实际|把它|把|再|please)\s*)*(?:写|做|修复|改|制作|创建|生成|开发|打包|实现|更新|导出|交付|保存|build\b|create\b|write\b|save\b|fix\b|generate\b)/i;
+const ACT = /实现|制作|写|做|绘制|设计|重绘|重构|画|开发|修复|优化|构建|打包|修改|创建|生成|更新|交付|\b(?:implement|build|create|fix|develop|update|generate|write|make|deliver|draw|design|improve|redesign)\b/i;
+export function projectRequest(human:string):string {
+  const t=human.slice(-16000)
+    .replace(/```[\s\S]*?(?:```|$)|~~~[^\n]*\n[\s\S]*?(?:~~~|$)/g,' ')
+    .replace(/^[^\S\n]*>[^\n]*/gm,' ')
+    .trim();
+  // Keep literal filenames for domain selection, but never infer a requested action from quoted text.
+  const intent=t.replace(/「[^」\n]*」|『[^』\n]*』|“[^”\n]*”|“[^”\n]*$|"[^"\n]*"|`[^`\n]*`/g,' ');
+  if (!ACT.test(intent) && !/调研|调查报告|研究报告|架构文档|架构设计|进行研究|research|architecture/i.test(intent)) return '';
+  if (INLINE_ONLY.test(intent)) return ''; // actual writes below still require evidence
+  if (EXPLICIT_SECOND_ACTION.test(intent)) return t;
+  const clauses=intent.split(/[。！？!?；;\n，,]+/u).map(s=>s.trim()).filter(Boolean);
+  const isRemark=(c:string)=>DISCUSSION.test(c)||EMBEDDED_QUESTION.test(c)||PERSONAL_REPORT.test(c);
+  return !clauses.some(isRemark) || clauses.some(c=>ACT.test(c)&&!isRemark(c)) ? t : '';
+}
 export function domainsFor(human:string,changed:string[]):Domain[] {
   const d=new Set<Domain>(), f=changed.join(' ');
-  const act=/(实现|制作|写|做|开发|修复|优化|构建|打包|修改|创建|更新|交付|implement|build|create|fix|develop|update|generate|write|make|deliver)/i.test(human);
+  human=projectRequest(human);
+  const act=ACT.test(human);
   if((act&&/网页|网站|前端|交互界面|web\s*(app|site|page)|frontend|front.end|\bhtml\b/i.test(human)) || /\.(?:html?|vue|svelte|tsx|jsx|css)\b/i.test(f)) d.add('web');
   if((act&&/后端|全栈|接口服务|\bbackend\b|\bapi\b|\bfull.?stack\b/i.test(human))||/(?:^|[/ ])(?:server|api|backend)(?:[./])/i.test(f)) d.add('api');
   if(act&&/全栈|\bfull.?stack\b/i.test(human))d.add('web');

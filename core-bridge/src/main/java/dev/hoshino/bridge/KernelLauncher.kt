@@ -28,19 +28,18 @@ class ProotKernelLauncher : KernelLauncher {
         val abi = android.os.Build.SUPPORTED_ABIS.first { it == "arm64-v8a" || it == "x86_64" }
         val root = File(context.filesDir, "alpine-$abi")
         val fingerprint = context.assets.open("kernel/manifest.json").bufferedReader().use { JSONObject(it.readText()).getString(abi) }
-        val marker = File(root, ".hoshino-runtime")
         val runtimeDir = File(context.filesDir, "hoshino/runtime")
-        // m2.22：rootfs 按版本戳跳过（manifest 指纹没变就不解压、不校验文件），只有换内核时才解压并清掉旧的编译缓存。
-        if (!marker.isFile || marker.readText() != fingerprint) {
+        // 正常启动只核对版本戳和启动文件；残缺的运行环境按原流程重建，不动工作区、配置和会话。
+        if (!KernelImage.matches(root, fingerprint)) {
             timeline?.extracted = true
             runCatching { File(context.filesDir, "hoshino/cache/node-compile").deleteRecursively() }
             onDiagnostic("host: extracting rootfs")
             val staging = File(context.filesDir, "alpine-$abi.installing")
-            val stagedMarker=File(staging, marker.name)
-            if(!stagedMarker.isFile || stagedMarker.readText()!=fingerprint) {
-            RuntimeArchive.removeGenerated(staging,context.filesDir)
-            context.assets.open("kernel/$abi.txz").use { RuntimeArchive.extract(it,"xz",staging) }
-            File(staging, marker.name).writeText(fingerprint)
+            if (!KernelImage.matches(staging, fingerprint)) {
+                RuntimeArchive.removeGenerated(staging, context.filesDir)
+                context.assets.open("kernel/$abi.txz").use { RuntimeArchive.extract(it, "xz", staging) }
+                check(KernelImage.complete(staging)) { "解压后的内核缺少启动文件" }
+                File(staging, ".hoshino-runtime").writeText(fingerprint)
             }
             RuntimeArchive.removeGenerated(root,context.filesDir)
             java.nio.file.Files.move(staging.toPath(), root.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)

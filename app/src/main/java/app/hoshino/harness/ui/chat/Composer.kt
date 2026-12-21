@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
@@ -262,6 +263,7 @@ fun Composer(
                     cursorBrush = SolidColor(c.accent),
                     maxLines = 8,
                     modifier = Modifier
+                        .testTag("direct-compose-input")
                         .fillMaxWidth()
                         .heightIn(min = 24.dp)
                         .then(if (clearShell) Modifier.onFocusChanged { inputFocused = it.isFocused } else Modifier)

@@ -140,9 +140,9 @@ test('WP9-B context & loop quality on the original kernel', { timeout: 600000 },
   const receiptBefore = mock.requests.length;
   const emptyAfterTool = await prompt('empty-after-tool-fixture 读取文件');
   assert.equal(emptyAfterTool.end.data.reason.kind, 'completed', JSON.stringify(emptyAfterTool.end));
-  assert.match(emptyAfterTool.answer, /1 个工具步骤返回且未报错/);
+  assert.match(emptyAfterTool.answer, /有 1 步没报错/);
   const receiptCalls = mock.requests.slice(receiptBefore).filter(r => r.human.includes('empty-after-tool-fixture'));
-  assert.match(emptyAfterTool.answer, /不代表整个任务已完成/);
+  assert.match(emptyAfterTool.answer, /不能据此说整件事已经做完了/);
   assert.equal(receiptCalls.length, 2, 'one model tool request and one empty response, with no repair call');
   await wait(() => notices.some(n => n.kind === 'completion' && n.ticket));
   await context({ action: 'settings', settings: { turnPolicy: { empty: true, language: true }, outcome: { model: true } } });

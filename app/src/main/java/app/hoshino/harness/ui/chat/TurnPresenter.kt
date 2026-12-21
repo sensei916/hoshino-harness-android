@@ -5,6 +5,7 @@ import app.hoshino.harness.core.ApprovalDecision
 import app.hoshino.harness.core.ChatItem
 import app.hoshino.harness.core.DeliveredFile
 import app.hoshino.harness.core.DiffState
+import app.hoshino.harness.core.TailSnapshot
 import app.hoshino.harness.core.SessionState
 import app.hoshino.harness.core.TurnItems
 import app.hoshino.harness.core.TurnMark
@@ -29,11 +30,12 @@ data class TurnPresentation(
 /** 消息列表的一行。都是不可变的：已完成轮次的行在后续更新里是同一个实例，Compose 直接跳过。 */
 @Immutable
 sealed interface ChatRow {
+    val turnKey: String
     val key: String
     val contentType: String
 
     @Immutable
-    data class UserRow(val turnKey: String, val item: ChatItem.User) : ChatRow {
+    data class UserRow(override val turnKey: String, val item: ChatItem.User) : ChatRow {
         override val key get() = "u:${item.id}"
         override val contentType get() = "user"
     }
@@ -44,7 +46,7 @@ sealed interface ChatRow {
      */
     @Immutable
     data class ProcessRow(
-        val turnKey: String,
+        override val turnKey: String,
         val items: List<ChatItem>,
         val waiting: Boolean,
         val live: Boolean = false,
@@ -59,7 +61,7 @@ sealed interface ChatRow {
     }
 
     @Immutable
-    data class ItemRow(val turnKey: String, val item: ChatItem) : ChatRow {
+    data class ItemRow(override val turnKey: String, val item: ChatItem) : ChatRow {
         override val key get() = "i:${item.id}"
         override val contentType get() = when (item) {
             is ChatItem.Assistant -> "assistant"
@@ -73,7 +75,7 @@ sealed interface ChatRow {
     }
 
     @Immutable
-    data class FilesRow(val turnKey: String, val files: List<DeliveredFile>) : ChatRow {
+    data class FilesRow(override val turnKey: String, val files: List<DeliveredFile>) : ChatRow {
         override val key get() = "f:$turnKey"
         override val contentType get() = "files"
     }
@@ -96,8 +98,9 @@ class TurnPresenter {
     private var cache = IdentityHashMap<TurnItems, Entry>()
     private var lastDeliveries: List<DeliveredFile>? = null
     private var lastMarks: List<TurnMark>? = null
-    private var lastTurnCount = -1
-    private var lastTurnKey: String? = null
+    private var previousTurns: List<TurnItems>? = null
+    private var previousCollapse: Boolean? = null
+    private var presentedPrefix: List<TurnPresentation>? = null
     private var placement: Map<String, List<DeliveredFile>> = emptyMap()
     private var indexedMarks: List<TurnMark>? = null
     private var marksByGroup: Map<String, TurnMark> = emptyMap()
@@ -107,18 +110,21 @@ class TurnPresenter {
     var placementsComputed: Long = 0; private set
     internal var markIndexesComputed: Long = 0; private set
 
+    /** Historical group visits, not elapsed UI frames or a device benchmark. */
+    internal var historyTurnsVisited: Long = 0; private set
+
     fun present(state: SessionState, collapseApprovals: Boolean): List<TurnPresentation> {
         val turns = state.turns
-        if (state.deliveries !== lastDeliveries || state.turnMarks !== lastMarks || turns.size != lastTurnCount || turns.lastOrNull()?.key != lastTurnKey) {
+        val oldTurns = previousTurns
+        val sameHistory = turns === oldTurns || (turns is TailSnapshot && oldTurns is TailSnapshot &&
+            turns.prefix === oldTurns.prefix && turns.tail.key == oldTurns.tail.key)
+        val metadataChanged = state.deliveries !== lastDeliveries || state.turnMarks !== lastMarks
+        if (!sameHistory || metadataChanged) {
             placement = placeDeliveries(state.deliveries, state.turnMarks, turns)
-            lastDeliveries = state.deliveries; lastMarks = state.turnMarks; lastTurnCount = turns.size; lastTurnKey = turns.lastOrNull()?.key
+            lastDeliveries = state.deliveries
+            lastMarks = state.turnMarks
             placementsComputed++
         }
-        // 当前轮每次更新都是新的 TurnItems 实例：按分组 key 找到它上一版的展示，复用没变的行实例。
-        val previousByKey = HashMap<String, TurnPresentation>(4)
-        turns.lastOrNull()?.let { last -> if (cache[last] == null) cache.entries.firstOrNull { it.key.key == last.key }?.let { previousByKey[last.key] = it.value.presentation } }
-        val next = IdentityHashMap<TurnItems, Entry>(turns.size * 2)
-        val out = ArrayList<TurnPresentation>(turns.size)
         // Token streaming replaces items, not immutable history marks. Rebuild only when that snapshot changes.
         if (indexedMarks !== state.turnMarks) {
             // 一组可能对应多个 dsh 轮次（插话）：开始取最早，结束取最晚。
@@ -136,24 +142,56 @@ class TurnPresenter {
             indexedMarks = state.turnMarks
             markIndexesComputed++
         }
-        val lastKey = turns.lastOrNull()?.key
-        for (group in turns) {
+        val last = turns.lastOrNull()
+        val oldLast = oldTurns?.lastOrNull()
+        val oldLastEntry = oldLast?.let { cache[it] }
+        fun calculate(group: TurnItems): Entry {
             val files = placement[group.key].orEmpty()
             val mark = marksByGroup[group.key]
-            val live = state.running && group.key == lastKey
+            val live = state.running && group === last
             val timing = Timing(
                 live, mark?.startedAt ?: 0L, if (live) 0L else mark?.finishedAt ?: 0L,
                 if (live) state.pendingTurn?.elapsedStart ?: mark?.elapsedStart else null,
                 if (live) null else mark?.elapsedMs,
             )
             val hit = cache[group]
-            val entry = if (hit != null && hit.collapse == collapseApprovals && hit.files == files && hit.timing == timing) hit
-            else Entry(collapseApprovals, files, timing, reuseRows(previousByKey[group.key], presentTurn(group, files, collapseApprovals, timing)).also { turnsComputed++ })
-            next[group] = entry
-            out.add(entry.presentation)
+            if (hit != null && hit.collapse == collapseApprovals && hit.files == files && hit.timing == timing) return hit
+            val before = hit ?: if (group.key == oldLast?.key) oldLastEntry else null
+            val result = reuseRows(before?.presentation, presentTurn(group, files, collapseApprovals, timing))
+            turnsComputed++
+            return Entry(collapseApprovals, files, timing, result)
         }
+
+        val prefix = presentedPrefix
+        previousTurns = turns
+        val sameStyle = previousCollapse == collapseApprovals
+        previousCollapse = collapseApprovals
+        if (last != null && sameHistory && sameStyle && !metadataChanged && prefix != null) {
+            // No guessing by count, timestamp, ID, or first/last item. The store guarantees this
+            // exact immutable prefix is shared. A historical correction always takes the slow path.
+            val entry = calculate(last)
+            if (oldLast !== last && oldLast != null) cache.remove(oldLast)
+            cache[last] = entry
+            return TailSnapshot(prefix, entry.presentation)
+        }
+
+        val next = IdentityHashMap<TurnItems, Entry>(turns.size)
+        val history = ArrayList<TurnPresentation>((turns.size - 1).coerceAtLeast(0))
+        for (i in 0 until turns.lastIndex) {
+            val group = turns[i]
+            val entry = calculate(group)
+            next[group] = entry
+            history.add(entry.presentation)
+            historyTurnsVisited++
+        }
+        val result = if (last != null) {
+            val entry = calculate(last)
+            next[last] = entry
+            TailSnapshot(history, entry.presentation)
+        } else emptyList()
         cache = next
-        return out
+        presentedPrefix = history
+        return result
     }
 
     /** 新旧展示中 key 相同且内容相等的行，沿用旧实例（Compose 用引用比较即可判定未变化）。 */

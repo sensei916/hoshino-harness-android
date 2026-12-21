@@ -113,6 +113,10 @@ class IncrementalMarkdown {
     private var stable: List<MdBlock> = emptyList()
     private var stableEnd = 0
     private var scanPos = 0
+    private var lineStart = 0
+    private var firstInk = -1
+    private var lastInk = -1
+    internal var boundaryCharsVisited = 0L; private set
     private var inFence = false
     private var lastBoundary = 0
     private var lastResult = Result(emptyList(), emptyList())
@@ -127,7 +131,15 @@ class IncrementalMarkdown {
             stable = stable + parseMarkdown(src.subSequence(stableEnd, lastBoundary))
             stableEnd = lastBoundary
         }
-        val tail = if (stableEnd < src.length) parseMarkdown(src.subSequence(stableEnd, src.length)) else emptyList()
+        val tail = when {
+            stableEnd >= src.length -> emptyList()
+            // One unfinished ordinary line cannot turn into a list/fence/heading/table by appending.
+            // Use exactly the same trim/text as parseMarkdown; inline markup still renders elsewhere.
+            !inFence && lineStart == stableEnd && firstInk < 0 -> emptyList()
+            !inFence && lineStart == stableEnd && src[firstInk].isLetter() ->
+                listOf(MdBlock.Paragraph(src.subSequence(firstInk, lastInk + 1).toString()))
+            else -> parseMarkdown(src.subSequence(stableEnd, src.length))
+        }
         lastResult = Result(stable, tail)
         return lastResult
     }
@@ -140,30 +152,29 @@ class IncrementalMarkdown {
         return true
     }
 
-    private fun reset() { stable = emptyList(); stableEnd = 0; scanPos = 0; inFence = false; lastBoundary = 0 }
+    private fun reset() {
+        stable = emptyList(); stableEnd = 0; scanPos = 0; lineStart = 0
+        firstInk = -1; lastInk = -1; inFence = false; lastBoundary = 0
+    }
 
-    /** 从上次停下的行首继续扫描完整的行（以 \n、\r 或 \r\n 结束）。 */
+    /** Keep both start-of-line and scanned-through cursor. A long line is not revisited per token. */
     private fun scan(src: CharSequence) {
-        var lineStart = scanPos
         var i = scanPos
         val n = src.length
         while (i < n) {
             val ch = src[i]
             if (ch == '\n' || ch == '\r') {
                 var next = i + 1
-                if (ch == '\r') { if (next >= n) break; if (src[next] == '\n') next++ }  // \r 在末尾：可能是 \r\n 的前半，等下次
-                onLine(src, lineStart, i, next)
-                lineStart = next; i = next
-            } else i++
+                if (ch == '\r') { if (next >= n) break; if (src[next] == '\n') next++ }
+                if (firstInk < 0) { if (!inFence) lastBoundary = next }
+                else if (lastInk - firstInk >= 2 && src[firstInk] == '`' && src[firstInk+1] == '`' && src[firstInk+2] == '`') inFence = !inFence
+                firstInk = -1; lastInk = -1; lineStart = next; i = next
+            } else {
+                if (!ch.isWhitespace()) { if (firstInk < 0) firstInk = i; lastInk = i }
+                i++
+            }
         }
-        scanPos = lineStart
-    }
-
-    private fun onLine(src: CharSequence, start: Int, end: Int, next: Int) {
-        var a = start; var b = end
-        while (a < b && src[a].isWhitespace()) a++
-        while (b > a && src[b - 1].isWhitespace()) b--
-        if (a == b) { if (!inFence) lastBoundary = next; return }
-        if (b - a >= 3 && src[a] == '`' && src[a + 1] == '`' && src[a + 2] == '`') inFence = !inFence
+        boundaryCharsVisited += i - scanPos
+        scanPos = i // a trailing CR is deferred exactly one character to distinguish CRLF
     }
 }

@@ -9,11 +9,12 @@ import type {} from '../hoshino-context/index.js';
 import type {} from '../hoshino-outcome/index.js';
 import type {} from '../hoshino-code-intel/index.js';
 import type {} from '@deepseek-ai/dsh-working-directory';
-import {DeliveryLedger,domainsFor,isMutation,type Ticket,type Check,type Domain} from './engine.js';
+import {DeliveryLedger,domainsFor,isMutation,projectRequest,type Ticket,type Check,type Domain} from './engine.js';
 import {verifyLocal,ownedApi,scoped,type ApiSuite} from './validators.js';
 export const name='hoshino-delivery-gate';
 export const inject=['androidBridge','tools','agents','workingDirectory','hoshinoUnified','hoshinoContext','hoshinoGrounding','hoshinoCodeIntel'];
 export interface DeliveryService{
+ wantsWorkspaceGuidance(human:string):boolean;
  begin(agent:any,project?:string,sourceFile?:string):Ticket;
  record(t:Ticket,key:Check,ok:boolean,detail:string):boolean;
  snapshot(agent:any):ReturnType<DeliveryLedger['snapshot']>;
@@ -57,6 +58,7 @@ export function apply(ctx:Context){
   const tap=(seam:any,fn:(...a:any[])=>any)=>ctx.hoshinoUnified.tap(ctx as any,seam,fn,{name:'delivery '+seam,component:'delivery-gate',layer:'lifecycle'});
   const off=ctx.hoshinoUnified.component('delivery-gate','lifecycle','交付前的本地证据门禁',['plugins/hoshino-delivery-gate/index.ts','plugins/hoshino-delivery-gate/validators.ts']);ctx.effect(()=>off);
   const svc:DeliveryService={
+    wantsWorkspaceGuidance:human=>!!projectRequest(human),
     begin(a,p,sourceFile){
       if(!a?.id)throw Error('Agent-bound receipt required');
       const project=p===undefined?undefined:resolve(ws,p);
@@ -71,8 +73,17 @@ export function apply(ctx:Context){
   // Changes by another agent in a shared workspace invalidate old receipts too. Failed commands may partially write.
   tap('tools/post-execute',async(e,_r,next)=>{try{return await next();}finally{if(isMutation(e.name,asArgs(e.arguments)))led.dirty();}});
   tap('agent/disposed',({agent})=>{led.dispose(agent.id);observed.delete(agent.id);disclosures.delete(agent.id);});
+  // The owner can explicitly choose Chat (no tools). A chat-only turn should never
+  // spin up project validators or paid repair turns for an inline answer about code.
+  const textOnly=(a:any)=>{const id=(ctx as any).get?.('mobilePolicy')?.options?.get(a.id)?.mode;
+    if(id!=='chat')return false;
+    const modes=(ctx as any).get?.('mobileM2')?.config?.get('modes.json')?.modes;
+    const chosen=Array.isArray(modes)?modes.find((m:any)=>m.id===id):undefined;
+    return chosen?.id==='chat'&&Array.isArray(chosen.tools)&&chosen.tools.length===0;
+  };
+  const domainOf=(a:any,e:ReturnType<typeof summarize>)=>domainsFor(textOnly(a)?'':e.human,e.files);
   const verify=async(a:any,sub:string|undefined,entry:string|undefined,signal:AbortSignal,force=false)=>{
-    const e=summarize(events(a)),domains=domainsFor(e.human,e.files),turn=turnOf(a);
+    const e=summarize(events(a)),domains=domainOf(a,e),turn=turnOf(a);
     const cwd=await scoped(ws,await ctx.workingDirectory.ensure(a,signal)),prev=led.snapshot(a.id,turn);
     let root=await scoped(cwd,sub?resolve(cwd,sub):(prev.subject||cwd));
     // Never verify a sibling instead of edited sources. Absolute paths from dsh and relative tool paths are both accepted.
@@ -110,7 +121,7 @@ export function apply(ctx:Context){
   ctx.tools.register(defineTool({name:'delivery_verify_project',description:'Run fixed, local, bounded project validators for this delivery. Project must include the changed files; no model-supplied command, host, port or pass status is accepted.',parameters:{project:{type:'string',description:'Relative project directory, if different from the current agent working directory'},entry:{type:'string',description:'Local HTML or script entry if needed'}},output,async execute(args:any,e:any){const r=await verify(e.agent,args.project,args.entry,e.signal,true);return JSON.stringify({domains:r.domains,...svc.snapshot(e.agent)});}} as any));
   tap('agent/turn-stopping',async({agent,turn,signal})=>{
     if(signal.aborted || (ctx as any).get?.('hoshinoSquadPolicy')?.locked?.(agent.id))return;
-    const e=summarize(events(agent)),domains=domainsFor(e.human,e.files);if(!domains.length||e.ended)return;
+    const e=summarize(events(agent)),domains=domainOf(agent,e);if(!domains.length||e.ended)return;
     try{await verify(agent,undefined,undefined,signal);}catch(err){if(signal.aborted)return;const t=svc.begin(agent);svc.record(t,domains.includes('research')?'grounding':domains.includes('android')?'compile':'static',false,String((err as Error).message));}
     if(signal.aborted)return;
     const previous=svc.snapshot(agent);

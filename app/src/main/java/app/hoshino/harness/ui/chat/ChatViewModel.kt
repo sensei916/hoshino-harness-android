@@ -70,6 +70,8 @@ class ChatViewModel : ViewModel() {
     val systemAccess = client.systemAccess
     val supportedPermissionTiers = client.supportedPermissionTiers
     private val submission=Mutex()
+    internal val drafts = ConversationDrafts()
+    private var navigationRevision = 0L
     val uiCustomization=client.uiCustomization
     val slashCommands = combine(client.slashCommands,uiCustomization) { commands,custom ->
         (custom.commands.map{app.hoshino.harness.core.SlashCommand(it.name,it.description,"用户覆盖")}+commands).distinctBy{it.name}
@@ -140,10 +142,17 @@ class ChatViewModel : ViewModel() {
         // 本轮结束后自动发送排队消息
         viewModelScope.launch(errors) {
             client.events.filterIsInstance<HarnessEvent.TurnFinished>().collect { e ->
-                if (!e.cancelled) {
+                if (!e.replayed && !e.cancelled && e.failure == null) {
                     delay(250)
-                    val next = store.state(e.sessionId).value.queued.firstOrNull{!it.id.startsWith("waiting:")}
-                    if (next != null){store.removeQueued(e.sessionId,next.id);client.send(e.sessionId, next.text, next.attachments, options())}
+                    // This queue is one user-initiated handoff, not a reason to retry on replay or
+                    // to use the model/permissions of a different open conversation.
+                    val next = store.claimFollowup(e) ?: return@collect
+                    val picked = checkNotNull(next.turnOptions)
+                    try { client.send(e.sessionId, next.text, next.attachments, recheckTurn(e.sessionId, picked)) }
+                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (failure: Exception) {
+                        recordFailedSend(e.sessionId, next.text, next.attachments, null, failure, picked)
+                    }
                 }
             }
         }
@@ -173,8 +182,16 @@ class ChatViewModel : ViewModel() {
 
     private fun options(): TurnOptions {
         val c = _composer.value
-        return TurnOptions(c.presetId, supportedTier(current.value?.tier ?: c.tier), c.model, c.effort, c.planMode)
+        val owner = _currentId.value
+        val tier = if (owner == null) c.tier else client.sessions.value.firstOrNull { it.id == owner }?.tier ?: c.tier
+        return TurnOptions(c.presetId, supportedTier(tier), c.model, c.effort, c.planMode)
     }
+    private fun recheckTurn(id: String?, picked: TurnOptions): TurnOptions {
+        val tierNow = if (id == null) _composer.value.tier else client.sessions.value.firstOrNull { it.id == id }?.tier
+        return restrictForFollowup(picked, tierNow, supportedPermissionTiers)
+            ?: error("原对话已关闭或权限已收回，这条没有发送。")
+    }
+
     private fun supportedTier(tier: PermissionTier)=tier.takeIf { it in supportedPermissionTiers } ?: PermissionTier.WorkspaceWrite
 
     // ---------- 会话 ----------
@@ -230,6 +247,8 @@ class ChatViewModel : ViewModel() {
         }
     }
     fun newSession() {
+        if (_currentId.value != null) drafts.releaseEmpty(_currentId.value)
+        navigationRevision++
         startupRestored=true
         pendingSessionMode=null
         _currentId.value = null
@@ -237,6 +256,8 @@ class ChatViewModel : ViewModel() {
     }
 
     fun openSession(id: String) {
+        if (id != _currentId.value) drafts.releaseEmpty(_currentId.value)
+        navigationRevision++
         client.activateSession(id)
         _currentId.value = id
         val s = client.sessions.value.firstOrNull { it.id == id } ?: return
@@ -285,61 +306,101 @@ class ChatViewModel : ViewModel() {
         if (ids.isEmpty()) return@launch
         if (_currentId.value in ids) newSession()
         client.deleteSessions(ids)
-        ids.forEach { store.clear(it) }
+        ids.forEach { store.clear(it); drafts.forget(it) }
+        if (failedSend?.sessionId in ids) failedSend = null
         _messages.tryEmit(if (ids.size == 1) "已删除会话" else "已删除 ${ids.size} 个会话")
     }
 
     // ---------- 发送 ----------
 
     @Volatile var lastSendClickEpoch:Long=0;private set
-    @Volatile private var lastSentText: String? = null
-    /** Errors shown in full in a dialog with 重试 rather than a clipped Toast. */
+    private data class FailedSend(val sessionId: String?, val text: String, val attachments: List<Attachment>,
+        val mention: app.hoshino.harness.core.StudioChoice?, val error: String, val options: TurnOptions)
+    @Volatile private var failedSend: FailedSend? = null
+    private fun recordFailedSend(sessionId: String?, text: String, attachments: List<Attachment>,
+        mention: app.hoshino.harness.core.StudioChoice?, failure: Exception, options: TurnOptions) {
+        val message = client.describeFailure(failure)
+        failedSend = FailedSend(sessionId, text, attachments, mention, message, options)
+        _messages.tryEmit(if (_currentId.value == sessionId) message else "另一段对话的消息没有发出去，请回原对话重试。")
+    }
+    /** Only the matching, genuinely failed send may be retried by a user gesture. */
     fun isFullError(message: String) = ChatErrors.isFullError(message)
-    fun canRetry() = !lastSentText.isNullOrBlank()
-    fun retryLast() { lastSentText?.let { send(it) } }
-    fun send(text: String, mention:app.hoshino.harness.core.StudioChoice?=null,onComplete: (Boolean) -> Unit = {}) {
+    fun canRetry(error: String) = failedSend?.let { it.sessionId == _currentId.value && it.error == error } == true
+    fun retryLast(error: String) {
+        val last = failedSend ?: return
+        if (last.sessionId != _currentId.value || last.error != error) return
+        val field = drafts.forSession(last.sessionId)
+        val revision = field.revision.takeIf { field.value.text.trim() == last.text }
+        submit(last.text, last.mention, last.attachments, last.options) { accepted ->
+            if (accepted && revision != null) field.clearIfUnchanged(revision)
+        }
+    }
+
+    fun send(text: String, mention:app.hoshino.harness.core.StudioChoice?=null,onComplete: (Boolean) -> Unit = {}) =
+        submit(text, mention, null, null, onComplete)
+
+    private fun submit(text: String, mention: app.hoshino.harness.core.StudioChoice?,
+            originalAttachments: List<Attachment>?, originalOptions: TurnOptions?, onComplete: (Boolean) -> Unit) {
         lastSendClickEpoch=System.currentTimeMillis()
         val trimmed = text.trim()
-        if (trimmed.isNotEmpty()) lastSentText = trimmed
-        if (trimmed.isEmpty() && _composer.value.attachments.isEmpty()) { onComplete(false);return }
-        if (_composer.value.model==null) { _messages.tryEmit("请先在设置 → 供应商中添加模型");onComplete(false);return }
+        val origin = _currentId.value
+        val revision = navigationRevision
+        val draft = drafts.forSession(origin)
+        val composer = _composer.value
+        val attachments = originalAttachments ?: composer.attachments
+        if (trimmed.isEmpty() && attachments.isEmpty()) { onComplete(false);return }
+        if (composer.model==null) { _messages.tryEmit("请先在设置 → 供应商中添加模型");onComplete(false);return }
         if(!submission.tryLock()){onComplete(false);return}
-        val attachments = _composer.value.attachments
+        val picked = originalOptions ?: options()
+        val tier = supportedTier(composer.tier)
+        var destination = origin
+        failedSend = null
         viewModelScope.launch(errors) {
             var accepted=false
             try {
-            if(_composer.value.tier !in supportedPermissionTiers) {
-                _composer.update { it.copy(tier=PermissionTier.WorkspaceWrite) }
+            val turn = if (originalOptions == null) picked else recheckTurn(origin, picked)
+            if(composer.tier !in supportedPermissionTiers && _currentId.value == origin) {
+                _composer.update { it.copy(tier=tier) }
                 _messages.tryEmit("系统完全访问即将支持，当前使用工作区内修改")
             }
-            var id = _currentId.value
-            if (id == null) {
-                val c = _composer.value
-                val s = client.createSession(c.workspaceId, c.presetId, c.tier)
-                _currentId.value = s.id
-                id = s.id
-                pendingSessionMode?.let { mode -> pendingSessionMode = null; approvalLock.withLock { runCatching { _approval.value = client.setApprovalMode(s.id, mode, ApprovalScope.Session) }.onFailure { _messages.tryEmit("审批档未能应用到新会话：" + client.describeFailure(it)) } } }
+            val id = origin ?: run {
+                val s = client.createSession(composer.workspaceId, composer.presetId, tier)
+                destination = s.id
+                if (navigationRevision == revision && _currentId.value == null) {
+                    drafts.promoteUnbound(s.id, draft)
+                    _currentId.value = s.id
+                    pendingSessionMode?.let { mode -> pendingSessionMode = null; approvalLock.withLock { runCatching { _approval.value = client.setApprovalMode(s.id, mode, ApprovalScope.Session) }.onFailure { _messages.tryEmit("审批档未能应用到新会话：" + client.describeFailure(it)) } } }
+                }
+                s.id
             }
             if(mention!=null){
-                check(!session.value.running && !store.state(id).value.running){"请等当前轮次结束后再临时召唤"}
+                check(!store.state(id).value.running){"请等当前轮次结束后再临时召唤"}
                 val native=client as? app.hoshino.harness.core.DshHarnessClient ?: error("召唤需要本机内核")
-                native.sendWithStudioMention(id,mention.id,trimmed,attachments,options())
+                native.sendWithStudioMention(id,mention.id,trimmed,attachments,turn)
             }else if(client.connection.value!=app.hoshino.harness.core.ConnectionState.Connected){
-                client.send(id,trimmed,attachments,options())
-            }else if (session.value.running || store.state(id).value.running) {
+                client.send(id,trimmed,attachments,turn)
+            }else if (store.state(id).value.running) {
                 // 插话：任务进行中继续发的消息进入当前任务（下一次模型请求前读到），不另开任务。
                 try { client.steer(id, trimmed, attachments) }
                 catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                 catch (unavailable: app.hoshino.harness.core.DocumentReferenceUnavailable) { throw unavailable }
-                catch (failure: Exception) {
-                    store.enqueue(id, QueuedMessage("q${System.nanoTime()}", trimmed, attachments))
-                    _messages.tryEmit("当前任务已不接收插话，这句排在下一条发送")
+                catch (failure: dev.hoshino.bridge.KernelRpcException) {
+                    // A timeout/lost acknowledgment is not a rejection. Never send that a second
+                    // time automatically, and never silently drop its files to make it go through.
+                    if (failure.code != "session/steer-unavailable") throw failure
+                    if (store.state(id).value.running) {
+                        store.enqueue(id, QueuedMessage("q${System.nanoTime()}", trimmed, attachments, turn))
+                        _messages.tryEmit("这句没赶上当前回复，会接着发。")
+                    } else client.send(id, trimmed, attachments, recheckTurn(id, turn))
                 }
             } else {
-                client.send(id, trimmed, attachments, options())
+                client.send(id, trimmed, attachments, turn)
             }
             accepted=true
-            _composer.update { c -> c.copy(attachments=c.attachments.filterNot { attachment -> attachments.any { it.id==attachment.id } }) }
+            if (_currentId.value == id) _composer.update { c -> c.copy(attachments=c.attachments.filterNot { attachment -> attachments.any { it.id==attachment.id } }) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+              catch (failure: Exception) {
+                recordFailedSend(destination, trimmed, attachments, mention, failure, picked)
             } finally { submission.unlock();onComplete(accepted) }
         }
     }
@@ -431,21 +492,19 @@ class ChatViewModel : ViewModel() {
 
     private fun rerun(itemId: String, replacement: String?) {
         val id = _currentId.value ?: return
+        val turn = options()
         viewModelScope.launch(errors) {
             stopAndSettle(id)
             val span = app.hoshino.harness.core.MessageOps.tailFrom(store.state(id).value.items, itemId) ?: return@launch _messages.tryEmit("找不到这条消息所在的一轮").let {}
             val text = replacement ?: span.user.text
             if (text.isBlank() && span.user.attachments.isEmpty()) { _messages.tryEmit("这条消息没有可以重发的内容"); return@launch }
             if (!cut(id, span)) return@launch
-            lastSentText = text
             val attachments = span.user.attachments
-            if (attachments.isEmpty()) client.send(id, text, emptyList(), options())
-            else try { client.send(id, text, attachments, options()) }
+            try { client.send(id, text, attachments, recheckTurn(id, turn)) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (failure: Exception) {
-                if (text.isBlank()) throw failure
-                _messages.tryEmit("原附件没能重新附上（${client.describeFailure(failure)}），已只重发文字")
-                client.send(id, text, emptyList(), options())
+                // Never strip files or repeat a possibly accepted provider request after a network error.
+                recordFailedSend(id, text, attachments, null, failure, turn)
             }
         }
     }

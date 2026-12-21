@@ -113,6 +113,30 @@ class SquadEngineTest {
             assertTrue(message.body.contains("文字替代 missing"));assertFalse(message.body.contains("文字替代 good"))
         } finally {scope.cancel()}
     }
+    @Test fun verifiedCardOnlyAnswerIsSuccessfulAndHandoffDoesNotIncludePrivatePayload()=runBlocking {
+        val target=File(folder.root,"card-only");val host=SessionFixture(false)
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Default)
+        try {
+            val engine=SquadEngine(SquadStore(target),host,scope)
+            val room=engine.create("卡片",seats,RoomMode.Brainstorm,1)
+            engine.submit(room,"做个可点的表格",emptySet())
+            val (sid,turn)=host.awaitCount(1)
+            host.owners+=sid to "private-card-id"
+            host.events.emit(HarnessEvent.ToolCallStarted(sid,"row","render_interactive_ui","表格","{}",app.hoshino.harness.core.ToolKind.Generic,callId="private-card-id"))
+            host.events.emit(HarnessEvent.ToolCallFinished(sid,"row",app.hoshino.harness.core.ToolStatus.Success))
+            host.events.emit(HarnessEvent.TurnFinished(sid,turn,false))
+            val (second,secondTurn)=host.awaitCount(2)
+            val confirmed=JSONObject(host.bodies.last().substringAfterLast("\n")).getJSONArray("本轮已确认交接")
+            assertEquals(1,confirmed.length())
+            assertTrue(confirmed.toString().contains("互动卡片"))
+            assertFalse(confirmed.toString().contains("private-card-id"))
+            host.events.emit(HarnessEvent.AssistantDelta(second,"ok","已经看见"))
+            host.events.emit(HarnessEvent.TurnFinished(second,secondTurn,false))
+            val done=withTimeout(5000){engine.rooms.first{it.single().lines.lastOrNull()?.note==true}.single()}
+            assertTrue(done.steps.all{it.status==RoomStepStatus.Responded})
+            assertEquals(listOf("private-card-id"),SquadStore(target).read().single().lines.single{it.member=="ui"}.cardCalls)
+        }finally{scope.cancel()}
+    }
     @Test fun liveProfileEditsAreAtomicAndApplyOnlyAtNextDispatch() = runBlocking {
         val target = File(folder.root, "live-profiles")
         val host = SessionFixture(false)

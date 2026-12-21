@@ -1,3 +1,4 @@
+import { FileFacts } from './file-facts.js';
 import type { ModelProfile } from '../android-api/model-profile.js';
 import type { RequestMessage, StreamChunk, ToolSchema } from '@deepseek-ai/dsh-llm';
 
@@ -104,6 +105,7 @@ export function receiptSummary(messages: readonly RequestMessage[]): string | un
   if (!steps.length) return;
   let success = 0, failed = 0, uncertain = 0;
   const files = new Set<string>();
+  const facts = new FileFacts();
   for (const { call, receipt, ambiguous } of steps) {
     if (!receipt || ambiguous) { uncertain++; continue; }
     const blocks = receipt.content.flatMap(b => b.type === 'text' ? [b.text] : []);
@@ -127,9 +129,11 @@ export function receiptSummary(messages: readonly RequestMessage[]): string | un
         } else unknownCommand = true;
       } catch { unknownCommand = true; }
     }
-    if (receipt.isError || value.ok === false || value.success === false || exits.some(code => code !== 0)) { failed++; continue; }
+    if (receipt.isError || value.ok === false || value.success === false || exits.some(code => code !== 0) ||
+        (call.name === 'artifact' && value.published === false) || (call.name === 'deliver_file' && value.delivered === false)) { failed++; continue; }
     if (unknownCommand || value.completed === false || !text.trim() || /未确认|未执行|已中断|取消|interrupted|cancelled|^\s*Error:/im.test(text)) { uncertain++; continue; }
     success++;
+    facts.observe(call.name, call.arguments, value);
     // Don't infer a file change from model-written arguments or from a dry run.
     if (call.name === 'apply_patch' && value.ok === true && typeof value.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(value.sha256)
         && typeof value.file_path === 'string') {
@@ -142,13 +146,17 @@ export function receiptSummary(messages: readonly RequestMessage[]): string | un
   }
   const english = prefersEnglish(messages);
   const names = [...files].slice(0, 4).map(file => '\x60' + file + '\x60').join(english ? ', ' : '、');
-  if (english) return ['The model did not give a final explanation.',
-    success ? `${success} tool step(s) returned without reporting an error.` : '',
+  const specific = facts.lines(english);
+  if (names) specific.push(english ? `Files updated: ${names}.` : `已修改 ${names}。`);
+  // Lead with what the person can actually use. Only fall back to step counts
+  // when there is no concrete file evidence. Error and uncertain counts stay visible.
+  if (english) return [...specific,
+    !specific.length && success ? `${success} ${success === 1 ? 'step returned' : 'steps returned'} without an error.` : '',
     failed ? `${failed} failed.` : '', uncertain ? `${uncertain} could not be confirmed.` : '',
-    names ? `Files updated: ${names}.` : '', 'This does not confirm that the overall task is complete.'].filter(Boolean).join(' ');
-  return ['模型没有给出最终说明。', success ? `${success} 个工具步骤返回且未报错。` : '', failed ? `${failed} 步失败。` : '',
-    uncertain ? `${uncertain} 步尚未确认。` : '', names ? `补丁回执确认更新了 ${names}。` : '',
-    '这些回执不代表整个任务已完成。'].filter(Boolean).join('');
+    'The model stopped without a final answer; this does not confirm that the overall task is complete.'].filter(Boolean).join(' ');
+  return [...specific, !specific.length && success ? `有 ${success} 步没报错。` : '', failed ? `${failed} 步失败。` : '',
+    uncertain ? `${uncertain} 步尚未确认。` : '', '模型没给最后的答复，不能据此说整件事已经做完了。'].filter(Boolean).join('');
+
 }
 
 type Finish = Extract<StreamChunk, { type: 'finish' }>;

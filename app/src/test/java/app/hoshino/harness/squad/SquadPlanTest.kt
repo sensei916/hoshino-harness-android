@@ -30,14 +30,16 @@ class SquadPlanTest {
         assertThrows(IllegalArgumentException::class.java) { SquadPlan.from("讨论",seats,emptySet(),RoomMode.Brainstorm,3) }
     }
 
-    @Test fun openerBoundaryOnlyExistsForOneRoundWithoutMentions() {
-        val single = SquadPlan.from("讨论",seats,emptySet(),RoomMode.Brainstorm,1)
-        assertEquals(seats.first(), single.singlePassOpener()?.seat)
-        assertEquals(listOf(1,3), single.independentWaves().map { it.size })
-        assertTrue(single.requiredSteps().values.all { it.isEmpty() })
-        assertNull(SquadPlan.from("讨论",seats,emptySet(),RoomMode.Brainstorm,2).singlePassOpener())
-        assertNull(SquadPlan.from("讨论",seats,emptySet(),RoomMode.Managed,1).singlePassOpener())
-        assertNull(SquadPlan.from("请 @后端 看",seats,emptySet(),RoomMode.Brainstorm,1).singlePassOpener())
-        assertNull(SquadPlan.from("讨论",seats,setOf("ui"),RoomMode.Brainstorm,1).singlePassOpener())
+    @Test fun twoPassDiscussionsKeepMemberBoundariesAndMentionsNeverJoinRelay() {
+        val first = SquadPlan.from("讨论",seats,emptySet(),RoomMode.Brainstorm,1)
+        assertTrue(first.requiredSteps().values.all { it.isEmpty() })
+        val second = SquadPlan.from("讨论",seats,emptySet(),RoomMode.Brainstorm,2)
+        for ((index, r) in second.rounds.drop(4).withIndex())
+            assertEquals(listOf(second.rounds[index].id), second.requiredSteps().getValue(r.id))
+        assertTrue(second.discussionFocus(second.rounds[4], true)!!.contains("第二次发言"))
+        assertTrue(second.discussionFocus(second.rounds[1], false)!!.contains("只依据用户原题"))
+        val explicit=SquadPlan.from("讨论",seats,setOf("ui"),RoomMode.Brainstorm,2)
+        assertEquals("ui",explicit.rounds.single().seat.id)
+        assertNull(explicit.discussionFocus(explicit.rounds.single(), false))
     }
 }

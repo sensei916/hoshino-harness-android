@@ -50,12 +50,12 @@ export function childEffort(floor: 'high' | 'max', efforts: readonly string[] | 
 /** 不支持推理参数的模型：按档注入的「深度思考」提示词（off/low 不加）。 */
 export function deepThinkPrompt(level: Level): string {
   if (rank(level) <= rank('low')) return '';
-  const base = 'Reasoning level ' + LABELS[level] + ' (this model has no native reasoning parameter, so think in your reply process instead):';
-  const steps: string[] = ['restate the actual goal and constraints before acting', 'make a short plan'];
+  const base = 'Reasoning level ' + LABELS[level] + ' (no native reasoning parameter). Work privately:';
+  const steps: string[] = ['identify the requested result', 'for complex tasks make a short plan'];
   if (rank(level) >= rank('high')) steps.push('consider edge cases and at least one alternative approach', 'check every tool result before relying on it');
   if (rank(level) >= rank('xhigh')) steps.push('verify the final answer against the goal (re-run or re-read when cheap)', 'do not stop at the first plausible answer');
   if (rank(level) >= rank('max')) steps.push('spend as many steps as the task really needs; correctness over speed');
-  return base + ' ' + steps.map((s, i) => `${i + 1}) ${s}`).join('; ') + '. Keep this reasoning brief in the visible answer.';
+  return base + ' ' + steps.join('; ') + '. Give the result, not your internal checklist. Show steps or alternatives when the user asks or they help explain the answer.';
 }
 
 /** Ultra 主代理的编排策略（每轮作为上下文注入）。 */

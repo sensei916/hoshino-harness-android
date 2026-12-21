@@ -73,14 +73,29 @@ export function stripQuoted(text: string): string {
   for (;;) { const next = s.replace(PARENS, ' '); if (next === s) return s; s = next; }
 }
 const top = (m: Map<Family, number>) => [...m].reduce((best, e) => (e[1] > best[1] ? e : best), ['', -1] as [Family, number]);
+// A language repair requests another model turn. It must not translate a machine
+// payload, source, a quotation, or a translation the person explicitly asked for.
+const LITERAL = /(?:原封不动|原样|原文照抄|逐字(?:输出|返回|引用)|只(?:要|需|给|输出|返回|回复).{0,12}(?:JSON|CSV|XML|YAML|SQL|源?代码|源码|命令|正则|文件名|路径|数字|原文)|(?:exactly as (?:written|given)|verbatim|(?:json|csv|xml|yaml|sql|source|code|command|numbers) only|(?:only (?:output|return)|return only)\s+(?:valid\s+)?(?:json|csv|xml|yaml|sql|code|numbers)))/i;
+const TARGETS = '简体中文|繁體中文|繁体中文|中文|汉语|英文|英语|英語|日文|日语|日語|韩文|韩语|韓語|Chinese|English|Japanese|Korean';
+const targetPattern = new RegExp('(?:请?用|使用|翻(?:译|譯)(?:成|为|為)|译[为成]|(?:reply|answer|respond|write) in\\s+|translate (?:it |this )?(?:to|into)\\s+)('+TARGETS+')','gi');
+const family = (word: string): Family =>
+  /chinese|中文|汉语/i.test(word) ? CHINESE : /japanese|日/i.test(word) ? JAPANESE :
+    /korean|[韩韓]/i.test(word) ? KOREAN : 'Latin script';
 /** The two families when the answer is clearly not in the language of the user's message; otherwise null. */
 export function mismatch(user: string, answer: string): Mismatch | null {
-  const u = units(user, false);
+  if (LITERAL.test(user)) return null;
+  // Treat quoted examples as data. Multiple/negative target directions cannot be
+  // resolved by coarse script counting, so leave the original answer intact.
+  const request = stripQuoted(user);
+  const targets = [...new Set([...request.matchAll(targetPattern)].map(m => family(m[1]!)))];
+  if (targets.length > 1 || /双语|雙語|bilingual/i.test(request) || /(?:不要|不用|别|勿)\s*(?:再|只)?(?:用|翻译)|(?:do not|don't|never)\s+(?:reply|answer|respond|translate)\b/i.test(request)) return null;
+  if (!targets.length && /翻[译譯]|[译譯][为成]|\btranslat(?:e|ion)\b|双语|bilingual/i.test(request)) return null;
+  const u = units(request, false);
   const a = units(stripQuoted(answer), true);
   const uTotal = [...u.values()].reduce((x, y) => x + y, 0);
   const aTotal = [...a.values()].reduce((x, y) => x + y, 0);
   if (uTotal < MIN_USER_UNITS || aTotal < MIN_ANSWER_UNITS) return null;
-  const [userFamily] = top(u);
+  const userFamily = targets[0] ?? top(u)[0];
   const [answerFamily, count] = top(a);
   if (count < aTotal * MISMATCH_SHARE || answerFamily === userFamily) return null;
   return { answer: answerFamily, user: userFamily };
