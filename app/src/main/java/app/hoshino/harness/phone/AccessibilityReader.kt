@@ -164,6 +164,16 @@ object AccessibilityReader {
         return n.text?.toString().orEmpty()
     }
 
+    /** Re-resolve the same label at the last node refresh, including clickable containers. */
+    internal fun matchesReviewedNode(n: AccessibilityNodeInfo, target: UiElement): Boolean {
+        if (n.isPassword || roleOf(n) != target.role || n.isFocused != target.focused ||
+            n.isClickable != target.clickable || n.isEditable != target.editable ||
+            n.isSelected != target.selected || n.isScrollable != target.scrollable ||
+            (if (n.isCheckable) checked(n) else null) != target.checked) return false
+        val label = ownLabel(n) ?: if (n.isClickable) descendantLabel(n) else ""
+        return label == target.name
+    }
+
     private fun descendantLabel(n: AccessibilityNodeInfo): String {
         val parts = mutableListOf<String>()
         fun walk(c: AccessibilityNodeInfo, depth: Int) {

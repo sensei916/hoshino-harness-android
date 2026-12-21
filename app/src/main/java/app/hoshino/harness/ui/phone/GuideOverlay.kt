@@ -26,10 +26,22 @@ internal fun GuideOverlay(c: PhoneController, display: AgentDisplay, zoom: Previ
         c.visiblePreview(true)
         onDispose { c.visiblePreview(false) }
     }
+    val track = remember(display,shape) { CursorTrack() }
     scene?.let { mark ->
+        val tick = remember(mark,zoom) { mutableIntStateOf(0) }
+        LaunchedEffect(mark,zoom) {
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                val first = withFrameNanos { it }
+                do {
+                    val delta = withFrameNanos { it } - first
+                    tick.intValue++
+                } while (delta < 200_000_000L)
+            }
+        }
         Canvas(Modifier.fillMaxSize()) {
+            tick.intValue
             mark.draw(drawContext.canvas.nativeCanvas,display,
-                PreviewTransform(shape.first,shape.second,size.width.toInt(),size.height.toInt(),zoom),density)
+                PreviewTransform(shape.first,shape.second,size.width.toInt(),size.height.toInt(),zoom),density,track)
         }
     }
     val r by c.control.review.collectAsState()

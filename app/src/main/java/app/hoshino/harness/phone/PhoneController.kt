@@ -389,8 +389,8 @@ class PhoneController private constructor(private val context: Context) {
         }
     }
 
-    private fun pointAt(d: AgentDisplay, t: UiElement, teaching: Boolean) {
-        val scene = GuideScene(d.displayId, d.generation, t.px, t.py, teaching)
+    private fun pointAt(d: AgentDisplay, t: UiElement, teaching: Boolean, dispatch: Boolean = false) {
+        val scene = GuideScene(d.displayId, d.generation, t.px, t.py, teaching,dispatch)
         guide.value = scene
         scope.launch { delay(if (teaching) 4000L else 1100L); guide.compareAndSet(scene,null) }
     }
@@ -482,7 +482,6 @@ class PhoneController private constructor(private val context: Context) {
             val risk = IrreversibleDetector.classify(step,current,target)
             if (risk?.action == IrrevAction.pay || (risk != null && steps.size > 1)) blocked()
             if (index < steps.lastIndex && current.texts.any { it == step.expect?.text }) blocked()
-            pointAt(session.d,target,false)
             val ok = s.dispatchNode(step,target,pkg,session.window) { input ->
                 session.check()
                 control.dispatch(session.lease) {
@@ -493,6 +492,7 @@ class PhoneController private constructor(private val context: Context) {
             }
             index++
             session.check()
+            if (ok) pointAt(session.d,target,false,dispatch=true)
             _state.update { it.copy(recent = (it.recent + step.userSummary()).takeLast(3), stepCount = it.stepCount + 1) }
             return ActionOutcome(ok, if (ok) null else "node rejected")
         }

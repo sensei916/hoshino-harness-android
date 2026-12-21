@@ -93,6 +93,7 @@ fun VirtualScreenSurface(
     val holder = remember(display) { ViewportHolder() }
     holder.srcW = shape.first; holder.srcH = shape.second; holder.zoom = zoom
     var zeroCopy by remember(display) { mutableStateOf(display.zeroCopy) }
+    var shownGeneration by remember(display) { mutableStateOf<Long?>(null) }
     var liveSurface by remember(display) { mutableStateOf<Surface?>(null) }
 
     fun transform(): PreviewTransform = PreviewTransform(display.width, display.height, size.width, size.height, currentZoom)
@@ -207,10 +208,14 @@ fun VirtualScreenSurface(
                             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) { liveSurface?.let { display.redrawPreview(it) } }
                             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
                                 liveSurface?.let { display.detachPreview(it); it.release() }
+                                shownGeneration = null
+                                controller.interruptPreview()
                                 liveSurface = null
                                 return true
                             }
-                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                                if (liveSurface?.isValid == true) shownGeneration = display.generation
+                            }
                         }
                     }
                 },
@@ -229,7 +234,16 @@ fun VirtualScreenSurface(
                 }
             }
             val frame by display.frames.collectAsState()
-            val first = remember(display) { display.previewNow() }
+            val first = remember(display,shape) { display.previewNow() }
+            val bitmap = frame ?: first
+            LaunchedEffect(display,shape,bitmap != null) {
+                shownGeneration = null
+                if (bitmap != null && !bitmap.isRecycled) {
+                    val generation = display.generation
+                    androidx.compose.runtime.withFrameNanos { }
+                    if (generation == display.generation && !bitmap.isRecycled) shownGeneration = generation
+                }
+            }
             Canvas(Modifier.fillMaxSize()) {
                 val bmp = frame ?: first
                 if (bmp != null && !bmp.isRecycled) {
@@ -244,7 +258,9 @@ fun VirtualScreenSurface(
                 }
             }
         }
-        GuideOverlay(controller,display,zoom)
+        if (size.width > 0 && size.height > 0 && shownGeneration == display.generation) {
+            GuideOverlay(controller,display,zoom)
+        }
     }
 }
 

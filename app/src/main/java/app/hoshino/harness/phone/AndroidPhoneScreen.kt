@@ -139,7 +139,10 @@ class AndroidPhoneScreen(
         if (!n.refresh() || n.windowId != window || !n.isVisibleToUser || n.isPassword || !n.isEnabled ||
             n.packageName?.toString() != pkg || n.viewIdResourceName != target.exactResourceId) return false
         n.getBoundsInScreen(rect)
-        if (rect.centerX() != target.px || rect.centerY() != target.py || rect.isEmpty) return false
+        if (!rect.intersect(0,0,width,height) || rect.centerX() != target.px || rect.centerY() != target.py ||
+            target.bounds != listOf(AccessibilityReader.norm(rect.left,width), AccessibilityReader.norm(rect.top,height),
+                AccessibilityReader.norm(rect.right,width), AccessibilityReader.norm(rect.bottom,height)) ||
+            !AccessibilityReader.matchesReviewedNode(n,target)) return false
         val args = Bundle()
         val action = when (step.kind) {
             StepKind.tap -> if (n.isClickable) AccessibilityNodeInfo.ACTION_CLICK else return false

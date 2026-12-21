@@ -291,9 +291,13 @@ object PhoneCapsule {
                 clip.reset(); clip.addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), screenCorner, screenCorner, android.graphics.Path.Direction.CW)
                 val save = canvas.save(); canvas.clipPath(clip); super.dispatchDraw(canvas); drawGuide(canvas); canvas.restoreToCount(save)
             }
+            private val track = CursorTrack()
             private fun drawGuide(canvas: android.graphics.Canvas) {
                 val d = controller.display.value ?: return
-                controller.guide.value?.draw(canvas,d,PreviewTransform(d.width,d.height,width,height),resources.displayMetrics.density)
+                val mark = controller.guide.value ?: return
+                if (mark.draw(canvas,d,PreviewTransform(d.width,d.height,width,height),resources.displayMetrics.density,track)) {
+                    postInvalidateOnAnimation()
+                }
             }
         }.apply {
             background = GradientDrawable().apply { cornerRadius = screenCorner; setColor(0xFF0B0B0C.toInt()) }

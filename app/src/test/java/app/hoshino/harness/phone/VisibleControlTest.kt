@@ -20,6 +20,23 @@ class VisibleControlTest {
     private val screen = ScreenSnapshot("obs",pkg,500,800,listOf(a),123)
     private val tap = PhoneStep(StepKind.tap,target="Start",expect=Expectation(text="Details"))
 
+    @Test fun cursorRedirectsAndPulseNeverLandsBetweenTargets() {
+        val track = CursorTrack()
+        val view = PreviewTransform(500,800,250,500)
+        val aim = GuideScene(4,1,100,200,false)
+        val origin = track.frame(aim,view,1f,0L,true)
+        val mid = track.frame(aim,view,1f,20L,true)
+        assertTrue(mid.moving && mid.x < origin.x)
+        val other = GuideScene(4,1,300,400,true)
+        assertEquals(mid.x,track.frame(other,view,1f,20L,true).x,0.01f)
+        val send = GuideScene(4,1,300,400,false,true)
+        val hit = track.frame(send,view,1f,21L,true)
+        assertEquals(view.toView(300,400),hit.x to hit.y)
+        assertNotNull(hit.pulse)
+        assertFalse(track.frame(send,view,1f,141L,true).moving)
+        assertFalse(track.frame(aim,view,1f,150L,false).moving)
+    }
+
     @Test fun noMainScreenNoImplicitReopen() {
         assertNull(gate.open(task,3,1,pkg))
         gate.start(task)
