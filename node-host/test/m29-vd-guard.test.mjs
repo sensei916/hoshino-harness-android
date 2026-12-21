@@ -89,25 +89,24 @@ test('system commands that touch no screen pass untouched', () => {
   assert.equal(screenCommands('sh -c "sh -c \'input tap 1 1\'"').length, 1, 'nested scripts are inspected');
 });
 
-test('prompts say: app operations only on the background virtual display, never via system_shell; display exists only during a task', () => {
-  assert.match(PHONE_PROMPT, /ONLY on that background virtual display, concurrently with the user's main screen/);
-  assert.match(PHONE_PROMPT, /keeps running while Hoshino itself is in the background/);
-  assert.match(PHONE_PROMPT, /do not use system_shell \(monkey, am start/);
-  assert.match(PHONE_PROMPT, /created only while a phone task runs/);
-  assert.match(PHONE_PROMPT, /does NOT mean the feature is missing: just call phone_launch_app/);
+test('visible virtual display only, exact plans and explicit review in every tier', () => {
+  assert.match(PHONE_PROMPT, /visible virtual display/);
+  assert.match(PHONE_PROMPT, /Never use system_shell/);
+  assert.match(PHONE_PROMPT, /observation_id/);
+  assert.match(PHONE_PROMPT, /Local review is mandatory/);
   assert.match(FULL_ACCESS_PROMPT, /Never use system_shell for that/);
-  assert.match(FULL_ACCESS_PROMPT, /concurrently with the user's main screen/);
+  assert.match(FULL_ACCESS_PROMPT, /visible user-selected/);
 });
 
 test('phone_status gives clear setup steps when phone control is not set up', () => {
   const out = phoneStatusText({ok: true, sdk: 35, supported: true, accessibility: false, helper: false, ready: false, locked: false});
   assert.match(out, /设置 → 设置手机操作/);
-  assert.match(out, /pair the built-in wireless-debugging helper/);
+  assert.match(out, /external Shizuku service/);
   assert.match(out, /Hoshino 手机操作/);
-  assert.match(out, /Shizuku is NOT needed/);
+  assert.match(out, /authorize it separately/);
   assert.deepEqual(phoneSetupSteps({supported: true, helper: true, accessibility: true, locked: false}), []);
   assert.match(phoneSetupSteps({supported: false, sdk: 31})[0], /Android 13/);
-  assert.match(phoneStatusText({ok: true, ready: true, locked: false}), /phone_launch_app/);
+  assert.match(phoneStatusText({ok: true, ready: true, locked: false}), /phone_observe/);
   assert.match(phoneStatusText({ok: true, ready: true, locked: true, helper: true, accessibility: true}), /locked/);
 });
 
@@ -116,7 +115,7 @@ test('android-phone activates: every phone_* tool registers with dsh-tools stric
   const ctx = {on() {}, tools: {register: def => tools.push(def)}, systemPrompt: {context: c => { prompt = c; }}, androidBridge: {call: async () => ({})}, attachments: {}, llm: {}, agents: {}};
   applyPhone(ctx);
   const names = tools.map(t => t.name);
-  for (const n of ['phone_status', 'phone_observe', 'phone_list_apps', 'phone_handoff', 'phone_finish', 'phone_tap', 'phone_long_press', 'phone_type_text', 'phone_clear_text', 'phone_scroll', 'phone_swipe', 'phone_back', 'phone_press_key', 'phone_launch_app', 'phone_wait', 'phone_do_steps', 'phone_screenshot'])
+  for (const n of ['phone_status', 'phone_observe', 'phone_annotate', 'phone_list_apps', 'phone_handoff', 'phone_finish', 'phone_tap', 'phone_long_press', 'phone_type_text', 'phone_clear_text', 'phone_scroll', 'phone_swipe', 'phone_back', 'phone_press_key', 'phone_launch_app', 'phone_wait', 'phone_do_steps', 'phone_screenshot'])
     assert.ok(names.includes(n), n);
   assert.equal(EXPECT_SCHEMA.additionalProperties, false);
   assert.equal(STEP_SCHEMA.additionalProperties, false);

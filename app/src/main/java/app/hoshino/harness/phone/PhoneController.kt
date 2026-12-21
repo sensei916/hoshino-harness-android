@@ -28,7 +28,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
+import app.hoshino.harness.phone.PhoneTrace.Phase
 import java.util.concurrent.ConcurrentHashMap
 
 /** What the capsule, the chat picture-in-picture and notifications show about the running phone task. */
@@ -197,47 +197,202 @@ class PhoneController private constructor(private val context: Context) {
         }.getOrNull()
     }
 
-    suspend fun handle(body: JSONObject): JSONObject = try {
+    internal val control = ControlArbiter(SystemClock::elapsedRealtime)
+    internal val trace = PhoneTrace(SystemClock::elapsedRealtimeNanos)
+    internal val guide = MutableStateFlow<GuideScene?>(null)
+    private val lane = Mutex()
+    private val visible = java.util.concurrent.atomic.AtomicInteger()
+    private var lastImage: Pair<ControlArbiter.Lease, VisualDelta>? = null
+    private var evidence: Pair<ControlArbiter.Lease, ScreenSnapshot>? = null
+    init {
+        scope.launch { device.locked.collect { if (it) interruptPreview() } }
+    }
+    private var pendingGrant: Pair<ControlArbiter.Lease, String>? = null
+
+    internal fun startTurn(sid: String, number: Long) {
+        control.start(ControlArbiter.Turn(sid, number))
+        stops.remove(sid)
+        grants.clear()
+    }
+    internal fun endTurn(sid: String) { control.close(sid); guide.value = null }
+    internal fun localTiming(): String = JSONObject().put("schema","hoshino-phone-realtime/1")
+        .put("clock","elapsedRealtimeNanos").put("marks",JSONArray(trace.snapshot().map {
+            JSONArray(listOf(it.batch,it.phase.name,it.ns))
+        })).toString()
+    internal fun visiblePreview(enter: Boolean) {
+        if (enter) visible.incrementAndGet()
+        else if (visible.decrementAndGet() == 0) interruptPreview()
+    }
+    internal fun interruptPreview() {
+        control.close()
+        grants.clear()
+        guide.value = null
+        trace.mark(Phase.STOP)
+    }
+
+    private fun blocked(): Nothing = throw PhoneUnavailable("reobserve",
+        "已停止。请在「设置手机操作」中允许可见虚拟屏请求，在当前对话打开虚拟屏，手动选择一个应用，保持预览可见并确认。页面变化后请重新发起任务。")
+
+    suspend fun handle(body: JSONObject, turn: Long? = null, active: () -> Boolean = { false }): JSONObject = try {
         when (val action = body.optString("action")) {
             "status" -> status()
             "diagnose" -> diagnose()
-            "observe" -> gated { observe(session(body), body.optBoolean("full", false)) }
-            "screenshot" -> gated { screenshot(session(body), body.optBoolean("marked", false)) }
-            "steps" -> gated(staleAfterWait = session(body)) { steps(session(body), body) }
-            // WP-4 (B-1): composite reads that loop on the phone and return one structured result.
-            // find/collect scroll the agent display, so they wait behind a manual takeover like observe/steps.
-            "query", "extract", "find", "collect" -> gated { read(session(body), action, body) }
-            "grant" -> grant(session(body), body.getString("fingerprint"))
             "list_apps" -> listApps(body.optString("query"))
-            // m2.9: lets the kernel's system_shell guard accept only commands that explicitly target the agent display.
-            "display" -> JSONObject().put("ok", true).put("display", agentDisplayId() ?: JSONObject.NULL)
-            "handoff" -> PhoneTakeover.of(context).request(session(body), body.optString("reason").take(300), this)
             "stop" -> { stop(session(body), "stopped by request"); JSONObject().put("ok", true) }
-            "release" -> gated { release(session(body)); JSONObject().put("ok", true) }
-            else -> error("unknown phone action '$action'")
+            "display" -> JSONObject().put("ok", false).put("display", JSONObject.NULL)
+            "release" -> {
+                if (!active()) blocked()
+                lock.withLock { release(session(body)) }
+                JSONObject().put("ok", true)
+            }
+            "handoff" -> {
+                if (!active() || visible.get() == 0) blocked()
+                interruptPreview()
+                PhoneTakeover.of(context).request(session(body), body.optString("reason").take(300), this)
+            }
+            "observe", "screenshot", "query", "extract", "steps", "grant", "annotate" -> {
+                if (!active() || turn == null || locked() || !lane.tryLock()) blocked()
+                try {
+                    lock.withLock { visibleCall(ControlArbiter.Turn(session(body), turn), action, body, active) }
+                } finally { lane.unlock() }
+            }
+            else -> blocked()
         }
     } catch (e: PhoneUnavailable) {
-        JSONObject().put("ok", false).put("error", e.message).put("code", e.code).put("setup", "设置 → 设置手机操作")
+        JSONObject().put("ok", false).put("error", e.message).put("code", e.code)
     }
 
-    /**
-     * Manual takeover gate: the agent's action waits while the user operates the display by hand. When it had to wait,
-     * the hand-back sentence rides on the result (`user_takeover`). A step batch that waited is not run at all
-     * ([staleAfterWait] = its session): its refs and plan were made for the screen before the user changed it.
-     */
-    private suspend fun gated(staleAfterWait: String? = null, run: suspend () -> JSONObject): JSONObject {
-        val w = manual.awaitAiAllowed(ManualTakeover.GATE_TIMEOUT_MS)
-        if (!w.allowed) return JSONObject().put("ok", false).put("code", "user_takeover")
-            .put("error", "user_takeover: the user is operating the agent display by hand; nothing was done. Wait, then phone_observe again.")
-        if (w.waited && staleAfterWait != null) {
-            val out = JSONObject().put("ok", false).put("completed", false).put("results", JSONArray()).put("stopped_at", 0).put("reason", "user_takeover")
-            manual.takeNote()?.let { out.put("user_takeover", it) }
-            runCatching { reread(staleAfterWait) }.getOrNull()?.let { out.put("screen", it.optString("screen")).put("app", it.opt("app")) }
-            return out
+    private inner class Session(
+        val lease: ControlArbiter.Lease, val d: AgentDisplay, val s: AndroidPhoneScreen,
+        val window: Int, val active: () -> Boolean
+    ) {
+        val sid = lease.turn.session
+        private val service = PhoneAccessibilityService.instance.value
+        private val helper = services.shell.value
+        fun check() {
+            if (!control.valid(lease) || !consent.state.value.confirmed || !consent.state.value.visibleControl ||
+                !active() || device.refresh() || locked() || !manual.aiMayAct ||
+                visible.get() == 0 || _display.value !== d || screen !== s || d.generation != lease.generation ||
+                helper == null || helper !== lease.helper || service !== lease.service || services.shell.value !== helper || service == null ||
+                service !== PhoneAccessibilityService.instance.value || !d.permitsCapture()) blocked()
+            val w = service.windowsOn(d.displayId).singleOrNull() ?: blocked()
+            if (service.foreground.value == lease.pkg || w.id != window || w.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION ||
+                w.root?.packageName?.toString() != lease.pkg) blocked()
         }
-        val out = run()
-        manual.takeNote()?.let { out.put("user_takeover", it) }
-        return out
+        suspend fun fresh(): ScreenSnapshot {
+            check()
+            val snap = s.read()
+            check()
+            if (!PlanGuard.safe(snap, lease.pkg)) blocked()
+            trace.mark(Phase.TREE)
+            return snap
+        }
+        suspend fun review(summary: String, before: ScreenSnapshot, write: Boolean) {
+            if (!control.ask(lease, summary, write)) blocked()
+            if (!PlanGuard.same(before, fresh())) blocked()
+            trace.mark(Phase.APPROVED)
+        }
+    }
+
+    private suspend fun visibleCall(t: ControlArbiter.Turn, action: String, body: JSONObject, active: () -> Boolean): JSONObject {
+        trace.mark(Phase.START)
+        val d = _display.value ?: blocked()
+        val s = screen ?: blocked()
+        val sid = t.session
+        val service = PhoneAccessibilityService.instance.value ?: blocked()
+        val win = service.windowsOn(d.displayId).singleOrNull() ?: blocked()
+        val pkg = win.root?.packageName?.toString() ?: blocked()
+        if (pkg == context.packageName || !active() || !consent.state.value.confirmed || !consent.state.value.visibleControl || visible.get() == 0 ||
+            pkg in setOf("android","com.android.systemui","com.android.permissioncontroller","com.google.android.permissioncontroller")) blocked()
+        val l = control.open(t, d.displayId, d.generation, pkg, win.id, service, services.shell.value)
+            ?: run { control.close(sid); blocked() }
+        val session = Session(l, d, s, win.id, active)
+        try {
+            claim(sid)
+            touchIdle()
+            _state.update { it.copy(sessionId = sid, app = pkg) }
+            if (locked()) blocked()
+            if (action == "steps" && awaitUnlock(sid,SystemClock.elapsedRealtime()) != null) blocked()
+            val before = session.fresh()
+            val previous = evidence?.takeIf { it.first === l }?.second
+            val supplied = body.optString("observation_id")
+            val matches = previous != null && PlanGuard.same(previous,before) &&
+                (supplied.isEmpty() || supplied == previous.snapshotId)
+            val result = when (action) {
+                "observe", "query", "extract" -> {
+                    if (previous == null) session.review("允许本轮读取当前应用的界面文字并交给已选模型，最多 60 秒。操作和图片须另行确认。", before, false)
+                    evidence = l to before
+                    shown[sid] = before
+                    val out = screenJson(previous.takeUnless { body.optBoolean("full") }, before)
+                    if (action == "query") {
+                        val (items,total) = ScreenQueries.query(before, ElementQuery.parse(body))
+                        out.put("total",total).put("screen", ScreenQueries.renderMatches(items))
+                    } else if (action == "extract") {
+                        val params = ExtractParams.parse(body)
+                        out.put("mode",params.mode.name).put("screen",ScreenQueries.extract(before,params))
+                    }
+                    attachAppNotes(sid,pkg,out)
+                    out.put("observation_id",before.snapshotId)
+                }
+                "screenshot" -> {
+                    val marked = body.optBoolean("marked")
+                    if (marked && (!matches || supplied.isBlank() || body.optInt("region_protocol") != 1)) blocked()
+                    session.review("将本次虚拟屏变化区域或完整截图发送给已选模型，仅此一次。", before, false)
+                    val image = screenshot(session, before, marked)
+                    if (!PlanGuard.same(before, session.fresh())) blocked()
+                    image
+                }
+                "annotate" -> {
+                    if (!matches || supplied.isBlank()) blocked()
+                    val ref = body.optString("ref")
+                    val node = before.byRef(ref) ?: blocked()
+                    pointAt(d,node,true)
+                    JSONObject().put("ok",true)
+                }
+                "grant" -> {
+                    val fp = body.getString("fingerprint")
+                    if (!matches || pendingGrant != (l to fp)) blocked()
+                    pendingGrant = null
+                    grant(sid,fp)
+                }
+                else -> {
+                    val steps = PhoneStep.parseAll(body.getJSONArray("steps"))
+                    if (!matches || !PlanGuard.legal(steps,pkg)) blocked()
+                    val target = PlanGuard.exact(steps.first(),before) ?: blocked()
+                    val risk = IrreversibleDetector.classify(steps.first(),before,target)
+                    if (risk?.action == IrrevAction.pay || (risk != null && steps.size > 1)) blocked()
+                    val summary = steps.mapIndexed { index, step ->
+                        val label = if (index == 0) target.name else step.target.orEmpty()
+                        if (label.length > 100 || label.any { it.isISOControl() || Character.getType(it) == 16 }) blocked()
+                        val draft = step.text.orEmpty()
+                        if (draft.length > 200 || draft.any { it.isISOControl() || Character.getType(it) == 16 }) blocked()
+                        val detail = when (step.kind) {
+                            StepKind.type -> "填入「$draft」"
+                            StepKind.clear -> "清空"
+                            StepKind.scroll -> if (step.direction == "down") "向下滚动" else "向上滚动"
+                            else -> "点击"
+                        }
+                        "${index+1}. $detail「$label」"
+                    }.joinToString("\n")
+                    pointAt(d,target,false)
+                    session.review(summary, before, true)
+                    runSteps(session, body, steps, before)
+                }
+            }
+            session.check()
+            trace.mark(Phase.RESULT)
+            return result
+        } catch (e: Exception) {
+            control.close(sid)
+            guide.value = null
+            throw e
+        }
+    }
+
+    private fun pointAt(d: AgentDisplay, t: UiElement, teaching: Boolean) {
+        val scene = GuideScene(d.displayId, d.generation, t.px, t.py, teaching)
+        guide.value = scene
+        scope.launch { delay(if (teaching) 4000L else 1100L); guide.compareAndSet(scene,null) }
     }
 
     private fun session(body: JSONObject): String = body.optString("sessionId").also { require(it.isNotBlank()) { "sessionId required" } }
@@ -310,54 +465,37 @@ class PhoneController private constructor(private val context: Context) {
         return s
     }
 
-    /** Port wrapper: AP7 and lock checks before every single action, and the audit line after it. */
-    private inner class GuardedPort(private val inner: AndroidPhoneScreen, private val sessionId: String, private val callStart: Long = SystemClock.elapsedRealtime()) : PhonePort by inner {
+    private inner class GuardedPort(
+        val session: Session, val steps: List<PhoneStep>, val before: ScreenSnapshot
+    ) : PhonePort by session.s {
+        private var index = 0
+        override val exactExpect = true
+        override suspend fun read(): ScreenSnapshot = session.fresh()
         override suspend fun perform(step: PhoneStep, target: UiElement?): ActionOutcome {
-            // The user took over mid-batch: this step is not done; the runner stops and re-reads (the note rides on the result).
-            val w = manual.awaitAiAllowed(ManualTakeover.GATE_TIMEOUT_MS)
-            if (w.waited || !w.allowed) return ActionOutcome(false, "user_takeover: the user operated the screen by hand before this step; it was NOT done. Read the new screen and decide again")
-            // m2.10: locked mid-batch → wait for unlock within this call's budget, then do the step; otherwise stop the batch honestly.
-            if (locked()) {
-                val o = unlockGate.await(sessionId, callStart, { stops[sessionId] }, stopTicks, onWaiting = { waiting ->
-                    if (waiting) _state.update { it.copy(status = PhoneTaskState.Status.WaitingUnlock, reason = LockGate.WAITING_TEXT) }
-                })
-                when (o) {
-                    is LockGate.Outcome.Clear -> _state.update { if (it.status == PhoneTaskState.Status.WaitingUnlock) it.copy(status = PhoneTaskState.Status.Working, reason = null) else it }
-                    is LockGate.Outcome.Stopped -> return ActionOutcome(false, "stopped: ${o.why}; this step was NOT done")
-                    else -> {
-                        _state.update { if (it.status == PhoneTaskState.Status.WaitingUnlock) it.copy(status = PhoneTaskState.Status.Working) else it }
-                        return ActionOutcome(false, "locked: the phone got locked during the batch and is still locked; this step was NOT done. Call again: actions wait for the user to unlock (up to ${LockGate.TIMEOUT_MS / 60_000} min)")
-                    }
+            val s = session.s
+            val old = s.last ?: blocked()
+            val current = session.fresh()
+            val pkg = session.lease.pkg
+            if (steps.getOrNull(index) != step || !PlanGuard.same(old,current) ||
+                (index == 0 && !PlanGuard.same(before,current)) ||
+                target == null || PlanGuard.exact(step,current) != target) blocked()
+            val risk = IrreversibleDetector.classify(step,current,target)
+            if (risk?.action == IrrevAction.pay || (risk != null && steps.size > 1)) blocked()
+            if (index < steps.lastIndex && current.texts.any { it == step.expect?.text }) blocked()
+            pointAt(session.d,target,false)
+            val ok = s.dispatchNode(step,target,pkg,session.window) { input ->
+                session.check()
+                control.dispatch(session.lease) {
+                    trace.mark(Phase.DISPATCH)
+                    try { input().also { if (it) trace.mark(Phase.ACCEPTED) } }
+                    finally { trace.mark(Phase.DRAINED) }
                 }
             }
-            PhoneGuards.refuse(inner.last?.packageName, context.packageName, consent.allowSelf, locked(), step)?.let { return ActionOutcome(false, it) }
-            val out = inner.perform(step, target)
-            _state.update {
-                it.copy(
-                    recent = (it.recent + step.userSummary()).takeLast(3),
-                    recentDebug = (it.recentDebug + step.describe()).takeLast(3),
-                    app = inner.last?.packageName ?: it.app,
-                    stepCount = it.stepCount + 1,
-                )
-            }
-            consent.audit("action ${step.kind} pkg=${inner.last?.packageName ?: "?"} ok=${out.ok}")
-            return out
+            index++
+            session.check()
+            _state.update { it.copy(recent = (it.recent + step.userSummary()).takeLast(3), stepCount = it.stepCount + 1) }
+            return ActionOutcome(ok, if (ok) null else "node rejected")
         }
-    }
-
-    // ---------- actions ----------
-
-    private suspend fun observe(sessionId: String, full: Boolean): JSONObject = lock.withLock {
-        val s = screenFor(requireReady())
-        claim(sessionId)
-        touchIdle()
-        val snap = s.read()
-        val previous = shown[sessionId]
-        if (previous?.packageName != snap.packageName) screenMisses = 0
-        val prev = if (full) null else previous
-        shown[sessionId] = snap
-        _state.update { it.copy(sessionId = sessionId, app = snap.packageName) }
-        screenJson(prev, snap).also { attachAppNotes(sessionId, snap.packageName, it) }
     }
 
     /** m2.21：会话第一次进入某 App 时，把 App 知识库里该 App 的经验直接附在结果里（省一次 phone_app_note_get 往返）。 */
@@ -380,153 +518,67 @@ class PhoneController private constructor(private val context: Context) {
             if (snap.secure) put("hint", "secure screen (FLAG_SECURE or black frame): no picture/text; use phone_handoff so the user handles it")
         }
 
-    private suspend fun screenshot(sessionId: String, marked: Boolean): JSONObject = lock.withLock {
-        val s = screenFor(requireReady())
-        claim(sessionId)
-        val reference = if (marked) s.read() else null
-        if (reference != null && (reference.secure || SystemScreens.chooser(reference) != null || SystemScreens.needsUser(reference) != null)) {
-            return@withLock JSONObject().put("ok", false).put("error", "当前页面需要用户接管")
-        }
-        val frame = s.frame() ?: error("no frame yet; open an app first")
+    private suspend fun screenshot(session: Session, reference: ScreenSnapshot, marked: Boolean): JSONObject {
+        val stamp = session.d.latestStamp() ?: blocked()
+        val frame = session.s.frame() ?: blocked()
         try {
-            if (FrameMath.isBlack(frame.width, frame.height) { x, y -> frame.getPixel(x, y) }) return@withLock JSONObject().put("ok", false).put("error", "secure: the app forbids screenshots (FLAG_SECURE); use phone_handoff")
-            val dir = File(context.cacheDir, "share").apply { mkdirs() }
-            val file = File(dir, "phone-screen-${SystemClock.uptimeMillis()}.jpg")
+            if (frame.width != reference.width || frame.height != reference.height ||
+                stamp != session.d.latestStamp() || FrameMath.isBlack(frame.width,frame.height,frame::getPixel)) blocked()
+            val delta = if (marked) VisualDelta.sample(frame.width,frame.height,frame::getPixel) else null
+            val region = delta?.crop(lastImage?.takeIf { it.first === session.lease }?.second, reference.elements)
+            if (delta != null) lastImage = session.lease to delta
+            val rect = region ?: PxRect(0,0,frame.width,frame.height)
+            val selection = if (region != null) Bitmap.createBitmap(frame,rect.x,rect.y,rect.w,rect.h) else frame
             try {
-                // m2.21：先降采样再压缩（长边 ≤1280，JPEG 72），体积约 1/4～1/6，上传与读图更快。
-                val (tw, th) = ShotScale.target(frame.width, frame.height)
-                val scaled = if (tw == frame.width && th == frame.height) frame else Bitmap.createScaledBitmap(frame, tw, th, true)
+                val (w,h) = ShotScale.target(rect.w,rect.h)
+                val scaled = Bitmap.createScaledBitmap(selection,w,h,true)
                 try {
-                    val output = if (reference != null) ScreenMarkers.draw(scaled, reference) else scaled
-                    try { file.outputStream().use { output.compress(Bitmap.CompressFormat.JPEG, ShotScale.QUALITY, it) } }
-                    finally { if (output !== scaled) output.recycle() }
-                } finally { if (scaled !== frame) scaled.recycle() }
-                app.hoshino.harness.core.AppMedia(context).imageBlock(file, "phone-screen.jpg")
-            } finally { file.delete() }
+                    val image = if (marked && region == null) ScreenMarkers.draw(scaled,reference) else scaled
+                    try {
+                        val out = java.io.ByteArrayOutputStream()
+                        check(image.compress(Bitmap.CompressFormat.JPEG,ShotScale.QUALITY,out))
+                        return app.hoshino.harness.core.AppMedia(context).jpegBlock(out.toByteArray(),"phone-screen.jpg")
+                            .put("visual_evidence",JSONObject().put("kind",if (region == null) "full" else "crop")
+                                .put("frame_seq",stamp.seq).put("source_w",frame.width).put("source_h",frame.height)
+                                .put("rect_px",JSONArray(listOf(rect.x,rect.y,rect.x+rect.w,rect.y+rect.h)))
+                                .put("encoded_w",w).put("encoded_h",h))
+                    } finally { if (image !== scaled) image.recycle() }
+                } finally { if (scaled !== selection) scaled.recycle() }
+            } finally { if (selection !== frame) selection.recycle() }
         } finally { frame.recycle() }
     }
 
-    private suspend fun steps(sessionId: String, body: JSONObject): JSONObject {
-        val callStart = SystemClock.elapsedRealtime()
-        val steps = PhoneStep.parseAll(body.getJSONArray("steps"))
-        requireReady()
-        // A new call is a new intent: an earlier stop does not apply to it; a stop during the wait below does.
-        stops.remove(sessionId)
-        awaitUnlock(sessionId, callStart)?.let { return it }
-        return lock.withLock { runSteps(sessionId, body, steps, callStart) }
-    }
-
-    private suspend fun runSteps(sessionId: String, body: JSONObject, steps: List<PhoneStep>, callStart: Long): JSONObject {
-        val shell = requireReady()
-        val s = screenFor(shell)
-        claim(sessionId)
-        touchIdle()
-        val wake = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hoshino:phone-task")
-        wake.acquire(WAKE_MS)
-        _state.update { it.copy(sessionId = sessionId, status = PhoneTaskState.Status.Working, reason = null) }
-        return try {
-            val before = s.last
-            val runner = StepRunner(GuardedPort(s, sessionId, callStart), { fp -> consumeGrant(sessionId, fp) }, stopRequested = { stops[sessionId] })
-            val r = runner.run(steps, body.optString("app_label").takeIf { it.isNotBlank() })
-            for (x in r.results) x.timing?.let { t ->
-                val kind = steps[x.index].kind.name
-                telemetry.record(kind, x.ok, t)
-                consent.audit(t.auditLine(kind, x.ok))
+    private suspend fun runSteps(session: Session, body: JSONObject, steps: List<PhoneStep>, initial: ScreenSnapshot): JSONObject {
+        val sessionId = session.sid
+        val l = session.lease
+        val start = SystemClock.elapsedRealtime()
+        _state.update { it.copy(status = PhoneTaskState.Status.Working, reason = null) }
+        try {
+            val runner = StepRunner(GuardedPort(session,steps,initial), { consumeGrant(sessionId,it) },
+                stopRequested = { if (!control.valid(l)) "stopped" else null })
+            val r = runner.run(steps, body.optString("app_label").ifBlank { null })
+            for (x in r.results) x.timing?.let { telemetry.record(steps[x.index].kind.name,x.ok,it) }
+            val after = r.screen ?: blocked()
+            if (!PlanGuard.safe(after,l.pkg) || !PlanGuard.same(after,session.fresh())) blocked()
+            val out = screenJson(initial,after).put("ok",r.completed).put("completed",r.completed)
+                .put("results",JSONArray(r.results.map { x -> JSONObject().put("index",x.index).put("ok",x.ok)
+                    .put("step",steps[x.index].kind.name).put("waited_ms",x.waitedMs).put("met",x.met ?: JSONObject.NULL)
+                    .apply { x.timing?.let { put("ms",it.json()) } } }))
+                .put("total_ms",SystemClock.elapsedRealtime()-start)
+                .put("observation_id",after.snapshotId)
+            r.stoppedAt?.let { out.put("stopped_at",it).put("reason",r.reason) }
+            r.pending?.let {
+                if (steps.size != 1) blocked()
+                pendingGrant = l to it.fingerprint
+                out.put("pending",JSONObject().put("index",it.index).put("step",it.step).put("action",it.action.name)
+                    .put("matched",it.matched).put("fingerprint",it.fingerprint).put("app",it.packageName))
             }
-            val after = r.screen
-            val effect = ActionEffects.of(before, after, r.frameChanged)
-            val unchanged = before != null && after != null && before.hash == after.hash && before.packageName == after.packageName && !r.frameChanged
-            if (r.results.isNotEmpty()) screenMisses = if (unchanged) (screenMisses + 1).coerceAtMost(8) else 0
-            val prev = shown[sessionId]
-            after?.let { shown[sessionId] = it }
-            val out = JSONObject().put("ok", r.completed).put("completed", r.completed)
-                .put("results", JSONArray(r.results.map { x -> JSONObject().put("index", x.index).put("step", x.step).put("ok", x.ok).put("detail", x.detail ?: JSONObject.NULL).put("waited_ms", x.waitedMs).put("met", x.met ?: JSONObject.NULL).apply { x.timing?.let { put("ms", it.json()) }; x.change?.let { put("changed", it.changed); if (it.frameChanged && !it.treeChanged) put("frame_only", true) }; x.openedInMs?.let { put("opened_in_ms", it) } } }))
-                .put("effect", effect.effect.name).put("tree_blind", effect.treeBlind)
-            effect.limitReached?.let { out.put("limit_reached", it) }
-            r.stoppedAt?.let { out.put("stopped_at", it).put("reason", r.reason ?: "") }
-            r.pending?.let { p ->
-                out.put("pending", JSONObject().put("index", p.index).put("step", p.step).put("action", p.action.name).put("matched", p.matched).put("fingerprint", p.fingerprint).put("app", p.packageName ?: JSONObject.NULL))
-                _state.update { it.copy(status = PhoneTaskState.Status.Approval, reason = "${p.action.name}: ${p.matched}") }
-            }
-            r.chooser?.let { c -> out.put("chooser", JSONObject().put("title", c.title).put("options", JSONArray(c.options.map { o -> JSONObject().put("ref", o.ref).put("label", o.label).put("clone", o.clone ?: JSONObject.NULL) }))) }
-            r.needsUser?.let { n ->
-                out.put("needs_user", JSONObject().put("reason", n.reason))
-                _state.update { it.copy(status = PhoneTaskState.Status.NeedsUser, reason = n.reason) }
-                PhoneNotifier.needsUser(context, sessionId, n.reason)
-            }
-            if (after != null) out.put("app", after.packageName ?: JSONObject.NULL).put("screen", ScreenDiff.render(prev, after)).put("secure", after.secure)
-            attachAppNotes(sessionId, after?.packageName, out)
-            out.put("total_ms", SystemClock.elapsedRealtime() - callStart)
-            if (r.pending == null && r.needsUser == null) _state.update { it.copy(status = PhoneTaskState.Status.Idle) }
-            out
-        } catch (e: Exception) {
-            _state.update { it.copy(status = PhoneTaskState.Status.Idle, reason = e.message) }
-            throw e
+            evidence = if (r.completed || r.pending != null) l to after else null
+            shown[sessionId] = after
+            val effect = ActionEffects.of(initial,after,r.frameChanged)
+            return out.put("effect",effect.effect.name).put("tree_blind",effect.treeBlind)
         } finally {
-            if (wake.isHeld) wake.release()
-        }
-    }
-
-    /**
-     * WP-4 composite reads. query/extract read the current screen once; find/collect scroll on the phone (each scroll goes
-     * through [GuardedPort], so the lock and own-app guards apply) until done and come back once. Parameters are validated
-     * before the screen is touched. The final screen becomes the session's last shown screen, so the next phone_observe
-     * is a small diff and refs in the result stay valid.
-     */
-    private suspend fun read(sessionId: String, action: String, body: JSONObject): JSONObject {
-        val query = if (action == "query") ElementQuery.parse(body) else null
-        val extract = if (action == "extract") ExtractParams.parse(body) else null
-        val find = if (action == "find") FindParams.parse(body) else null
-        val collect = if (action == "collect") CollectParams.parse(body) else null
-        val scrolling = find != null || collect != null
-        val callStart = SystemClock.elapsedRealtime()
-        if (scrolling) {
-            requireReady()
-            stops.remove(sessionId)
-            awaitUnlock(sessionId, callStart)?.let { return it }
-        }
-        return lock.withLock {
-            val shell = requireReady()
-            val s = screenFor(shell)
-            claim(sessionId)
-            touchIdle()
-            if (!scrolling) stops.remove(sessionId)
-            val wake = if (scrolling) context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hoshino:phone-read").also { it.acquire(WAKE_MS) } else null
-            if (scrolling) _state.update { it.copy(sessionId = sessionId, status = PhoneTaskState.Status.Working, reason = null) }
-            try {
-                val reader = ScreenReader(GuardedPort(s, sessionId, callStart)) { stops[sessionId] }
-                val out = JSONObject().put("ok", true)
-                val last: ScreenSnapshot = when {
-                    query != null -> s.read().also { snap ->
-                        val (ms, total) = ScreenQueries.query(snap, query)
-                        out.put("total", total).put("shown", ms.size).put("screen", ScreenQueries.renderMatches(ms).ifEmpty { "no match" })
-                    }
-                    extract != null -> s.read().also { snap -> out.put("mode", extract.mode.name).put("screen", ScreenQueries.extract(snap, extract).ifEmpty { "(empty)" }) }
-                    find != null -> reader.find(find).let { r ->
-                        out.put("ok", r.matches.isNotEmpty()).put("found", r.matches.isNotEmpty()).put("total", r.total).put("scrolls", r.scrolls).put("stop", r.stop)
-                        r.detail?.let { out.put("detail", it) }
-                        if (r.matches.isNotEmpty()) out.put("screen", ScreenQueries.renderMatches(r.matches))
-                        r.screen
-                    }
-                    else -> reader.collect(collect!!).let { r ->
-                        out.put("items", r.rows.size).put("screens", r.screens).put("scrolls", r.scrolls).put("stop", r.stop)
-                        r.detail?.let { out.put("detail", it) }
-                        if (r.cursorLost) out.put("cursor_lost", true)
-                        r.cursor?.let { out.put("cursor", it.encode()) }
-                        out.put("screen", r.rows.indices.joinToString("\n") { i -> r.keys[i] + " " + r.rows[i].text }.ifEmpty { "(no rows)" })
-                        r.screen
-                    }
-                }
-                out.put("app", last.packageName ?: JSONObject.NULL)
-                if (last.secure) out.put("secure", true).put("hint", "secure screen: use phone_handoff")
-                SystemScreens.needsUser(last)?.let { n -> out.put("needs_user", JSONObject().put("reason", n.reason)) }
-                shown[sessionId] = last
-                _state.update { it.copy(sessionId = sessionId, app = last.packageName) }
-                out
-            } finally {
-                if (scrolling) _state.update { if (it.status == PhoneTaskState.Status.Working) it.copy(status = PhoneTaskState.Status.Idle) else it }
-                if (wake?.isHeld == true) wake.release()
-            }
+            _state.update { if (it.status == PhoneTaskState.Status.Working) it.copy(status = PhoneTaskState.Status.Idle) else it }
         }
     }
 
@@ -550,6 +602,10 @@ class PhoneController private constructor(private val context: Context) {
     }
 
     fun stop(sessionId: String?, why: String) {
+        control.close(sessionId)
+        trace.mark(Phase.STOP)
+        guide.value = null
+        grants.clear()
         val sid = sessionId ?: owner ?: return
         stops[sid] = why
         stopTicks.update { it + 1 }
@@ -559,6 +615,9 @@ class PhoneController private constructor(private val context: Context) {
 
     fun release(sessionId: String?) {
         if (sessionId != null && owner != null && owner != sessionId) return
+        interruptPreview()
+        evidence = null
+        lastImage = null
         owner = null
         sessionId?.let(unlockGate::forget)
         sessionId?.let(appNotes::forget)
@@ -575,6 +634,7 @@ class PhoneController private constructor(private val context: Context) {
 
     /** 「接管」: pauses the agent. False when there is no agent display or the agent's own handoff is pending. */
     fun beginManualTakeover(): Boolean {
+        interruptPreview()
         if (PhoneTakeover.of(context).pending.value != null) return false
         val d = _display.value ?: return false
         val app = runCatching { services.shell.value?.topPackage(d.displayId) }.getOrNull()
@@ -600,9 +660,9 @@ class PhoneController private constructor(private val context: Context) {
     /** One user input from the preview, injected into the agent display only while the user has taken over. */
     suspend fun manualInput(kind: ManualTakeover.Input, inject: suspend (IHoshinoPhoneShell, Int) -> Boolean): Boolean = withContext(Dispatchers.IO) {
         PhoneTakeover.of(context).userInput {
-            if (manual.aiMayAct) return@userInput false
+            if (manual.aiMayAct || control.busy() || locked()) return@userInput false
             val shell = services.shell.value ?: return@userInput false
-            val id = agentDisplayId() ?: return@userInput false
+            val id = agentDisplayId()?.takeIf { it > 0 } ?: return@userInput false
             val ok = runCatching { inject(shell, id) }.getOrDefault(false)
             if (ok) manual.record(kind)
             ok
@@ -623,14 +683,6 @@ class PhoneController private constructor(private val context: Context) {
                 it.copy(status = PhoneTaskState.Status.Working, reason = null)
             } else it
         }
-    }
-
-    /** Re-read the agent screen after the user handed it back (takeover). */
-    suspend fun reread(sessionId: String): JSONObject? = screen?.let { s ->
-        val snap = s.read()
-        val prev = shown[sessionId]
-        shown[sessionId] = snap
-        screenJson(prev, snap)
     }
 
     fun agentDisplayId(): Int? = _display.value?.displayId
@@ -708,6 +760,7 @@ class PhoneController private constructor(private val context: Context) {
             .put("ocr", ocr?.ready == true)
             .put("ready", sdk >= PhoneServices.MIN_SDK && a11y && shell != null)
             .put("task", _state.value.status.name)
+            .put("visible_control",1)
             .put("agent_display", _display.value?.let { d -> JSONObject().put("orientation", d.orientation.key).put("width", d.width).put("height", d.height).put("mode", _orientationMode.value.key).put("coordinates", "0..999 of the current orientation") } ?: JSONObject().put("mode", _orientationMode.value.key))
             .put("step_timing", telemetry.summary())
     }
@@ -716,7 +769,6 @@ class PhoneController private constructor(private val context: Context) {
     private fun diagnose(): JSONObject {
         val c = consent.state.value
         return status().put("locked", device.refresh()).put("display", agentDisplayId() ?: JSONObject.NULL)
-            .put("main_screen_app", PhoneAccessibilityService.instance.value?.foreground?.value ?: JSONObject.NULL)
             .put("muted", JSONArray(PhoneLedger.mutedPackages(context)))
             .put("consent", JSONObject().put("confirmed", c.confirmed).put("accessibility", c.enableAccessibility).put("write_secure_settings", c.writeSecureSettings)
                 .put("battery", c.batteryExemption).put("auto_wireless_debugging", c.autoWirelessDebugging).put("mute", c.muteAgentApps).put("allow_self", c.allowSelf))

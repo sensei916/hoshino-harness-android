@@ -209,6 +209,9 @@ fun PhonePip(modifier: Modifier = Modifier, onExpand: () -> Unit = {}) {
                 )
                 if (source != null && d != null && handoff == null) IconBtn(HIcons.Server, "切换画面", { useMcp = !useMcp })
                 if (handoff != null) IconBtn(HIcons.Check, "处理好了，继续", onClick = takeover::button)
+                if (!mcpSelected && state.sessionId != null) IconBtn(HIcons.Stop, "停止虚拟屏操作", onClick = {
+                    controller.stop(state.sessionId,"用户在小窗停止")
+                })
                 IconBtn(HIcons.Layers, "全屏", onClick = expand, modifier = Modifier.offset(x = 6.dp), tint = c.text2, iconSize = 17.dp)
                 IconBtn(HIcons.Close, "关闭小窗", onClick = { PhonePipPrefs.set(context, false) }, tint = c.text2, iconSize = 17.dp)
               }

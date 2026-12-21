@@ -57,13 +57,14 @@ export function parseStepScript(script: string): Data[] {
  * (never remembered for the session), grant exactly that fingerprint, and continue from that step. A pay step
  * is never approved here: payment is always left to the user (phone_handoff). A declined step stops the run.
  */
-export async function runSteps(call: Call, approve: Approve, sessionId: string, steps: Data[], appLabel?: string, signal?: AbortSignal): Promise<Data> {
+export async function runSteps(call: Call, approve: Approve, sessionId: string, steps: Data[], appLabel?: string, signal?: AbortSignal, observation?: string): Promise<Data> {
   let remaining = steps;
   let offset = 0;
   const results: Data[] = [];
   let approvals = 0;
   while (true) {
-    const r = await call('phone', {action: 'steps', sessionId, steps: remaining, ...(appLabel ? {app_label: appLabel} : {})}, signal);
+    if (signal?.aborted) throw Error('phone session stopped');
+    const r = await call('phone', {action: 'steps', sessionId, steps: remaining, ...(observation ? {observation_id: observation} : {}), ...(appLabel ? {app_label: appLabel} : {})}, signal);
     if (r.ok === false && r.error && !r.results) throw new Error(phoneError(r));
     for (const x of (r.results ?? []) as Data[]) results.push({...x, index: Number(x.index ?? 0) + offset});
     const pending = r.pending as Data | undefined;
@@ -78,7 +79,10 @@ export async function runSteps(call: Call, approve: Approve, sessionId: string, 
       arguments: {step: pending.step, action: pending.action, matched: pending.matched, app: pending.app ?? null, once: true},
     }, signal);
     if (!answer.approved) return {...r, results, stopped_at: at, reason: 'declined', note: 'The user declined this irreversible step; do not retry it.'};
-    await call('phone', {action: 'grant', sessionId, fingerprint: String(pending.fingerprint)}, signal);
+    if (signal?.aborted) throw Error('phone session stopped');
+    const granted = await call('phone', {action: 'grant', sessionId, fingerprint: String(pending.fingerprint)}, signal);
+    if (granted?.ok === false) throw Error('phone review expired');
+    observation = r.observation_id;
     offset = at;
     remaining = remaining.slice(Number(pending.index ?? 0));
   }
@@ -99,6 +103,7 @@ export const MAX_UNLOCK_RECALLS = 12;
 export function withUnlockWait(call: Call): Call {
   return async (method, body, signal) => {
     if (method !== 'phone' || !LOCK_GATED.has(String(body.action))) return call(method, body, signal);
+    if (signal?.aborted) throw Error('phone session stopped');
     const onAbort = () => { void call('phone', {action: 'stop', sessionId: body.sessionId}).catch(() => undefined); };
     signal?.addEventListener('abort', onAbort, {once: true});
     try {
@@ -125,8 +130,8 @@ export function phoneError(r: Data): string {
   if (!SETUP_CODES.has(code) && !r.setup) return what;
   const where = String(r.setup ?? '设置 → 设置手机操作');
   if (!SETUP_CODES.has(code)) return `${what}${code ? ` [${code}]` : ''} (${where})`;
-  return `Phone control is not ready: ${what} [${code}]. Ask the user to open ${where} and finish it (built-in wireless-debugging helper + Hoshino accessibility service); call phone_status for details. ` +
-    'Shizuku and full-access are NOT required for opening or operating apps; do not ask the user to install or configure Shizuku.';
+  return `Phone control is not ready: ${what} [${code}]. Open ${where}. Check the external Shizuku service and accessibility separately. Do not request full-access.`;
+
 }
 
 /** Single-action tool arguments → one step. */
@@ -156,29 +161,26 @@ export function render(r: Data): string {
 
 /** System prompt for phone control. Exported so the wording the model sees is covered by tests. */
 export const PHONE_PROMPT = [
-  'Phone control: to open or operate any other app (e.g. "打开抖音") use the phone_* tools: phone_launch_app to open it, phone_observe to read, phone_do_steps / phone_tap / phone_type_text to act. They run apps on a background agent display while the user keeps using the main screen, and they need no Shizuku, no system_shell and no full-access session.',
-  'Every app operation happens ONLY on that background virtual display, concurrently with the user\'s main screen, and keeps running while Hoshino itself is in the background. Never touch the user\'s main screen: do not use system_shell (monkey, am start, cmd activity start, input, cmd statusbar) to open or operate apps; such commands are refused.',
-  'The virtual display is created only while a phone task runs. Not seeing an extra display (dumpsys display, a display list) does NOT mean the feature is missing: just call phone_launch_app.',
-  'Start with phone_status if unsure. If phone control is not set up (helper not running, accessibility off), call phone_status and tell the user to open 设置 → 设置手机操作 to pair the built-in wireless-debugging helper and enable the accessibility service. Never tell the user to install or configure Shizuku for this, and never ask for full-access to open an app.',
-  'Refs from phone_observe stay valid across reads; prefer phone_do_steps with expect conditions for known sequences.',
-  'To read, prefer one call over scroll+observe loops: phone_collect reads a whole list or chat (scrolls and dedups on the phone), phone_find scrolls to a target, phone_query / phone_extract read the current screen.',
-  'phone_type_text: give ref/target, or x/y to tap a field that is not in the element list (self-drawn input) and type there. Errors: no_focus = no input field holds focus (tap the field first); point_not_typed = nothing at that point took the text; needs_ime = the text could not be entered without touching the user\'s clipboard, try smaller parts or hand it to the user. Never copy text to the clipboard to read or move it.',
-  'Sending, deleting, ordering and submitting go through the user\'s approval policy for that exact step on that exact screen (by default the user is asked once per step; a declined step must not be retried). Payment, passwords, captchas and verification codes are always handed to the user with phone_handoff, in every approval mode. Never operate Hoshino itself. Call phone_finish when done.',
+  'Operate only the visible virtual display. The user opens one app manually and keeps the preview visible. Never use system_shell, the main screen, automatic launch, cross-app navigation or a fallback input route.',
+  'Use phone_status then phone_observe. Prefer 2–4 known taps in phone_do_steps with observation_id. Each tap uses a unique exact target label and expect.text for the next newly visible label. One step may use a fresh ref or resource_id. Only focused non-secret draft fields without Enter, vertical node scroll and labeled taps are supported.',
+  'For teaching use phone_annotate with the current observation_id and ref. It only highlights, never taps. Prefer text and request screenshots only with explicit consent.',
+  'Local review is mandatory. Isolate send/delete/submit as one action. Hand off payment, verification and credentials. Stop on rejection, stale state or protection. Do not retry or switch tools.',
 ].join('\n');
 
 /** Plain-language setup steps for each missing piece reported by the Android `diagnose` action. */
 export function phoneSetupSteps(r: Data): string[] {
   const steps: string[] = [];
   if (r.supported === false) return ['This phone runs Android ' + String(r.sdk ?? '?') + ' (API level); phone control needs Android 13 or newer. Tell the user it is not available on this device.'];
-  if (r.helper === false) steps.push('Phone helper not running: ask the user to open 设置 → 设置手机操作 and pair the built-in wireless-debugging helper (stay on Wi-Fi, wireless debugging on). Shizuku is NOT needed.');
+  if (r.helper === false) steps.push('Phone helper not running: ask the user to open 设置 → 设置手机操作 and check the external Shizuku service and authorize it separately.');
   if (r.accessibility === false) steps.push('Accessibility off: ask the user to enable the 「Hoshino 手机操作」 accessibility service in 设置 → 设置手机操作.');
-  if (r.locked === true) steps.push('The phone is locked: actions wait until the user unlocks it.');
+  if (r.locked === true) steps.push('The phone is locked: automatic control stopped.');
   return steps;
 }
 
 /** phone_status output: the Android report plus, when not ready, clear setup guidance and what to do next. */
 export function phoneStatusText(r: Data): string {
+  const {local_trace: _private, ...summary} = r;
   const steps = r.ready === false || r.locked === true ? phoneSetupSteps(r) : [];
-  if (!steps.length) return render({...r, next: r.ready === false ? 'Phone control is not ready; ask the user to open 设置 → 设置手机操作.' : 'Ready. Open apps with phone_launch_app (background virtual display, created on demand).'});
-  return render({...r, setup: '设置 → 设置手机操作', next: steps});
+  if (!steps.length) return render({...summary, next: r.ready === false ? 'Phone control is not ready; ask the user to open 设置 → 设置手机操作.' : 'Ask the user to open the app manually on the visible virtual display, then phone_observe.'});
+  return render({...summary, setup: '设置 → 设置手机操作', next: steps});
 }

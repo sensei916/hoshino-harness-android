@@ -108,7 +108,8 @@ fun VirtualScreenSurface(
             .onSizeChanged { size = it }
             .pointerInput(display) {
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    controller.interruptPreview()
                     val slop = viewConfiguration.touchSlop
                     val startT = transform()
                     val hit = startT.toDisplay(down.position.x, down.position.y)
@@ -243,6 +244,7 @@ fun VirtualScreenSurface(
                 }
             }
         }
+        GuideOverlay(controller,display,zoom)
     }
 }
 

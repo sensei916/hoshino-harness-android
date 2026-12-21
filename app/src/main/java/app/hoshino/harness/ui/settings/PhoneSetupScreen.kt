@@ -86,6 +86,16 @@ fun PhoneSetupScreen(onBack: () -> Unit) {
                 Hint(if (a11y == null) "无障碍未开启" else "无障碍已连接")
             }
         }
+        SectionLabel("可见虚拟屏")
+        val phoneConsent = remember { app.hoshino.harness.phone.PhoneConsent.of(context) }
+        val permissions by phoneConsent.state.collectAsState()
+        GroupCard {
+            Hint("只允许在前台预览内请求操作。请自行打开目标应用，逐轮核对应用和读取范围。每批输入另行确认，触碰画面或锁屏立即停止。此开关不授予任何系统权限。")
+            HButton(if (permissions.visibleControl) "撤销可见虚拟屏请求" else "允许可见虚拟屏请求", {
+                app.hoshino.harness.phone.PhoneController.of(context).interruptPreview()
+                phoneConsent.save(permissions.copy(confirmed = true, visibleControl = !permissions.visibleControl))
+            }, compact = true, modifier = Modifier.padding(horizontal = 16.dp))
+        }
         SectionLabel("文字识别")
         GroupCard {
             Hint("有的 App 自己画界面，无障碍读不到字时用开源 OCR（PaddleOCR PP-OCRv4 + ONNX Runtime）补读，完全在本机运行。模型约 15.6 MB，只在你点下载时联网一次并校验 SHA-256。")

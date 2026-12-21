@@ -287,9 +287,13 @@ object PhoneCapsule {
             // 硬件画布上 clipPath 与 outline 的边缘采样不同，两层叠出锯齿 / 毛边。现在只有软件画布（截图、无硬件加速）才补裁一次。
             private val clip = android.graphics.Path()
             override fun dispatchDraw(canvas: android.graphics.Canvas) {
-                if (canvas.isHardwareAccelerated) { super.dispatchDraw(canvas); return }
+                if (canvas.isHardwareAccelerated) { super.dispatchDraw(canvas); drawGuide(canvas); return }
                 clip.reset(); clip.addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), screenCorner, screenCorner, android.graphics.Path.Direction.CW)
-                val save = canvas.save(); canvas.clipPath(clip); super.dispatchDraw(canvas); canvas.restoreToCount(save)
+                val save = canvas.save(); canvas.clipPath(clip); super.dispatchDraw(canvas); drawGuide(canvas); canvas.restoreToCount(save)
+            }
+            private fun drawGuide(canvas: android.graphics.Canvas) {
+                val d = controller.display.value ?: return
+                controller.guide.value?.draw(canvas,d,PreviewTransform(d.width,d.height,width,height),resources.displayMetrics.density)
             }
         }.apply {
             background = GradientDrawable().apply { cornerRadius = screenCorner; setColor(0xFF0B0B0C.toInt()) }
@@ -646,6 +650,7 @@ object PhoneCapsule {
             installDrag()
             installPanelDrag()
             installPreviewTouch()
+            scope.launch { controller.guide.collect { previewBox.invalidate() } }
             installStage()
             fallbackView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyFallbackMatrix() }
             liveView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -858,8 +863,7 @@ object PhoneCapsule {
             // Only the most urgent thing gets buttons (CU4): takeover, then approval, then question.
             // m2.25：一块浅底的「请你决定」区：一行说明 + 一排胶囊，第一个是主操作（实色），其余浅填充。
             if (takeover != null) {
-                decision("这一步要你来：" + takeover.reason.ifBlank { "请在 App 里完成" }, listOfNotNull(
-                    if (!takeover.movedToMain) "我来处理" to { PhoneTakeover.of(ctx).choose(PhoneTakeover.Choice.Take) } else null,
+                decision("这一步要你来：" + takeover.reason.ifBlank { "请在 App 里完成" }, listOf(
                     "跳过" to { PhoneTakeover.of(ctx).choose(PhoneTakeover.Choice.Skip) },
                 ))
             } else approvals.value.firstOrNull()?.let { a ->
@@ -1088,6 +1092,7 @@ object PhoneCapsule {
                 val disp = controller.display.value
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        controller.interruptPreview()
                         pinching = false
                         stroking = false
                         val hit = disp?.let { transform(it).toDisplay(e.x, e.y) }

@@ -53,40 +53,45 @@ export function apply(ctx: Context): void {
     if (r.ok === false && r.error) throw new Error(phoneError(r));
     return phoneStatusText(r);
   });
-  text('phone_observe', 'Read the agent display (a background screen the user does not see): compressed elements with stable refs, or only what changed since your last read. Set full=true for the whole screen.', {full: {type: 'boolean'}}, (a, exec) => phone('observe', {full: a.full === true}, exec));
+  text('phone_annotate', 'Highlight one observed ref with a ring and pointer for four seconds. No input.',
+    {observation_id:{type:'string',required:true},ref:{type:'string',required:true}},
+    (a,exec) => phone('annotate',{observation_id:String(a.observation_id),ref:String(a.ref)},exec));
+  text('phone_observe', 'Read the agent display (the visible user-authorized screen): compressed elements with stable refs, or only what changed since your last read. Set full=true for the whole screen.', {full: {type: 'boolean'}}, (a, exec) => phone('observe', {full: a.full === true}, exec));
   text('phone_list_apps', 'List launcher apps (label and package).', {query: {type: 'string'}}, (a, exec) => phone('list_apps', {query: a.query ?? ''}, exec));
   text('phone_handoff', 'Hand the current app to the user (login, captcha, payment, password, anything you must not do). Waits until the user taps 处理好了 or 跳过; skipped means NOT done.', {reason: {type: 'string', required: true}}, (a, exec) => phone('handoff', {reason: String(a.reason ?? '')}, exec));
   text('phone_finish', 'Release the agent display when the phone task is finished (restores muted apps).', {}, (_, exec) => phone('release', {}, exec));
 
   const single: Array<[string, string, string, Data]> = [
-    ['phone_tap', 'tap', 'Tap an element (ref or visible text) or a 0..999 point on the agent display.', {...target, ...expect}],
-    ['phone_long_press', 'long_press', 'Long-press an element or point.', {...target, ...expect}],
-    ['phone_type_text', 'type', 'Replace text in a ref, target or focused field. x/y taps first; enter=true submits. Reads back the result.', {...target, text: {type: 'string', required: true}, enter: {type: 'boolean'}, ...expect}],
-    ['phone_clear_text', 'clear', 'Clear a text field (ref/target, x/y, else the focused field).', {...target}],
-    ['phone_scroll', 'scroll', 'Scroll a list (ref) or the screen: direction up/down/left/right.', {...target, direction: {type: 'string', required: true}, ...expect}],
-    ['phone_swipe', 'swipe', 'Straight swipe from x,y to x2,y2 (0..999).', {x: {type: 'number', required: true}, y: {type: 'number', required: true}, x2: {type: 'number', required: true}, y2: {type: 'number', required: true}, duration_ms: {type: 'number'}, ...expect}],
-    ['phone_back', 'back', 'Press Back on the agent display.', {...expect}],
-    ['phone_press_key', 'key', 'Press a navigation key: enter, tab, del, search, up, down, left, right, page_up, page_down, escape, move_home, move_end, space, forward_del, center, back.', {key: {type: 'string', required: true}, ...expect}],
-    ['phone_launch_app', 'open_app', 'Open an app by package or label in the virtual screen. Starts the screen on demand without Shizuku or full access. cold=true restarts the app when safe.', {app: {type: 'string', required: true}, cold: {type: 'boolean', description: 'Force-stop and start fresh (only when the app has no task outside the agent display)'}, ...expect}],
-    ['phone_wait', 'wait', 'Wait until text appears/disappears, an app is in front, or the screen is quiet.', {expect: {...EXPECT_SCHEMA, required: true}}],
+    ['phone_tap', 'tap', 'Tap one exact, unique, labeled node on the visible display.', {...target, ...expect}],
+    ['phone_long_press', 'long_press', 'Manual only in visible mode.', {...target, ...expect}],
+    ['phone_type_text', 'type', 'Draft in an already focused field identified by ref. Enter is disabled.', {...target, text: {type: 'string', required: true}, enter: {type: 'boolean'}, ...expect}],
+    ['phone_clear_text', 'clear', 'Clear a focused field by ref.', {...target}],
+    ['phone_scroll', 'scroll', 'Scroll one list by ref, up or down.', {...target, direction: {type: 'string', required: true}, ...expect}],
+    ['phone_swipe', 'swipe', 'Manual only in visible mode.', {x: {type: 'number', required: true}, y: {type: 'number', required: true}, x2: {type: 'number', required: true}, y2: {type: 'number', required: true}, duration_ms: {type: 'number'}, ...expect}],
+    ['phone_back', 'back', 'Manual only in visible mode.', {...expect}],
+    ['phone_press_key', 'key', 'Manual only in visible mode.', {key: {type: 'string', required: true}, ...expect}],
+    ['phone_launch_app', 'open_app', 'Manual only. Ask the user to open the chosen app on the visible virtual display.', {app: {type: 'string', required: true}, cold: {type: 'boolean', description: 'Force-stop and start fresh (only when the app has no task outside the agent display)'}, ...expect}],
+    ['phone_wait', 'wait', 'Manual only in visible mode.', {expect: {...EXPECT_SCHEMA, required: true}}],
   ];
   for (const [tool, action, description, parameters] of single) text(tool, description, parameters, async (a, exec) => render(await runSteps(call, approve, sid(exec), checkSteps([stepFor(action, a)]), undefined, exec.signal)));
-  text('phone_do_steps', 'Run up to 20 steps or a short script. Stops on failure or handoff. In dual mode, goal delegates planning to the selected model.',
-    {steps: {type: 'array', items: STEP_SCHEMA}, script: {type:'string'}, goal: {type:'string'}, app_label: {type: 'string'}},
+  text('phone_do_steps', 'Send a reviewed single-app plan. Prefer 2–4 exact labeled taps. Each non-final expect.text must be the next newly visible target.',
+    {observation_id:{type:'string'}, steps: {type: 'array', items: STEP_SCHEMA}, script: {type:'string'}, goal: {type:'string'}, app_label: {type: 'string'}},
     async (a, exec) => {
       // The unified layer (hoshino-stability) already drops empty optionals; keep the tool itself honest without it too.
       const given = (v: unknown) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0);
       const supplied = (['steps','script','goal'] as const).filter(k => given(a[k]));
       if (supplied.length !== 1) throw Error(supplied.length ? `Supply only one of steps, script or goal (got ${supplied.join(', ')})` : 'Supply one of steps, script or goal');
       let steps: Data[];
+      let proof = given(a.observation_id) ? String(a.observation_id) : undefined;
       if(supplied[0]==='goal'){
         const selected=ctx.mobilePolicy.options.get(sid(exec));
         if(selected?.phoneAdapter!=='dual'||!selected.phoneExecutor?.provider||!selected.phoneExecutor.model)throw Error('请先启用双模型并选择执行模型');
         const view=await call('phone',{action:'observe',sessionId:sid(exec),full:true},exec.signal);
         if(view.ok===false||view.secure||view.needs_user||view.chooser)throw Error('当前画面需要用户处理');
+        proof = view.observation_id;
         steps=checkSteps(await askPhoneExecutor(ctx,String(a.goal),render(view),selected.phoneExecutor,exec.signal));
       } else steps=supplied[0]==='steps' ? checkSteps(a.steps) : parseStepScript(String(a.script));
-      return render(await runSteps(call, approve, sid(exec), steps, given(a.app_label) ? String(a.app_label) : undefined, exec.signal));
+      return render(await runSteps(call, approve, sid(exec), steps, given(a.app_label) ? String(a.app_label) : undefined, exec.signal, proof));
     });
 
   // WP-4 (B-1): query / extract / find / collect loop on the phone and return once (read.ts validates first).
@@ -124,10 +129,12 @@ export function apply(ctx: Context): void {
       const provider=route?.provider??exec.agent?.options.provider;
       const model=route?.model??exec.agent?.options.model;
       if(!provider||!model||!(await ctx.llm.resolveModelInfo(provider,model,exec.signal)).inputModalities?.includes('image'))return {text};
-      const frame=await call('phone',{action:'screenshot',sessionId:sid(exec),marked:true},exec.signal);
+      const frame=await call('phone',{action:'screenshot',sessionId:sid(exec),marked:true,observation_id:view.observation_id,region_protocol:1},exec.signal);
       if(frame.ok===false||typeof frame.data!=='string')return {text};
       const image=await ctx.attachments.saveImage({data:Buffer.from(frame.data,'base64'),mediaType:'image/jpeg',name:'virtual-screen.jpg'});
-      return {text,image:JSON.stringify(image)};
+      const visual = frame.visual_evidence;
+      const evidence = visual && typeof visual === 'object' ? '\nvisual_evidence=' + JSON.stringify(visual) : '';
+      return {text:text+evidence,image:JSON.stringify(image)};
     },
   }));
 

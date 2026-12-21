@@ -1,5 +1,9 @@
 # 更新日志
 
+## 0.3.2-m3.6-visible.1（测试版，versionCode 284）
+
+- 保留 Studio、群聊、对话与内核预热改动。新增可见虚拟屏单应用确认、停止、精确短计划、指针、局部截图和本机计时。详见[使用与回归说明](docs/visible-control-284.md)。
+
 正式发布的 APK 可在 [Releases](https://github.com/sensei916/hoshino-harness-android/releases) 下载。0.2.1-m2.11 及之后使用同一签名证书（SHA-256 `6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502`），可以直接覆盖升级。
 
 ## 0.3.2-m3.6-squad.1（群聊成员设置，versionCode 279）

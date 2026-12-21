@@ -17,6 +17,7 @@ import android.view.Display
 import android.view.Surface
 import dev.hoshino.bridge.phone.IHoshinoPhoneShell
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -48,6 +49,19 @@ class AgentDisplay(private val shell: IHoshinoPhoneShell, width: Int, height: In
     /** Reused buffer for [StridedFrame.pack] (rows cropped to the display width). */
     private var packed: java.nio.ByteBuffer? = null
     val displayId: Int
+    @Volatile var generation = 1L
+        private set
+    data class FrameStamp(val generation: Long, val seq: Long, val availableNs: Long, val width: Int, val height: Int)
+    private var seq = 0L
+    private val latest = MutableStateFlow<FrameStamp?>(null)
+    fun latestStamp() = latest.value
+    suspend fun awaitAfter(previous: Long, budgetMs: Long) =
+        kotlinx.coroutines.withTimeoutOrNull(budgetMs) { latest.first { it != null && it.seq > previous } }
+
+    fun permitsCapture(): Boolean = synchronized(frameLock) {
+        val b = fullFrame ?: return@synchronized false
+        hasFrame && !released && !b.isRecycled && !FrameMath.isBlack(b.width, b.height) { x, y -> b.getPixel(x,y) }
+    }
 
     private val _frames = MutableStateFlow<Bitmap?>(null)
     val frames: StateFlow<Bitmap?> = _frames.asStateFlow()
@@ -92,7 +106,7 @@ class AgentDisplay(private val shell: IHoshinoPhoneShell, width: Int, height: In
     init {
         reader.setOnImageAvailableListener({ schedule() }, handler)
         val id = try { shell.createDisplay(relay?.input ?: reader.surface, width, height, dpi) } catch (t: Throwable) { relay?.release(); closeLocal(); throw t }
-        if (id < 0) { relay?.release(); closeLocal(); throw IllegalStateException("createDisplay failed") }
+        if (id <= 0) { relay?.release(); closeLocal(); throw IllegalStateException("createDisplay failed") }
         displayId = id
     }
 
@@ -113,6 +127,7 @@ class AgentDisplay(private val shell: IHoshinoPhoneShell, width: Int, height: In
             if (w != width || h != height) return // a frame of the previous shape, right after a resize
             val plane = image.planes[0]
             synchronized(frameLock) {
+                if (r !== reader || released) return
                 var bmp = fullFrame
                 if (bmp == null || bmp.width != w || bmp.height != h) {
                     bmp?.recycle()
@@ -125,6 +140,7 @@ class AgentDisplay(private val shell: IHoshinoPhoneShell, width: Int, height: In
                 packed = buf
                 bmp.copyPixelsFromBuffer(buf)
                 hasFrame = true
+                latest.value = FrameStamp(generation, ++seq, SystemClock.elapsedRealtimeNanos(), w, h)
                 lastFrameAt = SystemClock.uptimeMillis()
                 if (previewWatchers > 0 && lastFrameAt - lastPreviewAt >= FpsMath.intervalMs(FpsMath.previewFps(userFps, true))) {
                     lastPreviewAt = lastFrameAt
@@ -154,6 +170,8 @@ class AgentDisplay(private val shell: IHoshinoPhoneShell, width: Int, height: In
         val oldRelay = relay
         relay = null
         synchronized(frameLock) {
+            generation++
+            latest.value = null
             reader = next
             width = newW; height = newH
             previewWidth = minOf(PREVIEW_MAX_WIDTH, newW)
@@ -223,7 +241,7 @@ class AgentDisplay(private val shell: IHoshinoPhoneShell, width: Int, height: In
         handler.removeCallbacksAndMessages(null)
         handler.post {
             runCatching { reader.close() }
-            synchronized(frameLock) { fullFrame?.recycle(); fullFrame = null; hasFrame = false }
+            synchronized(frameLock) { generation++; latest.value = null; fullFrame?.recycle(); fullFrame = null; hasFrame = false }
         }
         thread.quitSafely()
     }

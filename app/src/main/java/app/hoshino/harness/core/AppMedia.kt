@@ -66,6 +66,15 @@ class AppMedia(private val context:Context) {
         val dir=File(context.filesDir,"attachments/$sessionId").apply{mkdirs()}
         resolve(attachment.id).copyTo(File(dir,attachment.id),overwrite=true)
     }
+    internal fun jpegBlock(bytes: ByteArray, name: String): org.json.JSONObject {
+        require(bytes.size in 4..4_194_304)
+        val info = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, info)
+        require(info.outMimeType == "image/jpeg" && info.outWidth in 1..1280 && info.outHeight in 1..1280)
+        return org.json.JSONObject().put("type","image").put("mediaType","image/jpeg")
+            .put("data",android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP)).put("name",name)
+    }
+
     fun imageBlock(file:File,name:String):org.json.JSONObject = imageBlock({file.inputStream()},name)
     internal fun imageBlock(open:()->java.io.InputStream?,name:String,pixelLimit:Long=Long.MAX_VALUE):org.json.JSONObject {
         val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}

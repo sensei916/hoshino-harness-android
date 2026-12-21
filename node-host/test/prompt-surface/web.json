@@ -9,6 +9,25 @@
   ],
   "tools": [
     {
+      "name": "phone_annotate",
+      "description": "Highlight one observed ref with a ring and pointer for four seconds. No input.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "observation_id": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "observation_id",
+          "ref"
+        ]
+      }
+    },
+    {
       "name": "phone_app_configure_preview",
       "description": "Read permission states for one owner-selected app/profile.",
       "parameters": {
@@ -121,7 +140,7 @@
     },
     {
       "name": "phone_back",
-      "description": "Press Back on the agent display.",
+      "description": "Manual only in visible mode.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -156,7 +175,7 @@
     },
     {
       "name": "phone_clear_text",
-      "description": "Clear a text field (ref/target, x/y, else the focused field).",
+      "description": "Clear a focused field by ref.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -351,10 +370,13 @@
     },
     {
       "name": "phone_do_steps",
-      "description": "Run up to 20 steps or a short script. Stops on failure or handoff. In dual mode, goal delegates planning to the selected model.",
+      "description": "Send a reviewed single-app plan. Prefer 2–4 exact labeled taps. Each non-final expect.text must be the next newly visible target.",
       "parameters": {
         "type": "object",
         "properties": {
+          "observation_id": {
+            "type": "string"
+          },
           "steps": {
             "type": "array",
             "items": {
@@ -678,7 +700,7 @@
     },
     {
       "name": "phone_launch_app",
-      "description": "Open an app by package or label in the virtual screen. Starts the screen on demand without Shizuku or full access. cold=true restarts the app when safe.",
+      "description": "Manual only. Ask the user to open the chosen app on the visible virtual display.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -781,7 +803,7 @@
     },
     {
       "name": "phone_long_press",
-      "description": "Long-press an element or point.",
+      "description": "Manual only in visible mode.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -945,7 +967,7 @@
     },
     {
       "name": "phone_observe",
-      "description": "Read the agent display (a background screen the user does not see): compressed elements with stable refs, or only what changed since your last read. Set full=true for the whole screen.",
+      "description": "Read the agent display (the visible user-authorized screen): compressed elements with stable refs, or only what changed since your last read. Set full=true for the whole screen.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1002,7 +1024,7 @@
     },
     {
       "name": "phone_press_key",
-      "description": "Press a navigation key: enter, tab, del, search, up, down, left, right, page_up, page_down, escape, move_home, move_end, space, forward_del, center, back.",
+      "description": "Manual only in visible mode.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1077,7 +1099,7 @@
     },
     {
       "name": "phone_scroll",
-      "description": "Scroll a list (ref) or the screen: direction up/down/left/right.",
+      "description": "Scroll one list by ref, up or down.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1185,7 +1207,7 @@
     },
     {
       "name": "phone_swipe",
-      "description": "Straight swipe from x,y to x2,y2 (0..999).",
+      "description": "Manual only in visible mode.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1241,7 +1263,7 @@
     },
     {
       "name": "phone_tap",
-      "description": "Tap an element (ref or visible text) or a 0..999 point on the agent display.",
+      "description": "Tap one exact, unique, labeled node on the visible display.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1404,7 +1426,7 @@
     },
     {
       "name": "phone_type_text",
-      "description": "Replace text in a ref, target or focused field. x/y taps first; enter=true submits. Reads back the result.",
+      "description": "Draft in an already focused field identified by ref. Enter is disabled.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1484,7 +1506,7 @@
     },
     {
       "name": "phone_wait",
-      "description": "Wait until text appears/disappears, an app is in front, or the screen is quiet.",
+      "description": "Manual only in visible mode.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1592,9 +1614,9 @@
   ],
   "size": {
     "systemChars": 1095,
-    "toolsChars": 24398,
+    "toolsChars": 24307,
     "contextChars": 463,
-    "tools": 46,
-    "estimatedTokens": 6489
+    "tools": 47,
+    "estimatedTokens": 6467
   }
 }

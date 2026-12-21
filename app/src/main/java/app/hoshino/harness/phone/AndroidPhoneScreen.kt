@@ -49,7 +49,7 @@ class AndroidPhoneScreen(
     @Volatile var last: ScreenSnapshot? = null
         private set
     /** OCR result for an unchanged tree hash: scrolling back to a seen screen does not recognise again. */
-    private var ocrCache: Pair<Long, List<app.hoshino.harness.phone.ocr.OcrLine>>? = null
+    private var ocrCache: Pair<Pair<Long, Long?>, List<app.hoshino.harness.phone.ocr.OcrLine>>? = null
 
     private fun service(): PhoneAccessibilityService = PhoneAccessibilityService.instance.value
         ?: throw PhoneUnavailable("accessibility", "Hoshino 的无障碍服务没有开启")
@@ -63,16 +63,17 @@ class AndroidPhoneScreen(
         val raw = AccessibilityReader.read(service().windowsOn(displayId), width, height)
         var elements = raw.elements
         var ocrUsed = false
-        var secure = false
+        var secure = display != null && !display.permitsCapture()
         val verdict = TreeQuality.judge(elements, raw.rootMissing, false)
         val engine = ocr()
-        if (verdict != TreeQuality.Verdict.Skip) {
+        if (!secure && verdict != TreeQuality.Verdict.Skip) {
             val frame = frame()
             if (frame != null) try {
                 secure = FrameMath.isBlack(frame.width, frame.height) { x, y -> frame.getPixel(x, y) }
                 if (!secure && engine?.ready == true) {
-                    val cached = ocrCache?.takeIf { it.first == raw.hash }?.second
-                    val lines = cached ?: engine.recognize(frame).also { ocrCache = raw.hash to it }
+                    val key = raw.hash to display?.latestStamp()?.seq
+                    val cached = ocrCache?.takeIf { it.first == key }?.second
+                    val lines = cached ?: engine.recognize(frame).also { ocrCache = key to it }
                     elements = OcrMerge.merge(elements, lines, width, height)
                     ocrUsed = true
                 }
@@ -83,7 +84,7 @@ class AndroidPhoneScreen(
         stable.forEachIndexed { i, e -> raw.nodes.getOrNull(i)?.let { if (!e.ocr) map[e.ref] = it } }
         nodes = map
         ScreenSnapshot(
-            snapshotId = UUID.randomUUID().toString().take(8), packageName = raw.packageName, width = width, height = height,
+            snapshotId = UUID.randomUUID().toString(), packageName = raw.packageName, width = width, height = height,
             elements = stable, hash = raw.hash, overlayPackages = raw.overlayPackages, keyboardShown = raw.keyboardShown,
             ocrUsed = ocrUsed, secure = secure,
         ).also { last = it }
@@ -127,6 +128,31 @@ class AndroidPhoneScreen(
             }
             delay(SharedAppGuard.POLL_MS)
         }
+    }
+
+    /** Strict virtual-screen route. Exactly one node call, no key, clipboard or gesture fallback. */
+    internal fun dispatchNode(step: PhoneStep, target: UiElement, pkg: String, window: Int,
+                              submit: (() -> Boolean) -> Boolean): Boolean {
+        if (display == null || displayId <= 0) return false
+        val n = nodes[target.ref] ?: return false
+        val rect = android.graphics.Rect()
+        if (!n.refresh() || n.windowId != window || !n.isVisibleToUser || n.isPassword || !n.isEnabled ||
+            n.packageName?.toString() != pkg || n.viewIdResourceName != target.exactResourceId) return false
+        n.getBoundsInScreen(rect)
+        if (rect.centerX() != target.px || rect.centerY() != target.py || rect.isEmpty) return false
+        val args = Bundle()
+        val action = when (step.kind) {
+            StepKind.tap -> if (n.isClickable) AccessibilityNodeInfo.ACTION_CLICK else return false
+            StepKind.scroll -> if (!n.isScrollable) return false else if (step.direction == "down")
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            StepKind.type, StepKind.clear -> {
+                if (!n.isFocused || !n.isEditable || step.enter) return false
+                args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, step.text.orEmpty())
+                AccessibilityNodeInfo.ACTION_SET_TEXT
+            }
+            else -> return false
+        }
+        return submit { n.performAction(action, args) }
     }
 
     override suspend fun perform(step: PhoneStep, target: UiElement?): ActionOutcome = withContext(Dispatchers.Default) {

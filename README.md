@@ -1,5 +1,7 @@
 # Hoshino Harness
 
+> **284 测试分支** 使用[可见虚拟屏与逐次授权](docs/visible-control-284.md)。请在「设置手机操作」单独启用请求，手动打开目标应用，保持预览在前台。下面的后台操作介绍适用于历史发布版。
+
 **一部手机就是一台 AI 工作站。** Hoshino 在手机里自带完整的 Linux 与 Agent 内核，AI 能在后台的独立屏幕上替你操作 App，也能直接调用通知、联系人、日历、媒体、系统设置等手机能力。免 root，免电脑，模型和数据都由你自己掌握。
 
 [![最新版本](https://img.shields.io/github/v/release/sensei916/hoshino-harness-android?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/sensei916/hoshino-harness-android/releases) ![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white) ![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-555) [![MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)

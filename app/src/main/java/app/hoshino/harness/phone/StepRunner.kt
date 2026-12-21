@@ -4,6 +4,7 @@ import java.security.MessageDigest
 
 /** What the runner needs from a screen. The Android implementation reads accessibility windows of the agent display. */
 interface PhonePort {
+    val exactExpect: Boolean get() = false
     /** Fresh read with stable refs. */
     suspend fun read(): ScreenSnapshot
     /** Executes one action on the already-resolved [target] (null for point/back/key/open_app/scroll without target). */
@@ -138,7 +139,7 @@ class StepRunner(
             // A-1: subscribe and take the "before" baseline first, then act and wait inside the same subscription.
             val a = port.watch { probe ->
                 val started = port.now()
-                val outcome = port.perform(step, target)
+                val outcome = stopRequested()?.let { ActionOutcome(false,it) } ?: port.perform(step, target)
                 val acted = port.now()
                 if (!outcome.ok) Acted(outcome, started, acted, null, null, null)
                 else { val s = settle(step, probe); Acted(outcome, started, acted, s.met, s.screen, s.change) }
@@ -180,9 +181,11 @@ class StepRunner(
                 if (quiet && conditionsMet(e, s)) return Settled(true, s, null)
             } else {
                 val s = timedRead()
-                if (conditionsMet(e, s)) return Settled(true, s, null)
+                if (conditionsMet(e, s) && (!port.exactExpect || e.text == null ||
+                    s.elements.count { it.name == e.text && it.enabled && !it.ocr } == 1)) return Settled(true, s, null)
                 if (SystemScreens.chooser(s) != null || SystemScreens.needsUser(s) != null) return Settled(null, s, null)
             }
+            if (stopRequested() != null) return Settled(false,timedRead(),null)
             val left = deadline - port.now()
             if (left <= 0) return Settled(false, timedRead(), null)
             timedAwaitEvent(probe, seen, left)

@@ -6,7 +6,7 @@ import type {} from '../android-policy/index.js';
 import {randomUUID} from 'node:crypto';
 import {parseStepScript} from './steps.js';
 
-const rule = 'For direct virtual-screen work, a reply may consist only of a fenced `phone` code block. Use observe, or 1–20 lines of action and optional JSON arguments: tap {"ref":"e1"}, scroll {"direction":"down"}, back. Wait for the returned observations. Use ordinary text for all other replies.';
+const rule = 'For direct virtual-screen work, a reply may consist only of a fenced `phone` code block. Observe first. Prefer 2–4 exact taps with expect.text naming the next newly visible target. Single action example: tap {"ref":"e1"}. Keep the same visible app. Stop on mismatch. Wait for the returned observations. Use ordinary text for all other replies.';
 const readText = (blocks: readonly {type:string;text?:string}[]) => blocks.map(item => item.type==='text' ? item.text??'' : '').join('');
 
 declare module '@deepseek-ai/dsh-llm' {

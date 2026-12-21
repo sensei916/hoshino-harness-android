@@ -207,3 +207,40 @@ test('WP-4 read tools: a collect result renders as one JSON line plus the rows; 
   const miss = phonePlugin(() => ({ok: false, found: false, total: 0, scrolls: 4, stop: 'end', detail: 'content stopped moving'}));
   assert.match(await miss.tools.get('phone_find').execute({text: '不存在'}, exec), /"found":false/);
 });
+
+test('visible review: annotation has no input, proof stays tied to the requesting session', async () => {
+  const {tools, calls} = phonePlugin(() => ({ok:true,results:[],completed:true}));
+  await tools.get('phone_annotate').execute({observation_id:'obs1',ref:'e1'},exec);
+  assert.deepEqual(calls[0].body,{action:'annotate',sessionId:'sess-1',ref:'e1',observation_id:'obs1'});
+  await tools.get('phone_do_steps').execute({observation_id:'obs1',steps:[
+    {action:'tap',target:'Details',expect:{text:'Next'}},{action:'tap',target:'Next'}
+  ]},exec);
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].body.observation_id,'obs1');
+  assert.equal(calls[1].body.steps.length,2);
+  const aborted=new AbortController(); aborted.abort();
+  await assert.rejects(tools.get('phone_tap').execute({ref:'e1'},{...exec,signal:aborted.signal}));
+  assert.equal(calls.length,2);
+});
+
+test('phone_view binds a marked image to its observation and labels a standalone crop', async () => {
+  const calls = [], tools = new Map();
+  const visual = {kind:'crop',rect_px:[10,20,90,90],source_w:400,source_h:700};
+  applyPhone({
+    on() {}, tools:{register:t=>tools.set(t.name,t)}, systemPrompt:{context(){}},agents:{},
+    mobilePolicy:{options:new Map()},
+    androidBridge:{call:async (_,body)=>{
+      calls.push(body);
+      return body.action==='observe'?{ok:true,observation_id:'obs'}:
+        {data:Buffer.from('fixture').toString('base64'),visual_evidence:visual};
+    }},
+    llm:{resolveModelInfo:async()=>({inputModalities:['image']})},
+    attachments:{saveImage:async()=>({id:'local'})}
+  });
+  const result=await tools.get('phone_view').execute({mode:'visual'},{
+    ...exec,agent:{...exec.agent,session:{requestHeader:()=>({config:{provider:'mock',model:'fixture'}})}}
+  });
+  assert.equal(calls[1].observation_id,'obs');
+  assert.equal(calls[1].region_protocol,1);
+  assert.ok(result.text.includes(JSON.stringify(visual)));
+});

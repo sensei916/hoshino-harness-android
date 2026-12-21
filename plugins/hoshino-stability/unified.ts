@@ -9,7 +9,7 @@ const groups = {
   development: [...shared,...builder,'ls','grep','glob'],
   design: [...shared,...builder,'ls'],
   browser: [...shared,'web_search','web_fetch','browser_session','web_render','read_image','deliver_file'],
-  device: [...shared,'phone_status','phone_observe','phone_do_steps','phone_launch_app','phone_view','phone_tap','m3_workflow_run','m3_workflows','phone_query','phone_handoff','mcp_servers'],
+  device: [...shared,'phone_status','phone_annotate','phone_observe','phone_do_steps','phone_launch_app','phone_view','phone_tap','m3_workflow_run','m3_workflows','phone_query','phone_handoff','mcp_servers'],
 } as const;
 export type TaskMode = keyof typeof groups;
 /** Deliberately narrow: request to make/edit a visual web deliverable, not just mention HTML. */

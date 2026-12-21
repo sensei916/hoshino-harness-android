@@ -73,13 +73,14 @@ import kotlinx.coroutines.launch
 
 /** 输入栏按住说话的控制器：一个 [HoldToTalk] + 会话事件收集 + 计时。只在主线程用。 */
 @Stable
-class VoiceHoldController(private val voice: VoiceInput, private val scope: CoroutineScope) {
+class VoiceHoldController(private val voice: VoiceInput, private val scope: CoroutineScope, private val interrupt: () -> Unit = {}) {
     val hold = HoldToTalk(clock = { android.os.SystemClock.elapsedRealtime() })
     private var collect: Job? = null
     private var ticker: Job? = null
 
     /** 按下：开会话。返回 false 时不进入按住状态（例如还没有权限）。 */
     fun press(): Boolean {
+        interrupt()
         val session = voice.start(this)
         hold.press(session)
         collect?.cancel()
@@ -112,7 +113,7 @@ private tailrec fun Context.activity(): Activity? = when (this) {
 fun rememberVoiceHold(onDone: (text: String, edit: Boolean) -> Unit, onProblem: (String) -> Unit): VoiceHoldController {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val controller = remember { VoiceHoldController(VoiceInput.of(ctx), scope) }
+    val controller = remember { VoiceHoldController(VoiceInput.of(ctx), scope) { app.hoshino.harness.phone.PhoneController.of(ctx).interruptPreview() } }
     val done by rememberUpdatedState(onDone)
     val problem by rememberUpdatedState(onProblem)
     val state by controller.hold.state.collectAsState()

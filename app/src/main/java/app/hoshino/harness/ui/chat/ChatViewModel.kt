@@ -407,6 +407,7 @@ class ChatViewModel : ViewModel() {
 
     fun stop() {
         val id = _currentId.value ?: return
+        Hoshino.applicationContext?.let { app.hoshino.harness.phone.PhoneController.of(it).stop(id, "用户停止") }
         viewModelScope.launch(errors) { client.stop(id) }
     }
 
