@@ -1,5 +1,23 @@
 # 更新日志
 
+## 0.3.2-m3.6-visible.5（测试版，versionCode 288）
+
+- **全模型协议级快速层适配（去名字依赖 + 非 GPT 专属提速，详见 [288 全模型适配说明](docs/all-model-adapt-288.md)）**：保持 286/287 自由度与无审批（`none`）默认不变、零修改上游 `@deepseek-ai/dsh`，将快速层从 GPT 名字正则升级为按协议与能力探测/学习驱动：
+  - **去名字依赖与自定义中转全链路**：新增 `plugins/android-api/model-fast.ts`（`gpt-fast.ts` 保持兼容导出），按路由协议（`chatgpt` / `responses` / `chat` / `anthropic` / `gemini-native`）+ 响应流推理观测 + 路由级 400/422 学习降级触发快速层，自定义 `base_url` + 任意模型别名均可命中；遇中转拒收（`prompt_cache_key` / `cache_control` / `detail` / `temperature` / `thinking` / `enable_thinking` / `reasoning_effort` / `mediaResolution` / `previous_response_id`）自动删字段重试并记住，下次 1 RTT 直达。
+  - **Anthropic 专属快速层**：第三方 Anthropic 中转不再一刀切剥离工具 `cache_control`（`anthropic-compat.ts`），统一规划 ≤4 个前缀缓存断点（`tools[last]` + `system[last]` + 上轮 `user` 锚点 + 本轮 `messages[last]`）并支持 400 剥离学习；干净机械续步对 adaptive 降 `output_config.effort → low`、对有签名思考链的预算模式降至 `1024`（防纠错步 400）、无思考块回合直接 `disabled`，规划步与纠错步保留原预算。
+  - **Gemini 专属快速层（`plugins/android-api/gemini-fetch.ts`）**：干净机械续步将 `thinkingBudget` 降至 `256`（显式非 lite 2.5 Pro/Flash）或通用下限 `512`（别名/flash-lite，400 自动升档学习），`thinkingLevel` 降至 `LOW`，未声明 `thinkingConfig` 的别名若响应观测到 `thought`/`thoughtsTokenCount` 亦自动探测；`alignGeminiImplicitCachePrefix` 保障 `systemInstruction` 与多段用户消息“静态前置、动态后置”；全丰富树截图启用 `mediaResolution = MEDIA_RESOLUTION_LOW`（400 自动降级学习）。
+  - **OpenAI 兼容国产模型与别名探测**：覆盖 DeepSeek（`thinking` + `reasoning_effort` 组合降档与部分拒收回退）、Qwen（`enable_thinking`）、GLM（`thinking`）、vLLM（`chat_template_kwargs`），对无元数据别名通过流式观测 `reasoning_content` / `reasoning_tokens` 自动探测 `thinking` / `enable_thinking` / `reasoning_effort` 并识别静默无效探测（200 仍重度推理时自动切换下一候选）。
+  - **全模型通用补齐**：`shapeImagesCacheAligned` 扩至所有协议/模型（非 GPT 10 步视觉前缀缓存命中率 `11.1% → 55.6%`）；`splitVolatileSystemHint` 扩至 `anthropic`/`gemini-native` 并修复续步锚定；修复 Chat Completions 下 `pi-ai` 工具图载体消息的 `detail: "low"` 分级；Android 侧新增 `ShotScale.MAX_LONG_AUX = 768` 辅助图尺寸分级（富树场景 1080×2400 → `346×768`，Claude `-43.7%`、Gemini `-50.0%`、Qwen-VL `-42.1%` 视觉 token，稀疏/OCR/裁剪保持 `1024`）。
+
+## 0.3.2-m3.6-visible.4（测试版，versionCode 287）
+
+- **GPT 模型手机操作深度提速（全链路无限制化）**：在完全保持 286 无审批默认与跨 App 自由操作的前提下，定位并消除 GPT-5.x/6.x 驱动手机 Agent 的核心延迟瓶颈（详见 [287 GPT 提速说明](docs/gpt-speed-287.md)）：
+  - **修复手机操控提示词被静默丢弃**：`main.ts` 关闭可选 runtime context 导致 286 中 `PHONE_PROMPT` / `NO_APPROVAL_PHONE_PROMPT` 未实际下发，现改为按回合边界（`agent/pre-step` step 1）触发 `required: true` 上下文，首步即注入批处理/免冗余 observe/零旁白指令，并保持回合内前缀缓存稳定；非手机闲聊零额外 token。
+  - **工具目录与 Schema 精简**：扩展 `device` 初始工具快照覆盖完整手机读写/结束集，扩展中英文手机意图识别并在多轮手机任务中保持 `device` 模式粘性（避免中途 `discover_tools` 往返与缓存失效）；精简手机工具嵌套参数描述（EV3 `phone` schema `-2,639` 字符 / `-10.7%`）；只读手机工具标记 `isConcurrencySafe` 支持并行调用；`render()` 剥离 null 与逐步骤 `ms` 细节（4 步批输出 `-51.2%`）。
+  - **GPT 协议与推理分档（`plugins/android-api/gpt-fast.ts`）**：规划步与纠错步保留用户设定推理档，干净机械续步自动降至 `low` 并去掉 `summary: "auto"`；phone-only 工具组自动跳过 OpenAI 托管 `web_search` 注入与探测；Responses 通道启用 `previous_response_id` 增量链（在 `response.completed` 到达即记录，10 步线上上传字节 `-66.0%`，中转站拒收自动无损回退无状态）；OpenAI 兼容 GPT 中转站自动附加确定性 `prompt_cache_key`（400 自动学习回退）；带丰富原生 UI 树的截图自动降级为 `detail: "low"`（85 vision tokens）。
+  - **上下文缓存对齐与历史折叠**：历史截图改用步长对齐淘汰（`shapeImagesCacheAligned`，10 步视觉前缀缓存命中率 `11.1% → 55.6%`）；长手机任务按 4 步 epoch 折叠旧屏幕树（`compactPhoneHistory`，保留提取/采集数据与错误）。
+  - **Android 端图传与本地步循环提速**：`ShotScale.MAX_LONG` 由 `1280` 调至 `1024` 对齐 GPT 512×512 视觉瓦片（1080×2400 视觉 token `1,105 → 425`，`-61.5%`，JPEG 字节 `-30.2%`）；`PhoneController.screenshot` 复用 `observation_id` 对应快照免二次读屏/OCR，并在帧序号或 32×18 瓦片无变化时返回 `unchanged_image`（零图传）；`app_screenshot` 改为单次内存编码；`StepRunner` 跳过 `open_app` 前空白屏预读与 `LaunchReady` 后的重复 `ChangeWait`，并在多步批处理中引入下一目标前置条件命中即早返；收紧输入读回与启动就绪轮询粒度；Node 侧开启 55s HTTP Keep-Alive 连接复用（回环直连免代理）。
+
 ## 0.3.2-m3.6-visible.3（测试版，versionCode 286）
 
 - **彻底放宽虚拟屏与审批限制**：恢复「无审批（`none`）」模式并设为默认（与 `danger-full-access` 对齐，含子 Agent 继承与 Android 侧自动兜底，仍可随时切回手动 / 规则 / 审批模型 / 自动），不再被 284/285 安全门覆盖。

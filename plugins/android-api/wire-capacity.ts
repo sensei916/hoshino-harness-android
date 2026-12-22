@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 const limits = new Map<string, { cap: number; expires: number }>();
 const lifetime = 6 * 60 * 60 * 1000;
 
-type WireScope = { provider: string; model: string };
+type WireScope = { provider: string; model: string; sessionId?: string };
 const scopeStorage = new AsyncLocalStorage<WireScope | undefined>();
 export const currentWireScope = () => scopeStorage.getStore();
 export const scopedWireCapacity = <T>(scope: WireScope | undefined, fn: () => T): T => scopeStorage.run(scope, fn);

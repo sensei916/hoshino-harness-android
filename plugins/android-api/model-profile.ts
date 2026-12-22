@@ -45,8 +45,12 @@ export function defaultOutput(provider: string, model: string): number {
   return 16384;
 }
 
-export function defaultVision(model: string): boolean {
+export function defaultVision(model: string, protocol?: ModelProfile['protocol']): boolean {
   const id = model.split('/').at(-1)!.toLowerCase();
+  // Protocol-first vision default: native Gemini models and non-text-only Anthropic routes support images
+  // even when served under arbitrary custom relay aliases.
+  if (protocol === 'gemini-native') return true;
+  if (protocol === 'anthropic' && !/^(?:deepseek-|glm-(?!.*v)|qwen(?!.*(?:vl|omni|vision))|qwq)/.test(id)) return true;
   return /^gpt-[56](?:[-.]|$)/.test(id) || /^claude-(?:3|(?:sonnet|opus|haiku)-4|4)(?:[-.]|$)/.test(id) ||
     /^gemini-(?:2\.5|3)(?:[-.]|$)/.test(id) || /^qwen(?:2(?:\.5)?|3)[-_.]?vl(?:[-.:]|$)/.test(id);
 }
@@ -70,7 +74,7 @@ export function modelProfile(provider: Provider, id: string, protocol: ModelProf
     family: modelFamily(provider.baseURL, id),
     protocol,
     localEndpoint: localModelEndpoint(provider.baseURL),
-    vision: model?.vision ?? (defaultVision(id) ? true : undefined),
+    vision: model?.vision ?? (defaultVision(id, protocol) ? true : undefined),
     maxOutput: validOutput ? declared : Math.min(inferred, context && context > 0 ? Math.max(1, Math.floor(context / 2)) : inferred),
     outputSource: validOutput ? "configured" : "family-default",
     contextWindow: model?.contextLength,

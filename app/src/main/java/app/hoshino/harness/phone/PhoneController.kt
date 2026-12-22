@@ -198,7 +198,8 @@ class PhoneController private constructor(private val context: Context) {
     internal val trace = PhoneTrace(SystemClock::elapsedRealtimeNanos)
     internal val guide = MutableStateFlow<GuideScene?>(null)
     private val previewPresence = PreviewPresence()
-    private var lastImage: Triple<Int, Long, VisualDelta>? = null
+    private data class SentImage(val sessionId: String, val displayId: Int, val generation: Long, val seq: Long, val delta: VisualDelta?)
+    private var lastImage: SentImage? = null
     @Volatile private var inputInFlight = false
 
     internal fun localTiming(): String = JSONObject().put("schema","hoshino-phone-realtime/1")
@@ -224,7 +225,15 @@ class PhoneController private constructor(private val context: Context) {
             "status" -> status()
             "diagnose" -> diagnose()
             "observe" -> gated { observe(session(body), body.optBoolean("full", false)) }
-            "screenshot" -> gated { screenshot(session(body), body.optBoolean("marked", false), body.optInt("region_protocol", 0) == 1) }
+            "screenshot" -> gated {
+                screenshot(
+                    session(body),
+                    body.optBoolean("marked", false),
+                    body.optInt("region_protocol", 0) == 1,
+                    body.optString("observation_id").takeIf { it.isNotBlank() },
+                    body.optBoolean("force", false),
+                )
+            }
             "steps" -> gated(staleAfterWait = session(body)) { steps(session(body), body) }
             // WP-4 (B-1): composite reads that loop on the phone and return one structured result.
             // find/collect scroll the agent display, so they wait behind a manual takeover like observe/steps.
@@ -463,13 +472,31 @@ class PhoneController private constructor(private val context: Context) {
             if (snap.secure) put("hint", "secure screen (FLAG_SECURE or black frame): no picture/text; use phone_handoff so the user handles it")
         }
 
-    private suspend fun screenshot(sessionId: String, marked: Boolean, regionProtocol: Boolean = false): JSONObject = lock.withLock {
+    private suspend fun screenshot(
+        sessionId: String,
+        marked: Boolean,
+        regionProtocol: Boolean = false,
+        observationId: String? = null,
+        force: Boolean = false,
+    ): JSONObject = lock.withLock {
         val s = screenFor(requireReady())
         val d = _display.value
         claim(sessionId)
         touchIdle()
-        val reference = if (marked) s.read() else null
         val stamp = d?.latestStamp()
+        val prevSent = lastImage
+        // 287: fast unchanged-frame skip by frame_seq BEFORE bitmap copy or a11y re-read.
+        if (!force && marked && regionProtocol && d != null && stamp != null && stamp.seq > 0L &&
+            prevSent != null && prevSent.sessionId == sessionId && prevSent.displayId == d.displayId &&
+            prevSent.generation == d.generation && prevSent.seq == stamp.seq) {
+            return@withLock JSONObject().put("ok", true).put("unchanged_image", true)
+                .put("visual_evidence", JSONObject().put("kind", "unchanged")
+                    .put("frame_seq", stamp.seq).put("source_w", stamp.width).put("source_h", stamp.height))
+        }
+        // 287: reuse the just-captured observation snapshot inside phone_view instead of doing a duplicate s.read() + OCR.
+        val reference = if (marked) {
+            observationId?.let { id -> shown[sessionId]?.takeIf { it.snapshotId == id } } ?: s.read()
+        } else null
         val frame = s.frame() ?: error("no frame yet; open an app first")
         try {
             if (FrameMath.isBlack(frame.width, frame.height) { x, y -> frame.getPixel(x, y) }) {
@@ -478,14 +505,26 @@ class PhoneController private constructor(private val context: Context) {
             val delta = if (marked && regionProtocol && reference != null && d != null && frame.width == reference.width && frame.height == reference.height) {
                 VisualDelta.sample(frame.width, frame.height, frame::getPixel)
             } else null
-            val prevDelta = if (delta != null && d != null) lastImage?.takeIf { it.first == d.displayId && it.second == d.generation }?.third else null
-            val region = if (delta != null && reference != null) delta.crop(prevDelta, reference.elements) else null
-            if (delta != null && d != null) lastImage = Triple(d.displayId, d.generation, delta)
+            val prevDelta = if (delta != null && d != null) {
+                prevSent?.takeIf { it.sessionId == sessionId && it.displayId == d.displayId && it.generation == d.generation }?.delta
+            } else null
+            // 287: pixel-level unchanged skip (same 32×18 tile hash as last sent image -> 0 JPEG bytes / 0 vision tokens).
+            if (!force && delta != null && prevDelta != null && delta.sameAs(prevDelta)) {
+                lastImage = SentImage(sessionId, d!!.displayId, d.generation, stamp?.seq ?: prevSent!!.seq, delta)
+                return@withLock JSONObject().put("ok", true).put("unchanged_image", true)
+                    .put("visual_evidence", JSONObject().put("kind", "unchanged")
+                        .put("frame_seq", stamp?.seq ?: 0L).put("source_w", frame.width).put("source_h", frame.height))
+            }
+            val region = if (!force && delta != null && reference != null) delta.crop(prevDelta, reference.elements) else null
+            if (d != null) lastImage = SentImage(sessionId, d.displayId, d.generation, stamp?.seq ?: 0L, delta)
             val rect = region ?: PxRect(0, 0, frame.width, frame.height)
             val selection = if (region != null) Bitmap.createBitmap(frame, rect.x, rect.y, rect.w, rect.h) else frame
             try {
-                // Single-pass resize + optional markers + JPEG 72 in memory (no temp file / second encode).
-                val (w, h) = ShotScale.target(rect.w, rect.h)
+                // 287/288: single-pass resize (<=768 aux when rich native tree is already present, else <=1024 for
+                // sparse/OCR/crop/standalone shots) + optional markers + JPEG 72 in memory.
+                val richTree = marked && region == null && reference != null && !reference.ocrUsed &&
+                    reference.elements.count { it.clickable || it.editable } >= 3
+                val (w, h) = ShotScale.targetFor(rect.w, rect.h, richTree)
                 val scaled = if (w == selection.width && h == selection.height) selection else Bitmap.createScaledBitmap(selection, w, h, true)
                 try {
                     val image = if (marked && region == null && reference != null) ScreenMarkers.draw(scaled, reference) else scaled
@@ -494,6 +533,7 @@ class PhoneController private constructor(private val context: Context) {
                         check(image.compress(Bitmap.CompressFormat.JPEG, ShotScale.QUALITY, out))
                         app.hoshino.harness.core.AppMedia(context).jpegBlock(out.toByteArray(), "phone-screen.jpg")
                             .put("visual_evidence", JSONObject().put("kind", if (region == null) "full" else "crop")
+                                .put("detail_tier", if (richTree) "aux" else "full")
                                 .put("frame_seq", stamp?.seq ?: 0L).put("source_w", frame.width).put("source_h", frame.height)
                                 .put("rect_px", JSONArray(listOf(rect.x, rect.y, rect.x + rect.w, rect.y + rect.h)))
                                 .put("encoded_w", w).put("encoded_h", h))

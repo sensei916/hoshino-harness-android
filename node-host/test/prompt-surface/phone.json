@@ -184,30 +184,26 @@
     },
     {
       "name": "phone_back",
-      "description": "Press Back on the agent display.",
+      "description": "Press Back on virtual screen.",
       "parameters": {
         "type": "object",
         "properties": {
           "expect": {
             "type": "object",
-            "description": "Wait by code after the action",
+            "description": "Post-action wait: text/gone/app/quiet/timeout_ms",
             "additionalProperties": false,
             "properties": {
               "text": {
-                "type": "string",
-                "description": "Text that must appear"
+                "type": "string"
               },
               "gone": {
-                "type": "string",
-                "description": "Text that must disappear"
+                "type": "string"
               },
               "app": {
-                "type": "string",
-                "description": "Package that must be in front"
+                "type": "string"
               },
               "quiet": {
-                "type": "boolean",
-                "description": "Wait until the screen stops changing"
+                "type": "boolean"
               },
               "timeout_ms": {
                 "type": "number"
@@ -219,25 +215,21 @@
     },
     {
       "name": "phone_clear_text",
-      "description": "Clear a text field (ref/target, x/y, else focused).",
+      "description": "Clear a text field (ref/target/x,y or focused).",
       "parameters": {
         "type": "object",
         "properties": {
           "ref": {
-            "type": "string",
-            "description": "Element ref from the last phone_observe (e.g. e12)"
+            "type": "string"
           },
           "target": {
-            "type": "string",
-            "description": "Visible text of the element"
+            "type": "string"
           },
           "x": {
-            "type": "number",
-            "description": "0..999 from left"
+            "type": "number"
           },
           "y": {
-            "type": "number",
-            "description": "0..999 from top"
+            "type": "number"
           }
         }
       }
@@ -414,7 +406,7 @@
     },
     {
       "name": "phone_do_steps",
-      "description": "Run 1..20 steps or a script on the virtual screen, incl. cross-app jumps. Prefer batched expect steps; goal uses dual executor.",
+      "description": "Batch 1..20 actions or script on virtual screen (returns updated screen diff). Prefer multi-step batches with expect; goal uses dual executor.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -482,29 +474,24 @@
                   "type": "string"
                 },
                 "cold": {
-                  "type": "boolean",
-                  "description": "open_app only: restart the app from its first page"
+                  "type": "boolean"
                 },
                 "expect": {
                   "type": "object",
-                  "description": "Wait by code after the action",
+                  "description": "Post-action wait: text/gone/app/quiet/timeout_ms",
                   "additionalProperties": false,
                   "properties": {
                     "text": {
-                      "type": "string",
-                      "description": "Text that must appear"
+                      "type": "string"
                     },
                     "gone": {
-                      "type": "string",
-                      "description": "Text that must disappear"
+                      "type": "string"
                     },
                     "app": {
-                      "type": "string",
-                      "description": "Package that must be in front"
+                      "type": "string"
                     },
                     "quiet": {
-                      "type": "boolean",
-                      "description": "Wait until the screen stops changing"
+                      "type": "boolean"
                     },
                     "timeout_ms": {
                       "type": "number"
@@ -744,7 +731,7 @@
     },
     {
       "name": "phone_launch_app",
-      "description": "Open an app by package or label on the virtual screen (created on demand). cold=true restarts when safe.",
+      "description": "Open app by package or label on virtual screen (returns updated screen). cold=true restarts fresh.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -752,29 +739,24 @@
             "type": "string"
           },
           "cold": {
-            "type": "boolean",
-            "description": "Force-stop and start fresh when safe"
+            "type": "boolean"
           },
           "expect": {
             "type": "object",
-            "description": "Wait by code after the action",
+            "description": "Post-action wait: text/gone/app/quiet/timeout_ms",
             "additionalProperties": false,
             "properties": {
               "text": {
-                "type": "string",
-                "description": "Text that must appear"
+                "type": "string"
               },
               "gone": {
-                "type": "string",
-                "description": "Text that must disappear"
+                "type": "string"
               },
               "app": {
-                "type": "string",
-                "description": "Package that must be in front"
+                "type": "string"
               },
               "quiet": {
-                "type": "boolean",
-                "description": "Wait until the screen stops changing"
+                "type": "boolean"
               },
               "timeout_ms": {
                 "type": "number"
@@ -847,46 +829,38 @@
     },
     {
       "name": "phone_long_press",
-      "description": "Long-press an element or point.",
+      "description": "Long-press ref/target or 0..999 x,y.",
       "parameters": {
         "type": "object",
         "properties": {
           "ref": {
-            "type": "string",
-            "description": "Element ref from the last phone_observe (e.g. e12)"
+            "type": "string"
           },
           "target": {
-            "type": "string",
-            "description": "Visible text of the element"
+            "type": "string"
           },
           "x": {
-            "type": "number",
-            "description": "0..999 from left"
+            "type": "number"
           },
           "y": {
-            "type": "number",
-            "description": "0..999 from top"
+            "type": "number"
           },
           "expect": {
             "type": "object",
-            "description": "Wait by code after the action",
+            "description": "Post-action wait: text/gone/app/quiet/timeout_ms",
             "additionalProperties": false,
             "properties": {
               "text": {
-                "type": "string",
-                "description": "Text that must appear"
+                "type": "string"
               },
               "gone": {
-                "type": "string",
-                "description": "Text that must disappear"
+                "type": "string"
               },
               "app": {
-                "type": "string",
-                "description": "Package that must be in front"
+                "type": "string"
               },
               "quiet": {
-                "type": "boolean",
-                "description": "Wait until the screen stops changing"
+                "type": "boolean"
               },
               "timeout_ms": {
                 "type": "number"
@@ -1011,7 +985,7 @@
     },
     {
       "name": "phone_observe",
-      "description": "Read the agent display: compressed elements with stable refs, or changes since last read. full=true for whole screen.",
+      "description": "Read the agent display: compressed elements with stable refs, or diff since last read. full=true for whole screen.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1068,7 +1042,7 @@
     },
     {
       "name": "phone_press_key",
-      "description": "Press a key: enter, tab, del, search, up, down, left, right, page_up, page_down, escape, move_home, move_end, space, forward_del, center, back.",
+      "description": "Press key: enter/tab/del/search/up/down/left/right/page_up/page_down/escape/move_home/move_end/space/forward_del/center/back.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1077,24 +1051,20 @@
           },
           "expect": {
             "type": "object",
-            "description": "Wait by code after the action",
+            "description": "Post-action wait: text/gone/app/quiet/timeout_ms",
             "additionalProperties": false,
             "properties": {
               "text": {
-                "type": "string",
-                "description": "Text that must appear"
+                "type": "string"
               },
               "gone": {
-                "type": "string",
-                "description": "Text that must disappear"
+                "type": "string"
               },
               "app": {
-                "type": "string",
-                "description": "Package that must be in front"
+                "type": "string"
               },
               "quiet": {
-                "type": "boolean",
-                "description": "Wait until the screen stops changing"
+                "type": "boolean"
               },
               "timeout_ms": {
                 "type": "number"
@@ -1143,49 +1113,41 @@
     },
     {
       "name": "phone_scroll",
-      "description": "Scroll a list (ref) or screen: direction up/down/left/right.",
+      "description": "Scroll list (ref) or screen: direction up/down/left/right.",
       "parameters": {
         "type": "object",
         "properties": {
           "ref": {
-            "type": "string",
-            "description": "Element ref from the last phone_observe (e.g. e12)"
+            "type": "string"
           },
           "target": {
-            "type": "string",
-            "description": "Visible text of the element"
+            "type": "string"
           },
           "x": {
-            "type": "number",
-            "description": "0..999 from left"
+            "type": "number"
           },
           "y": {
-            "type": "number",
-            "description": "0..999 from top"
+            "type": "number"
           },
           "direction": {
             "type": "string"
           },
           "expect": {
             "type": "object",
-            "description": "Wait by code after the action",
+            "description": "Post-action wait: text/gone/app/quiet/timeout_ms",
             "additionalProperties": false,
             "properties": {
               "text": {
-                "type": "string",
-                "description": "Text that must appear"
+                "type": "string"
               },
               "gone": {
-                "type": "string",
-                "description": "Text that must disappear"
+                "type": "string"
               },
               "app": {
-                "type": "string",
-                "description": "Package that must be in front"
+                "type": "string"
               },
               "quiet": {
-                "type": "boolean",
-                "description": "Wait until the screen stops changing"
+                "type": "boolean"
               },
               "timeout_ms": {
                 "type": "number"
@@ -1251,7 +1213,7 @@
     },
     {
       "name": "phone_swipe",
-      "description": "Straight swipe from x,y to x2,y2 (0..999).",
+      "description": "Swipe x,y→x2,y2 (0..999).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1272,24 +1234,20 @@
           },
           "expect": {
             "type": "object",
-            "description": "Wait by code after the action",
+            "description": "Post-action wait: text/gone/app/quiet/timeout_ms",
             "additionalProperties": false,
             "properties": {
               "text": {
-                "type": "string",
-                "description": "Text that must appear"
+                "type": "string"
               },
               "gone": {
-                "type": "string",
-                "description": "Text that must disappear"
+                "type": "string"
               },
               "app": {
-                "type": "string",
-                "description": "Package that must be in front"
+                "type": "string"
               },
               "quiet": {
-                "type": "boolean",
-                "description": "Wait until the screen stops changing"
+                "type": "boolean"
               },
               "timeout_ms": {
                 "type": "number"
@@ -1307,46 +1265,38 @@
     },
     {
       "name": "phone_tap",
-      "description": "Tap an element (ref or visible text) or a 0..999 point on the agent display.",
+      "description": "Tap ref/target or 0..999 x,y on virtual screen.",
       "parameters": {
         "type": "object",
         "properties": {
           "ref": {
-            "type": "string",
-            "description": "Element ref from the last phone_observe (e.g. e12)"
+            "type": "string"
           },
           "target": {
-            "type": "string",
-            "description": "Visible text of the element"
+            "type": "string"
           },
           "x": {
-            "type": "number",
-            "description": "0..999 from left"
+            "type": "number"
           },
           "y": {
-            "type": "number",
-            "description": "0..999 from top"
+            "type": "number"
           },
           "expect": {
             "type": "object",
-            "description": "Wait by code after the action",
+            "description": "Post-action wait: text/gone/app/quiet/timeout_ms",
             "additionalProperties": false,
             "properties": {
               "text": {
-                "type": "string",
-                "description": "Text that must appear"
+                "type": "string"
               },
               "gone": {
-                "type": "string",
-                "description": "Text that must disappear"
+                "type": "string"
               },
               "app": {
-                "type": "string",
-                "description": "Package that must be in front"
+                "type": "string"
               },
               "quiet": {
-                "type": "boolean",
-                "description": "Wait until the screen stops changing"
+                "type": "boolean"
               },
               "timeout_ms": {
                 "type": "number"
@@ -1470,25 +1420,21 @@
     },
     {
       "name": "phone_type_text",
-      "description": "Replace text in a ref, target or focused field. x/y taps first; enter=true submits.",
+      "description": "Type text into ref/target/focused field (x,y taps first; enter=true submits).",
       "parameters": {
         "type": "object",
         "properties": {
           "ref": {
-            "type": "string",
-            "description": "Element ref from the last phone_observe (e.g. e12)"
+            "type": "string"
           },
           "target": {
-            "type": "string",
-            "description": "Visible text of the element"
+            "type": "string"
           },
           "x": {
-            "type": "number",
-            "description": "0..999 from left"
+            "type": "number"
           },
           "y": {
-            "type": "number",
-            "description": "0..999 from top"
+            "type": "number"
           },
           "text": {
             "type": "string"
@@ -1498,24 +1444,20 @@
           },
           "expect": {
             "type": "object",
-            "description": "Wait by code after the action",
+            "description": "Post-action wait: text/gone/app/quiet/timeout_ms",
             "additionalProperties": false,
             "properties": {
               "text": {
-                "type": "string",
-                "description": "Text that must appear"
+                "type": "string"
               },
               "gone": {
-                "type": "string",
-                "description": "Text that must disappear"
+                "type": "string"
               },
               "app": {
-                "type": "string",
-                "description": "Package that must be in front"
+                "type": "string"
               },
               "quiet": {
-                "type": "boolean",
-                "description": "Wait until the screen stops changing"
+                "type": "boolean"
               },
               "timeout_ms": {
                 "type": "number"
@@ -1530,7 +1472,7 @@
     },
     {
       "name": "phone_view",
-      "description": "Observe virtual screen text. semantic sends no images; auto adds a compact image on sparse screens when vision-capable; visual requests an image.",
+      "description": "Observe virtual screen text; auto adds a compact/cropped image only on sparse screens when vision-capable (skips duplicate unchanged frames); visual requests an image.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1550,30 +1492,26 @@
     },
     {
       "name": "phone_wait",
-      "description": "Wait until text appears/disappears, an app is in front, or screen is quiet.",
+      "description": "Wait until text appears/disappears, app is in front, or screen is quiet.",
       "parameters": {
         "type": "object",
         "properties": {
           "expect": {
             "type": "object",
-            "description": "Wait by code after the action",
+            "description": "Post-action wait: text/gone/app/quiet/timeout_ms",
             "additionalProperties": false,
             "properties": {
               "text": {
-                "type": "string",
-                "description": "Text that must appear"
+                "type": "string"
               },
               "gone": {
-                "type": "string",
-                "description": "Text that must disappear"
+                "type": "string"
               },
               "app": {
-                "type": "string",
-                "description": "Package that must be in front"
+                "type": "string"
               },
               "quiet": {
-                "type": "boolean",
-                "description": "Wait until the screen stops changing"
+                "type": "boolean"
               },
               "timeout_ms": {
                 "type": "number"
@@ -1628,7 +1566,7 @@
   "context": [
     {
       "role": "user",
-      "content": "Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\nCurrent working directory: \"<ROOT>/workspace\"."
+      "content": "Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\nCurrent working directory: \"<ROOT>/workspace\".\n\nPhone control: use phone_* tools (phone_launch_app, phone_do_steps, phone_observe/phone_view, phone_collect/phone_find/phone_query/phone_extract). Every app operation runs ONLY on that background virtual display, concurrently with the user's main screen (free cross-app jumps), keeps running while Hoshino itself is in the background, and need no Shizuku, no system_shell and no full-access. Never touch the main screen: do not use system_shell (monkey, am start, input).\nSpeed rules:\n- Batch 2–10+ known actions (up to 20) in ONE phone_do_steps call with expect (text/gone/app/quiet) instead of tap→observe loops. Pass observation_id when available.\n- phone_launch_app and phone_do_steps ALREADY return the updated screen diff and observation_id: do NOT call redundant phone_observe right after them. Emit tool calls directly with no prose between actions.\n- Refs stay valid across reads. Use phone_collect/phone_find/phone_query/phone_extract over manual scroll loops; parallelize independent read calls; prefer text tree over screenshots unless sparse/blind. Call phone_finish when done.\nVirtual display is created only while a phone task runs (not seeing it in dumpsys does NOT mean the feature is missing: just call phone_launch_app). Use phone_annotate to highlight without tapping. If setup is missing, call phone_status and direct the user to 设置 → 设置手机操作 (Never tell the user to install or configure Shizuku). Free execution is default; use phone_handoff only when you lack user secrets (Payment, passwords, captchas and verification codes you do not have).\n\nNo-approval mode is on: act straight through without asking confirmation (incl. cross-app jumps, send/submit/delete/payment/password). Use phone_handoff only if you lack user secrets (e.g. password/OTP)."
     },
     {
       "role": "user",
@@ -1637,9 +1575,9 @@
   ],
   "size": {
     "systemChars": 1095,
-    "toolsChars": 24592,
-    "contextChars": 463,
+    "toolsChars": 21953,
+    "contextChars": 2244,
     "tools": 50,
-    "estimatedTokens": 6538
+    "estimatedTokens": 6323
   }
 }

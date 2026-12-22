@@ -14,6 +14,7 @@ import { providerBaseURL } from './provider-config.js';
 import { installAnthropicCompatFetch, setThirdPartyAnthropicBases } from './anthropic-compat.js';
 import { installStreamGuardFetch } from './stream-guard.js';
 import { installHostedSearchFetch, setHostedSearchRoutes } from './hosted-search.js';
+import { getModelFastConfig, learnedCapabilityCounts, modelFastStats, setModelFastConfig } from './model-fast.js';
 import { buildProviderRoutes, usableProviders } from './routes.js';
 import { installGeminiRedirectGuard } from './gemini-fetch.js';
 import { installReasoningReplayFetch, scopedReasoningStream, setNoCacheControlBases, setReasoningReplayEnabled, replayStats, replayStoreSize } from './reasoning-replay.js';
@@ -27,11 +28,12 @@ export async function apply(ctx: Context): Promise<void> {
     kernel.component('model-profile', 'dialect', 'ModelProfile：模型家族、协议、输出上限与原生思考参数', ['plugins/android-api/model-profile.ts', 'plugins/android-api/routes.ts'], { status: () => ({ models: profiles.size }) }),
     kernel.component('reasoning-replay', 'dialect', '原生思考块原样回放（Gemini 签名、Claude 签名与缓存标记、Responses 加密推理、DeepSeek/GLM/Qwen/Ollama 推理字段）', ['plugins/android-api/reasoning-replay.ts'], { switch: ['reasoningReplay', '原生思考块原样回放', true], status: () => ({ ...replayStats, stored: replayStoreSize() }) }),
     kernel.component('wire-guards', 'dialect', '流式收尾保护、第三方 Messages 兼容、托管搜索', ['plugins/android-api/stream-guard.ts', 'plugins/android-api/anthropic-compat.ts', 'plugins/android-api/hosted-search.ts']),
+    kernel.component('gpt-fast', 'dialect', '全模型协议级快速层（Responses/Chat/Anthropic/Gemini：分步降推理、前缀缓存断点与对齐、国产推理探测学习、视觉分级、400 自动降级）', ['plugins/android-api/model-fast.ts', 'plugins/android-api/hosted-search.ts', 'plugins/android-api/gemini-fetch.ts'], { status: () => ({ config: getModelFastConfig(), ...modelFastStats, learnedCapabilities: learnedCapabilityCounts() }) }),
   ];
   kernel.switches.watch('reasoningReplay', setReasoningReplayEnabled);
   ctx.effect(() => () => { unregister.forEach(f => f()); });
   ctx.on('llm/stream',(options,next) => studioWireStream(!options.sessionId || ctx.get('hoshinoCustomAi')?.profileForSession(options.sessionId)?.encrypted !== false, () => scopedReasoningStream(options, () => {
-    const scope = options.sessionId && !options.purpose ? { provider: options.provider, model: options.model } : undefined;
+    const scope = options.sessionId && !options.purpose ? { provider: options.provider, model: options.model, sessionId: String(options.sessionId) } : undefined;
     // Iteration, not just stream construction, must run in the scope: adapters use lazy async iterators.
     const iterator = scopedWireCapacity(scope, () => next()[Symbol.asyncIterator]());
     return { [Symbol.asyncIterator]() { return {
@@ -40,6 +42,7 @@ export async function apply(ctx: Context): Promise<void> {
     }; } };
   })));
   ctx.provide('androidWireCapacity', lastWireCapacity);
+  ctx.provide('androidGptFast', { stats: () => ({ ...modelFastStats }), config: getModelFastConfig, configure: setModelFastConfig, learned: learnedCapabilityCounts });
   ctx.provide('androidModelProfile', (provider, model) => profiles.get(JSON.stringify([provider, model])));
   let providerFiber: ReturnType<Context['plugin']> | undefined;
   let lastGood: Record<string, object> | undefined;
@@ -70,7 +73,8 @@ export async function apply(ctx: Context): Promise<void> {
     // Outermost: restore native reasoning artefacts before any other wrapper rewrites the body (M3.5 layer 2).
     installReasoningReplayFetch();
     setThirdPartyAnthropicBases(providers.filter(p=>p.type==='anthropic').map(p=>{try{return providerBaseURL(p.type,p.baseURL);}catch{return '';}}));
-    setNoCacheControlBases(providers.filter(p=>p.type==='anthropic').map(p=>{try{return providerBaseURL(p.type,p.baseURL);}catch{return '';}}).filter(b=>{try{return new URL(b).hostname!=='api.anthropic.com';}catch{return false;}}));
+    // 288: third-party Anthropic relays get optimistic cache_control + 400 strip-and-learn inside hostedFetch instead of blanket banning.
+    setNoCacheControlBases([]);
     setHostedSearchRoutes(search, {
       // ChatGPT plan tokens are refreshed by Android; ask for a fresh one after a 401.
       refreshCredential: async route => { const p=providers.find(x=>x.id===route.provider); if(!p) return undefined; const hit=await ctx.androidBridge.call<{value?:string}>('credential',{ref:p.apiKey,fresh:true}); return hit?.value || undefined; },

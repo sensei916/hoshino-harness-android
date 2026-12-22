@@ -26,6 +26,9 @@ internal class VisualDelta private constructor(
             return VisualDelta(w,h,tiles)
         }
     }
+    fun sameAs(previous: VisualDelta?): Boolean =
+        previous != null && width == previous.width && height == previous.height && tiles.contentEquals(previous.tiles)
+
     fun crop(previous: VisualDelta?, elements: List<UiElement>): PxRect? {
         if (previous == null || width != previous.width || height != previous.height) return null
         var x0 = COLS; var y0 = ROWS; var x1 = 0; var y1 = 0

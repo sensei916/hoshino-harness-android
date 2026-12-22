@@ -688,13 +688,13 @@ class AndroidPhoneScreen(
         const val SWIPE_MS = 350L
         const val SWIPE_POINTS = 12
         const val PLACEMENT_WAIT_MS = 1500L
-        const val PLACEMENT_POLL_MS = 150L
+        const val PLACEMENT_POLL_MS = 50L
         const val READBACK_MS = 150L
         const val READBACK_QUIET_MS = 300L
         const val READBACK_CAP_MS = 1_500L
         /** Mika waits up to 1.5 s for the app to read the clipboard before restoring it. */
         const val PASTE_WAIT_MS = 1_500L
-        const val POLL_MS = 50L
+        const val POLL_MS = 20L
         const val FOCUS_WAIT_MS = 120L
         const val TYPE_AT_QUIET_MS = 300L
         const val TYPE_AT_SETTLE_MS = 1_500L

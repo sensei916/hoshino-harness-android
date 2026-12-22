@@ -50,12 +50,17 @@ class PhoneSpeedTest {
     }
 
     @Test fun shotScaleKeepsAspectAndCapsLongSide() {
-        assertEquals(1080 to 1280, ShotScale.target(1080, 1280))
+        assertEquals(800 to 1024, ShotScale.target(800, 1024))
         val (w, h) = ShotScale.target(1440, 3200)
-        assertEquals(1280, h)
-        assertEquals(576, w)
-        assertEquals(1280 to 576, ShotScale.target(3200, 1440))
+        assertEquals(1024, h)
+        assertEquals(461, w)
+        assertEquals(1024 to 461, ShotScale.target(3200, 1440))
         assertEquals(0 to 0, ShotScale.target(0, 0))
+        // GPT 512x512 vision tiling: 1080x2400 -> 461x1024 = 2 tiles (425 tokens) vs 576x1280 = 6 tiles (1105 tokens).
+        val (gw, gh) = ShotScale.target(1080, 2400)
+        assertEquals(461 to 1024, gw to gh)
+        assertEquals(2, ShotScale.gptVisionTiles(gw, gh))
+        assertEquals(6, ShotScale.gptVisionTiles(576, 1280))
     }
 
     private fun note(t: String, hits: Int) = AppKnowledge.Note("howto", t, hits.toLong(), hits)

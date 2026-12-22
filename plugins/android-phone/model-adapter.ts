@@ -34,8 +34,8 @@ export function registerTextPhoneAdapter(ctx: Context) {
   const message = (summary: string, text: string) => createUserMessage({
     source:{kind:'hoshino-phone-adapter',form:'notice',summary},content:[{type:'text',text}],
   });
-  ctx.systemPrompt.context({name:'hoshino-text-phone',order:523,required:false,text:()=>{
-    const agent=ctx.agents.currentInitiator();
+  ctx.systemPrompt.context({name:'hoshino-text-phone',order:523,required:true,text:()=>{
+    const agent=ctx.agents.currentInitiator?.();
     return agent&&structured(agent)?rule:'';
   }});
   ctx.on('llm/stream',(options,next)=>{

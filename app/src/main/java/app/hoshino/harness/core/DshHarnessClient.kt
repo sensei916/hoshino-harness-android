@@ -273,8 +273,16 @@ class DshHarnessClient internal constructor(
                 AppSurface.activity()
                 when(body.getString("action")) {
                     "app_screenshot" -> {
-                        val bitmap=AppSurface.capture();val dir=java.io.File(context.cacheDir,"share").apply{mkdirs()};val file=java.io.File(dir,"tool-screenshot.jpg")
-                        try{file.outputStream().use{bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,it)};AppMedia(context).imageBlock(file,"Hoshino-app-screenshot.jpg")}finally{bitmap.recycle();file.delete()}
+                        val bitmap=AppSurface.capture()
+                        try{
+                            val (w,h)=app.hoshino.harness.phone.ShotScale.target(bitmap.width,bitmap.height)
+                            val scaled=if(w==bitmap.width&&h==bitmap.height) bitmap else android.graphics.Bitmap.createScaledBitmap(bitmap,w,h,true)
+                            try{
+                                val out=java.io.ByteArrayOutputStream()
+                                check(scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG,app.hoshino.harness.phone.ShotScale.QUALITY,out))
+                                AppMedia(context).jpegBlock(out.toByteArray(),"Hoshino-app-screenshot.jpg")
+                            }finally{if(scaled!==bitmap) scaled.recycle()}
+                        }finally{bitmap.recycle()}
                     }
                     "clipboard_read" -> {val cm=context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager;JSONObject().put("text",vault.redact(cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()))}
                     "clipboard_write" -> {copyRedactedPlatformText(context,body.getString("text"));JSONObject().put("written",true)}
