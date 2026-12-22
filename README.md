@@ -1,6 +1,6 @@
 # Hoshino Harness
 
-> **288 测试分支（`0.3.2-m3.6-visible.5`，versionCode 288）** 在完全保留 286/287 无审批（`none`）默认与跨 App 后台虚拟屏自由操作的基础上，将快速层升级为**去名字依赖的全模型协议级适配**：按 Responses / Chat / Anthropic / Gemini 协议与响应观测 + 路由级 400 学习降级触发，自定义中转站任意 `base_url` 与任意模型别名全链路走通；补齐 Anthropic `cache_control` ≤4 断点与机械步 thinking 分档、Gemini `thinkingBudget`/`thinkingLevel` 分档与隐式缓存前缀对齐、OpenAI 兼容国产模型（DeepSeek/Qwen/GLM）探测式推理降档，以及全模型缓存对齐淘汰与 Android 富树 768px 辅助图分级。详见[288 全模型适配说明](docs/all-model-adapt-288.md)、[287 GPT 提速说明](docs/gpt-speed-287.md)与[286 自由控制说明](docs/free-control-286.md)。
+> **289 测试分支（`0.3.2-m3.6-visible.6`，versionCode 289）** 修复 DeepSeek 类模型在多步手机工具调用中恢复思考时缺少 `reasoning_content` 的 400 错误，补齐 Chat 别名的推理字段回放。保留无审批默认和跨应用虚拟屏操作。详见[289 回传修复说明](docs/reasoning-fix-289.md)与[288 全模型适配说明](docs/all-model-adapt-288.md)。
 
 **一部手机就是一台 AI 工作站。** Hoshino 在手机里自带完整的 Linux 与 Agent 内核，AI 能在后台的独立屏幕上替你操作 App，也能直接调用通知、联系人、日历、媒体、系统设置等手机能力。免 root，免电脑，模型和数据都由你自己掌握。
 

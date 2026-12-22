@@ -753,6 +753,20 @@ export function stripLearnedRejectedFields(routeKey: string | undefined, body: a
   return stripped;
 }
 
+// Disabling thinking mid-turn can produce a tool call with no reasoning to replay
+// when a later recovery step re-enables it. Image carriers are still part of that turn.
+function hasThinkingToolChain(messages: any[]): boolean {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m?.role === 'user' && !isPiAiToolImageCarrier(m)) break;
+    if (m?.role === 'assistant' && m.tool_calls?.length && (
+      typeof m.reasoning_content === 'string' || typeof m.reasoning === 'string'
+      || typeof m.thinking === 'string' || m.reasoning_details?.length
+    )) return true;
+  }
+  return false;
+}
+
 function historyShowsChatReasoning(messages: unknown): boolean {
   if (!Array.isArray(messages)) return false;
   return messages.some((m: any) =>
@@ -881,6 +895,7 @@ export function adaptModelReasoning(
   // --- Chat Completions protocol (GPT aliases, DeepSeek, Qwen, GLM, Kimi, OpenRouter, custom relays) ---
   if (!isCleanPhoneContinuation('chat', body)) return noop;
 
+  const keepThinking = hasThinkingToolChain(body.messages);
   const modified: string[] = [];
   let downgradedExplicit = false;
 
@@ -907,7 +922,7 @@ export function adaptModelReasoning(
         if (hasSummary) modelFastStats.summaryStripped++;
         if (currentRank > targetRank) downgradedExplicit = true;
       }
-    } else if (body.reasoning.enabled === true) {
+    } else if (!keepThinking && body.reasoning.enabled === true) {
       body.reasoning = { ...body.reasoning, enabled: false };
       modified.push('reasoning');
       downgradedExplicit = true;
@@ -922,7 +937,7 @@ export function adaptModelReasoning(
         modified.push('thinking');
         downgradedExplicit = true;
         modelFastStats.chatThinkingDowngraded++;
-      } else if (!cap?.rejectedFields.has('thinking_disable')) {
+      } else if (!keepThinking && !cap?.rejectedFields.has('thinking_disable')) {
         body.thinking = { type: 'disabled' };
         modified.push('thinking');
         downgradedExplicit = true;
@@ -940,7 +955,7 @@ export function adaptModelReasoning(
   }
 
   // 4) Explicit `enable_thinking: true` (Qwen / DashScope / SiliconFlow / vLLM / SGLang)
-  if (body.enable_thinking === true && !cap?.rejectedFields.has('enable_thinking')) {
+  if (!keepThinking && body.enable_thinking === true && !cap?.rejectedFields.has('enable_thinking')) {
     body.enable_thinking = false;
     modified.push('enable_thinking');
     downgradedExplicit = true;
@@ -948,7 +963,7 @@ export function adaptModelReasoning(
   }
 
   // 5) Explicit `chat_template_kwargs.enable_thinking: true` (vLLM / SGLang chat-template)
-  if (body.chat_template_kwargs && typeof body.chat_template_kwargs === 'object'
+  if (!keepThinking && body.chat_template_kwargs && typeof body.chat_template_kwargs === 'object'
       && body.chat_template_kwargs.enable_thinking === true && !cap?.rejectedFields.has('chat_template_kwargs')) {
     body.chat_template_kwargs = { ...body.chat_template_kwargs, enable_thinking: false };
     modified.push('chat_template_kwargs');
@@ -980,7 +995,7 @@ export function adaptModelReasoning(
   const hasExplicitReasoningField = Object.hasOwn(body, 'reasoning_effort') || Object.hasOwn(body, 'thinking')
     || Object.hasOwn(body, 'enable_thinking') || Object.hasOwn(body, 'reasoning');
   if (
-    cfg.domesticProbe && !hasExplicitReasoningField
+    cfg.domesticProbe && !keepThinking && !hasExplicitReasoningField
     && (cap?.observedReasoning || historyShowsChatReasoning(body.messages) || hintsDefaultThinkingModel(routeKey, body.model))
   ) {
     const candidate = nextChatProbeCandidate(routeKey, body.model);
@@ -1661,7 +1676,7 @@ export function applyChatCacheKey(
 // Rejection classifiers (400/422 learning downgrade, never stealing auth/quota/context)
 // ============================================================================
 
-const NEVER_STEAL_RE = /context.?length|too many tokens|prompt is too long|quota|insufficient_quota|rate_limit|credit|balance|unauthorized|invalid.?api.?key/i;
+const NEVER_STEAL_RE = /\breasoning_content\b|context.?length|too many tokens|prompt is too long|quota|insufficient_quota|rate_limit|credit|balance|unauthorized|invalid.?api.?key/i;
 
 export function isChainRejection(status: number, text: string): boolean {
   if (status === 404) return true;

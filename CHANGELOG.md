@@ -1,5 +1,9 @@
 # 更新日志
 
+## 0.3.2-m3.6-visible.6（测试版，versionCode 289）
+
+- [修复多步工具调用回传 400](docs/reasoning-fix-289.md)。手机续步保持已有思考链，按工具调用 ID 分别恢复 Chat 别名的 `reasoning_content` 和 `reasoning`，保留原有屏幕树折叠和推理强度分档。
+
 ## 0.3.2-m3.6-visible.5（测试版，versionCode 288）
 
 - **全模型协议级快速层适配（去名字依赖 + 非 GPT 专属提速，详见 [288 全模型适配说明](docs/all-model-adapt-288.md)）**：保持 286/287 自由度与无审批（`none`）默认不变、零修改上游 `@deepseek-ai/dsh`，将快速层从 GPT 名字正则升级为按协议与能力探测/学习驱动：
