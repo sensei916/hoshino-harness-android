@@ -11,7 +11,7 @@ import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment';
 import {join,dirname,relative} from 'node:path';
 import {Configuration,modes,defaults,interpolate,treeStamp,atomic,scopePolicy,withApprovalMode,APPROVAL_MODES,type ApprovalMode,type Data} from './config.js';
 import {stopSummary,exportSession,forgetSessions} from './sessions.js';
-import {approval,policyFor} from './approval.js';
+import {approval,isNoApproval,policyFor} from './approval.js';
 import {fetchPage,search,webUrl} from './web.js';
 import {safePublicPath,checkpoint,restoreCheckpoint,installPlugin,installPluginZip,gitOperation,ensureTools,exportBackup,restoreBackup,selfSnapshot,command} from './operations.js';
 import {marketInvoke,agentQuery,type MarketHooks} from './market.js';
@@ -29,6 +29,8 @@ import {createRequire} from 'node:module';
 import {createScope,type Scope} from '@deepseek-ai/dsh-scope';
 import {sessionToolDeny,modeAllows,inactiveBuiltinPlugins} from './tool-mask.js';
 export interface MobileM2 {config:Configuration;cardAllows:(sessionId:string,tool:string)=>boolean;syncTools(sessionId:string):void;invoke(action:string,args:Data):Promise<any>;approve(action:Data,ask:()=>Promise<{approved:boolean;remember?:boolean}>):Promise<{approved:boolean;remember?:boolean}>;
+ /** 286/m2.9.2: no-approval mode governs this session (own override, else the nearest parent's, else the default). */
+ noApproval(sessionId:string):boolean;
 }
 declare module '@deepseek-ai/cordis'{interface Context{mobileM2:MobileM2}}
 export const name='hoshino-m2';
@@ -191,10 +193,15 @@ export async function apply(ctx:Context){
  await refresh();
  ctx.on('system-prompt/assemble',async(assembly,context,next)=>{
   const sid=ctx.agents.currentInitiator()?.id??(context as Data).hoshinoSessionId??'';const p=config.get('prompts.json');const mode=modeFor(sid);
+  // An unavailable tool is not a writing style. Drop only our known tool manuals; never
+  // strip the user's prompt, a custom role, permissions or the untrusted-content boundary.
+  const plainChat=mode.id==='chat'&&Array.isArray(mode.tools)&&mode.tools.length===0;
+  if(!modeAllows(mode,'bash'))assembly.sections=assembly.sections.filter(s=>s.name!=='tool:bash');
+  if(plainChat)assembly.sections=assembly.sections.filter(s=>s.name!=='hoshino-self-index');
   const variables={date:new Date().toISOString().slice(0,10),time:new Date().toISOString(),workspace,mode:mode.id,model:String((ctx.mobilePolicy.options.get(sid) as Data)?.model??''),device:'Android',language:'zh-CN',memory:'',...p.variables};
   const layers=[{source:'base-custom',...(p.base??{})},{source:'global',...(p.global??{})},...Array.from(workspacePrompts,([source,text])=>({source,operation:'append',text})),{source:'mode:'+mode.id,operation:mode.promptOperation??'append',text:mode.systemPrompt??''},{source:'session',...(p.sessions?.[sid]??{})}];
   for(const layer of layers){if(layer.operation==='replace')assembly.sections=[];if(layer.text)assembly.sections.push({name:'hoshino-'+layer.source,text:interpolate(String(layer.text),variables),interpolate:false});}
-  if(p.injectTools!==false)assembly.sections.push({name:'hoshino-tool-protocol',text:'Call available tools using the model provider native tool-call protocol and declared JSON schemas. Never invent tool results or claim a create, save or change that no result confirmed.',interpolate:false});
+  if(p.injectTools!==false&&!plainChat)assembly.sections.push({name:'hoshino-tool-protocol',text:'Use native tool calls and declared schemas. Report only confirmed changes. A saved file is not delivered until its file card is confirmed.',interpolate:false});
   assembly.variables={cwd:workspace,home:workspace,os:'Android',platform:'android',...assembly.variables,...Object.fromEntries(Object.entries(variables).map(([k,v])=>[k,String(v)]))};
   // A persona/agent text carrying a {{name}} this Android kernel never registers (e.g. {{cwd}} from a desktop preset) must not fail the whole turn: keep it literal.
   const tolerate=(target:Data)=>{if(!target||typeof target!=='object')return;const vars=(target.variables??={}) as Record<string,string>;for(const item of [...(target.sections??[]),...(target.contexts??[])] as Data[]){if(item?.interpolate===false||typeof item?.text!=='string')continue;for(const m of item.text.matchAll(/\{\{([a-z][a-z0-9_]*)\}\}/g))if(!Object.hasOwn(vars,m[1]))vars[m[1]]='{{'+m[1]+'}}';}};
@@ -347,7 +354,7 @@ export async function apply(ctx:Context){
    case 'sync-pull':{const cfg=config.get('build.json');const result=await github('/repos/'+cfg.repository+'/contents/hoshino-config.json');return invoke('import-config',{content:Buffer.from(result.content,'base64').toString('utf8')});}
    case 'bridge':return bridge(String(args.action),args.request??{});
    // ---- approval level and session management; see sessions.ts
-   case 'approval-state':{const sid=String(args.sessionId??'');const policy=config.get('approval.json');const mode=String((ctx.mobilePolicy.options.get(sid) as Data|undefined)?.mode??'standard');return {defaultMode:String(policy.mode??'manual'),sessionMode:sid?policy.scopes?.sessions?.[sid]?.mode??null:null,effective:String((sid?policyFor(ctx,config,sid).policy:scopePolicy(policy,sid,workspace,mode)).mode??'manual'),modes:APPROVAL_MODES};}
+   case 'approval-state':{const sid=String(args.sessionId??'');const policy=config.get('approval.json');const mode=String((ctx.mobilePolicy.options.get(sid) as Data|undefined)?.mode??'standard');return {defaultMode:String(policy.mode??'none'),sessionMode:sid?policy.scopes?.sessions?.[sid]?.mode??null:null,effective:String((sid?policyFor(ctx,config,sid).policy:scopePolicy(policy,sid,workspace,mode)).mode??'none'),modes:APPROVAL_MODES};}
    case 'approval-mode':{
     const sid=typeof args.sessionId==='string'&&args.sessionId?args.sessionId:undefined;const scope=String(args.scope??'session');const mode=args.mode==null?null:String(args.mode) as ApprovalMode;
     let next=config.get('approval.json');
@@ -366,7 +373,7 @@ export async function apply(ctx:Context){
   if(!opts||ctx.get('hoshinoSquadPolicy')?.locked(sid)||!modeAllows(mode,tool)||!ctx.tools.definitions().some(t=>t.name===tool))return false;
   if(tool==='audio_master_switch_profile')return opts.tier!=='read-only' && !opts.planMode && !mode.readOnly;
   return tool==='audio_master_status'||tool==='phone_device_status';
- },approve:(action,ask)=>approval(ctx,config,action,ask)});
+ },approve:(action,ask)=>approval(ctx,config,action,ask),noApproval:(sid:string)=>isNoApproval(ctx,config,sid)});
  const tools:Array<[string,string,Data,string]>=[
   ['self_read','Read a public self file, including source working copy.',{path:{type:'string',required:true}},'read'],
   ['self_write','Write public self configuration, DSL, plugin or source, with checkpoint.',{path:{type:'string',required:true},content:{type:'string',required:true}},'write'],

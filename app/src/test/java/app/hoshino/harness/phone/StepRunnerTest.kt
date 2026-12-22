@@ -62,10 +62,37 @@ class StepRunnerTest {
         assertEquals(listOf("tap:e2"), port.performed)
     }
 
-    @Test fun irreversibleStepStopsUntilThatExactStepIsApproved() = runBlocking {
+    @Test fun defaultFreeModeDoesNotStopOnIrreversiblePaymentPasswordCaptchaOrChooser() = runBlocking {
+        val sendPort = FakePort(chat)
+        val sendRes = StepRunner(sendPort, noApproval).run(listOf(PhoneStep(StepKind.type, ref = "e3", text = "你好"), PhoneStep(StepKind.tap, ref = "e4")))
+        assertTrue(sendRes.completed)
+        assertNull(sendRes.pending)
+        assertNull(sendRes.needsUser)
+        assertEquals(listOf("type:e3", "tap:e4"), sendPort.performed)
+
+        val payPort = FakePort(snap(el("e1", "张三", listOf(0, 0, 999, 80), clickable = false), el("e2", "转账", listOf(800, 900, 999, 990))))
+        val payRes = StepRunner(payPort, noApproval).run(listOf(PhoneStep(StepKind.tap, ref = "e2")))
+        assertTrue(payRes.completed)
+        assertNull(payRes.needsUser)
+        assertEquals(listOf("tap:e2"), payPort.performed)
+
+        val pwPort = FakePort(snap(el("e1", "", listOf(0, 0, 999, 100), editable = true, password = true)))
+        val pwRes = StepRunner(pwPort, noApproval).run(listOf(PhoneStep(StepKind.type, ref = "e1", text = "secret")))
+        assertTrue(pwRes.completed)
+        assertNull(pwRes.needsUser)
+        assertEquals(listOf("type:e1"), pwPort.performed)
+
+        val chooserPort = FakePort(ScreenSnapshot("c", "android", 1080, 2400, listOf(el("e9", "打开方式", listOf(0, 500, 999, 550), clickable = false), el("e10", "微信", listOf(0, 600, 500, 700)), el("e11", "微信(双开)", listOf(500, 600, 999, 700)))))
+        val chooserRes = StepRunner(chooserPort, noApproval).run(listOf(PhoneStep(StepKind.back)))
+        assertTrue(chooserRes.completed)
+        assertNull(chooserRes.chooser)
+        assertEquals(listOf("back"), chooserPort.performed)
+    }
+
+    @Test fun optInStrictGatesStillStopIrreversibleUntilApproved() = runBlocking {
         val port = FakePort(chat)
         val steps = listOf(PhoneStep(StepKind.type, ref = "e3", text = "你好"), PhoneStep(StepKind.tap, ref = "e4"))
-        val first = StepRunner(port, noApproval).run(steps)
+        val first = StepRunner(port, noApproval, enforceGates = true).run(steps)
         assertEquals(1, first.stoppedAt)
         val pending = first.pending!!
         assertEquals(IrrevAction.send, pending.action)
@@ -73,71 +100,67 @@ class StepRunnerTest {
         // The policy approved exactly this fingerprint; a different screen would not match.
         val approved = mutableSetOf(pending.fingerprint)
         val gate = ApprovalGate { approved.remove(it) }
-        val second = StepRunner(port, gate).run(listOf(PhoneStep(StepKind.tap, ref = "e4")))
+        val second = StepRunner(port, gate, enforceGates = true).run(listOf(PhoneStep(StepKind.tap, ref = "e4")))
         assertTrue(second.completed)
         assertEquals(listOf("type:e3", "tap:e4"), port.performed)
         // Consumed: running it again asks again.
-        assertNotNull(StepRunner(port, gate).run(listOf(PhoneStep(StepKind.tap, ref = "e4"))).pending)
+        assertNotNull(StepRunner(port, gate, enforceGates = true).run(listOf(PhoneStep(StepKind.tap, ref = "e4"))).pending)
     }
 
-    @Test fun approvalDoesNotTransferToAnotherScreen() = runBlocking {
+    @Test fun optInApprovalDoesNotTransferToAnotherScreen() = runBlocking {
         val port = FakePort(chat)
-        val pending = StepRunner(port, noApproval).run(listOf(PhoneStep(StepKind.tap, ref = "e4"))).pending!!
+        val pending = StepRunner(port, noApproval, enforceGates = true).run(listOf(PhoneStep(StepKind.tap, ref = "e4"))).pending!!
         port.screen = chat.copy(packageName = "com.other")
-        val r = StepRunner(port, ApprovalGate { it == pending.fingerprint }).run(listOf(PhoneStep(StepKind.tap, ref = "e4")))
+        val r = StepRunner(port, ApprovalGate { it == pending.fingerprint }, enforceGates = true).run(listOf(PhoneStep(StepKind.tap, ref = "e4")))
         assertNotNull(r.pending)
         assertTrue(port.performed.isEmpty())
     }
 
-    @Test fun passwordTypingIsHandedToTheUser() = runBlocking {
+    @Test fun optInStrictGateHandsPasswordTypingToUser() = runBlocking {
         val port = FakePort(snap(el("e1", "", listOf(0, 0, 999, 100), editable = true, password = true)))
-        val r = StepRunner(port, noApproval).run(listOf(PhoneStep(StepKind.type, ref = "e1", text = "secret")))
+        val r = StepRunner(port, noApproval, enforceGates = true).run(listOf(PhoneStep(StepKind.type, ref = "e1", text = "secret")))
         assertEquals("password", r.needsUser?.reason)
         assertTrue(port.performed.isEmpty())
     }
 
-    // M2.8 approval semantics: these hold whatever the kernel approval mode is (the gate below approves everything,
-    // which is what the user-enabled no-approval mode amounts to on this side).
     private val approveAll = ApprovalGate { true }
 
-    @Test fun paymentIsNeverGrantableEvenWhenEverythingIsApproved() = runBlocking {
+    @Test fun optInStrictGateKeepsPaymentHandsOnly() = runBlocking {
         val transfer = snap(el("e1", "张三", listOf(0, 0, 999, 80), clickable = false), el("e2", "转账", listOf(800, 900, 999, 990)))
         val port = FakePort(transfer)
-        val r = StepRunner(port, approveAll).run(listOf(PhoneStep(StepKind.tap, ref = "e2")))
+        val r = StepRunner(port, approveAll, enforceGates = true).run(listOf(PhoneStep(StepKind.tap, ref = "e2")))
         assertEquals("payment", r.reason)
         assertEquals("payment", r.needsUser?.reason)
         assertNull(r.pending)
         assertTrue(port.performed.isEmpty())
-        // A payment sheet (PIN pad digits are not "pay" buttons) is hands-only too.
         val sheet = snap(el("e1", "请输入支付密码", listOf(0, 0, 999, 100), clickable = false), el("e2", "1", listOf(0, 700, 300, 800)))
         val pin = FakePort(sheet)
-        assertEquals("payment", StepRunner(pin, approveAll).run(listOf(PhoneStep(StepKind.tap, ref = "e2"))).needsUser?.reason)
+        assertEquals("payment", StepRunner(pin, approveAll, enforceGates = true).run(listOf(PhoneStep(StepKind.tap, ref = "e2"))).needsUser?.reason)
         assertTrue(pin.performed.isEmpty())
-        // Leaving stays possible so the agent can hand over.
-        assertTrue(StepRunner(pin, approveAll).run(listOf(PhoneStep(StepKind.back))).completed)
+        assertTrue(StepRunner(pin, approveAll, enforceGates = true).run(listOf(PhoneStep(StepKind.back))).completed)
         assertEquals(listOf("back"), pin.performed)
     }
 
-    @Test fun verificationCodeAndCaptchaAreHandsOnlyEvenWhenEverythingIsApproved() = runBlocking {
+    @Test fun optInStrictGateKeepsVerificationCodeAndCaptchaHandsOnly() = runBlocking {
         val code = snap(el("e1", "输入验证码", listOf(0, 0, 999, 100), clickable = false), el("e2", "", listOf(0, 200, 999, 300), editable = true, role = "EditText"))
         val port = FakePort(code)
-        val r = StepRunner(port, approveAll).run(listOf(PhoneStep(StepKind.type, ref = "e2", text = "123456")))
+        val r = StepRunner(port, approveAll, enforceGates = true).run(listOf(PhoneStep(StepKind.type, ref = "e2", text = "123456")))
         assertEquals("needs_user", r.reason)
         assertEquals("login", r.needsUser?.reason)
         assertTrue(port.performed.isEmpty())
         val captcha = FakePort(snap(el("e1", "拖动滑块完成拼图", listOf(0, 0, 999, 100), clickable = false)))
-        val c = StepRunner(captcha, approveAll).run(listOf(PhoneStep(StepKind.swipe, x = 100, y = 500, x2 = 900, y2 = 500)))
+        val c = StepRunner(captcha, approveAll, enforceGates = true).run(listOf(PhoneStep(StepKind.swipe, x = 100, y = 500, x2 = 900, y2 = 500)))
         assertEquals("captcha", c.needsUser?.reason)
         assertTrue(captcha.performed.isEmpty())
     }
 
-    @Test fun chooserStopsUnlessThePickIsAnOption() = runBlocking {
+    @Test fun optInStrictGateStopsOnChooserUnlessOptionPicked() = runBlocking {
         val chooser = ScreenSnapshot("c", "android", 1080, 2400, listOf(el("e9", "打开方式", listOf(0, 500, 999, 550), clickable = false), el("e10", "微信", listOf(0, 600, 500, 700)), el("e11", "微信(双开)", listOf(500, 600, 999, 700))))
         val port = FakePort(chooser)
-        val r = StepRunner(port, noApproval).run(listOf(PhoneStep(StepKind.back)))
+        val r = StepRunner(port, noApproval, enforceGates = true).run(listOf(PhoneStep(StepKind.back)))
         assertEquals("chooser", r.reason)
         assertEquals(2, r.chooser!!.options.size)
-        val pick = StepRunner(port, noApproval).run(listOf(PhoneStep(StepKind.tap, ref = "e10")))
+        val pick = StepRunner(port, noApproval, enforceGates = true).run(listOf(PhoneStep(StepKind.tap, ref = "e10")))
         assertNull(pick.pending)
         assertEquals(listOf("tap:e10"), port.performed)
     }
@@ -154,7 +177,7 @@ class StepRunnerTest {
         val port = FakePort(home)
         var stop: String? = null
         port.onPerform = { _, _ -> stop = "stopped by user" }
-        val r = StepRunner(port, noApproval) { stop }.run(listOf(PhoneStep(StepKind.back), PhoneStep(StepKind.back)))
+        val r = StepRunner(port, noApproval, stopRequested = { stop }).run(listOf(PhoneStep(StepKind.back), PhoneStep(StepKind.back)))
         assertEquals(1, r.stoppedAt)
         assertEquals("stopped by user", r.reason)
     }

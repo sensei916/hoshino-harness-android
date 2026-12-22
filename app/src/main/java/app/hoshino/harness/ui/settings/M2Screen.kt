@@ -55,10 +55,9 @@ fun M2Screen(onBack:()->Unit){
                 HButton("执行 Git 操作",{scope.launch{runCatching{client?.m2Control("git",JSONObject(content))}.onSuccess{status=it?.toString(2).orEmpty()}.onFailure{status=client?.describeFailure(it).orEmpty()}}})
             }
             if(section=="审批"){
-                Text("支持全局、工作区、会话、模式覆盖；规则按顺序匹配。模型失败/超时默认询问。",style=HoshinoTheme.type.caption,color=HoshinoTheme.colors.text2)
-                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("manual" to "手动","rules" to "规则","model" to "模型","auto" to "全自动").forEach{(id,label)->HButton(label,{val json=runCatching{JSONObject(content)}.getOrDefault(JSONObject());json.put("mode",id);content=json.toString(2)},compact=true)}}
-                val json=runCatching{JSONObject(content)}.getOrDefault(JSONObject())
-                Text("高风险动作每次确认，付款和密码由你亲自处理。", color = HoshinoTheme.colors.text2)
+                Text("支持全局、工作区、会话、模式覆盖；默认无审批放行，规则按顺序匹配。模型失败/超时默认询问。",style=HoshinoTheme.type.caption,color=HoshinoTheme.colors.text2)
+                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("none" to "无审批","auto" to "自动","rules" to "规则","model" to "模型","manual" to "手动").forEach{(id,label)->HButton(label,{val json=runCatching{JSONObject(content)}.getOrDefault(JSONObject());json.put("mode",id);content=json.toString(2)},compact=true)}}
+                Text("无审批模式下全部工具与虚拟屏操作直接放行并写审计；随时可停止或手动接管，也可切回手动/规则审批。", color = HoshinoTheme.colors.text2)
             }
             if(section=="源码构建"){
                 Text("填写自己的 owner/repo 和已包含 m2.yml 的分支。Token 仅保存在 Android Keystore，构建签名由仓库 Secrets 提供。",style=HoshinoTheme.type.caption,color=HoshinoTheme.colors.text2)

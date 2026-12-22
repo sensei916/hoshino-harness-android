@@ -5,7 +5,8 @@
 // a single-holder lease table (one task drives the virtual screen at a time), and long-artifact drafts
 // (write to a draft, validate the structure, publish atomically; a cut-off draft keeps its finished chunks).
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile, appendFile, rm, stat, readdir, realpath, lstat } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile, rm, stat, readdir, realpath, lstat, open } from 'node:fs/promises';
+import { constants as FS } from 'node:fs';
 import { dirname, join, relative, resolve, isAbsolute, sep } from 'node:path';
 
 // ------------------------------------------------------------------------------------------------ layers
@@ -265,6 +266,42 @@ export async function artifactTarget(root: string, path: string): Promise<string
 
 const DRAFT_LIMIT = 8 * 1024 * 1024;
 const CHUNK_LIMIT = 512 * 1024;
+// meta.json is replaced atomically and is the sole commit marker. A process kill
+// after content is written but before metadata replacement leaves an uncommitted suffix.
+function committedSize(m: DraftMeta): number {
+  if (!Array.isArray(m.chunks) || m.chunks.length > 256) throw Error('Invalid saved draft index.');
+  let total=0;
+  for (const [i,c] of m.chunks.entries()) {
+    if (c?.seq !== i || !Number.isSafeInteger(c.bytes) || c.bytes < 0 || c.bytes > CHUNK_LIMIT || !/^[a-f0-9]{64}$/i.test(c.sha256)) throw Error('Invalid saved draft chunk.');
+    total+=c.bytes;
+  }
+  if(total>DRAFT_LIMIT)throw Error('Draft exceeds 8 MiB.');
+  return total;
+}
+async function readPrefix(fd: Awaited<ReturnType<typeof open>>, size: number): Promise<Buffer> {
+  const bytes=Buffer.allocUnsafe(size);
+  for(let pos=0;pos<size;){
+    const part=await fd.read(bytes,pos,size-pos,pos);
+    if (!part.bytesRead) throw Error('Saved draft is incomplete; no file was replaced.');
+    pos+=part.bytesRead;
+  }
+  return bytes;
+}
+async function matchesPublished(m:DraftMeta,path:string) {
+  const expected=m.published?.sha256;
+  if(!expected)return false;
+  const size=committedSize(m);
+  const fd=await open(path,FS.O_RDONLY|FS.O_NOFOLLOW|FS.O_NONBLOCK).catch(()=>undefined);
+  if(!fd)return false;
+  try{
+    const before=await fd.stat({bigint:true});
+    if(!before.isFile()||before.nlink!==1n||before.size!==BigInt(size))return false;
+    const bytes=await readPrefix(fd,size);
+    const after=await lstat(path,{bigint:true});
+    return after.isFile()&&before.dev===after.dev&&before.ino===after.ino&&before.size===after.size&&before.ctimeNs===after.ctimeNs&&
+      createHash('sha256').update(bytes).digest('hex')===expected;
+  }catch{return false;}finally{await fd.close();}
+}
 export class Drafts {
   constructor(private readonly root: string) {}
   private readonly mutations = new Map<string, Promise<unknown>>();
@@ -296,30 +333,57 @@ export class Drafts {
     const done = m.chunks.find(c => c.seq === seq);
     if (done) return { meta: m, skipped: true, sameContent: done.sha256 === sha };
     if (seq !== m.chunks.length) throw new Error(`Next chunk is seq ${m.chunks.length}; got ${seq}.`);
-    if (m.chunks.length >= 256 || (await stat(join(this.dir(id), 'content'))).size + bytes > DRAFT_LIMIT) throw new Error('Draft exceeds 8 MiB or 256 chunks; split it into separate files.');
-    await appendFile(join(this.dir(id), 'content'), content);
+    const offset=committedSize(m);
+    if (m.chunks.length >= 256 || offset + bytes > DRAFT_LIMIT) throw new Error('Draft exceeds 8 MiB or 256 chunks; split it into separate files.');
+    const fd=await open(join(this.dir(id),'content'),FS.O_RDWR|FS.O_NOFOLLOW|FS.O_NONBLOCK);
+    try{
+      const st=await fd.stat();
+      if(!st.isFile()||st.nlink!==1||st.size<offset||st.size>DRAFT_LIMIT)throw Error('Invalid or incomplete saved draft; no file was replaced.');
+      // Replace only the uncommitted suffix of this private draft. Never touch the
+      // destination, replay a finished chunk or repeat an already recorded action.
+      if(st.size>offset)await fd.truncate(offset);
+      const chunk=Buffer.from(content,'utf8');
+      for(let pos=0;pos<chunk.length;){
+        const part=await fd.write(chunk,pos,chunk.length-pos,offset+pos);
+        if(!part.bytesWritten)throw Error('Could not save this chunk.');pos+=part.bytesWritten;
+      }
+    }finally{await fd.close();}
     m.chunks.push({ seq, bytes, sha256: sha }); await this.save(m);
     return { meta: m, skipped: false, sameContent: true };
   }
-  async content(id: string) {
-    const file = join(this.dir(id), 'content');
-    if ((await stat(file)).size > DRAFT_LIMIT) throw new Error('Draft exceeds 8 MiB.');
-    return readFile(file, 'utf8');
+  private async verifiedContent(m: DraftMeta) {
+    const size=committedSize(m);
+    const fd=await open(join(this.dir(m.id),'content'),FS.O_RDONLY|FS.O_NOFOLLOW|FS.O_NONBLOCK);
+    try{
+      const st=await fd.stat();
+      if(!st.isFile()||st.nlink!==1||st.size<size||st.size>DRAFT_LIMIT)throw Error('Invalid or incomplete saved draft; no file was replaced.');
+      const bytes=await readPrefix(fd,size);
+      let pos=0;
+      for(const c of m.chunks){
+        if(createHash('sha256').update(bytes.subarray(pos,pos+c.bytes)).digest('hex')!==c.sha256)throw Error('Saved chunk failed its checksum; no file was replaced.');
+        pos+=c.bytes;
+      }
+      return bytes.toString('utf8');
+    }finally{await fd.close();}
   }
-  async validate(id: string) { const m = await this.meta(id); return validateStructure(m.kind, await this.content(id)); }
-  /** Record a side effect done for this artifact (it is reported, never repeated, on continuation). */
-  async effect(id: string, key: string, evidence: string) {
+  async content(id: string) {return this.verifiedContent(await this.meta(id));}
+  async validate(id: string) { const m = await this.meta(id); return validateStructure(m.kind, await this.verifiedContent(m)); }
+  /** Record a side effect in the same serialization domain as chunk publication. */
+  effect(id: string, key: string, evidence: string) {return this.serialize(id, async()=>{
     const m = await this.meta(id);
     if (m.effects.some(e => e.key === key)) return { meta: m, duplicate: true };
     m.effects.push({ key, evidence: evidence.slice(0, 600), at: Date.now() }); await this.save(m);
     return { meta: m, duplicate: false };
-  }
+  });}
   /** Validate, then atomically replace `resolvedTarget`. Nothing is written when validation fails. */
   publish(id: string, resolvedTarget: string, force = false) { return this.serialize(id, () => this.publishFile(id, resolvedTarget, force)); }
   private async publishFile(id: string, resolvedTarget: string, force: boolean) {
     const m = await this.meta(id);
-    if (m.published) return { meta: m, issues: [] as string[], already: true };
-    const text = await this.content(id);
+    if (m.published) {
+      if (!await matchesPublished(m,resolvedTarget)) throw Error('目标文件已被移动或修改，不能用旧记录说它仍是这个版本。没有覆盖任何文件。');
+      return { meta: m, issues: [] as string[], already: true };
+    }
+    const text = await this.verifiedContent(m);
     const issues = validateStructure(m.kind, text);
     if (issues.length && !force) return { meta: m, issues, already: false };
     await atomicWrite(resolvedTarget, text);
@@ -333,10 +397,13 @@ export class Drafts {
     for (const n of names) if (/^[a-f0-9-]{36}$/.test(n)) { try { out.push(await this.meta(n)); } catch { /* half-created draft: skipped from the listing */ } }
     return out.sort((a, b) => b.createdAt - a.createdAt);
   }
-  async discard(id: string) { await stat(this.dir(id)); await rm(this.dir(id), { recursive: true, force: true }); }
+  discard(id: string) {return this.serialize(id,async()=>{ await stat(this.dir(id)); await rm(this.dir(id), { recursive: true, force: true }); });}
   /** What a continuation needs: next seq, a tail to resume from, finished side effects. */
-  async resume(id: string) {
-    const m = await this.meta(id); const text = await this.content(id);
-    return { id, target: m.target, kind: m.kind, nextSeq: m.chunks.length, bytes: Buffer.byteLength(text), tail: text.slice(-600), effectsDone: m.effects.map(e => e.key), published: !!m.published, issues: validateStructure(m.kind, text) };
-  }
+  resume(id: string, resolveTarget?:(path:string)=>Promise<string>) {return this.serialize(id, async()=>{
+    const m = await this.meta(id), text=await this.verifiedContent(m);
+    // Host resolves its own workspace path. An old record alone proves only a past save.
+    const current=m.published && resolveTarget ? await resolveTarget(m.target).then(p=>matchesPublished(m,p),()=>false) : false;
+    return { id, target: m.target, kind: m.kind, nextSeq: m.chunks.length, bytes: Buffer.byteLength(text), tail: text.slice(-600), effectsDone: m.effects.map(e => e.key), published: current,
+      publication: !m.published?'draft':!resolveTarget?'not-checked':current?'current':'changed-or-unavailable', issues: validateStructure(m.kind, text) };
+  });}
 }

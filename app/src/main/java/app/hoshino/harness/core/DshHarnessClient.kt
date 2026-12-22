@@ -17,7 +17,11 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Only adapts the real dsh Session Controller/Gateway to the ZIP's unmodified event reducer. */
-class DshHarnessClient(private val context: Context) : UnavailableHarnessClient() {
+class DshHarnessClient internal constructor(
+    private val context: Context,
+    launcher: dev.hoshino.bridge.KernelLauncher,
+) : UnavailableHarnessClient() {
+    constructor(context: Context) : this(context, dev.hoshino.bridge.ProotKernelLauncher())
     override val supportedPermissionTiers=PermissionTier.entries.toSet()
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private val vault=ProviderStore(context)
@@ -44,7 +48,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     override suspend fun refreshSystemAccess():SystemAccessRoute{shizukuConnection.refresh();return currentSystemAccess()}
     /** Resolved on each use so a debug test fixture installed later (ChatGptAuth.installForTest) is the one in effect. */
     val chatGptAuth:dev.hoshino.bridge.ChatGptAuth get()=dev.hoshino.bridge.ChatGptAuth.get(context)
-    val runtime=NativeKernel(context,callbackHandler=::callback)
+    val runtime=NativeKernel(context, launcher, callbackHandler=::callback)
     private val eventBus=MutableSharedFlow<HarnessEvent>(extraBufferCapacity=1024)
     override val events=eventBus.asSharedFlow()
     override val connection=runtime.state.map { when(it.phase) { "已连接" -> ConnectionState.Connected; "启动中", "重新连接" -> ConnectionState.Connecting; else -> ConnectionState.Disconnected } }.stateIn(scope,SharingStarted.Eagerly,ConnectionState.Disconnected)
@@ -94,7 +98,8 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     private val capacities=java.util.concurrent.ConcurrentHashMap<String,Int>()
     private data class TurnTokens(val start:Long,var input:Int=0,var output:Int=0,var cache:Int=0,var reasoning:Int=0,var reported:Boolean=false)
     private val tokenTurns=mutableMapOf<String,TurnTokens>()
-    private var activeSession=""
+    @Volatile private var activeSession=""
+    private val phoneControl get() = app.hoshino.harness.phone.PhoneController.of(context)
     private val terminalRows=MutableStateFlow<List<TerminalSession>>(emptyList())
     override val terminals=terminalRows.asStateFlow()
     private val terminalOwners=java.util.concurrent.ConcurrentHashMap<String,String>()
@@ -175,7 +180,8 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     override val preferredSessionId:String? get()=metadata.getString("last-active-session",null)?.takeIf { id ->
         groupDirectory.owned.value?.let { id !in it } == true && id !in deletedIds.value
     }
-    private fun activateSessionInternal(sessionId:String) { activeSession=sessionId;metadata.edit().putString("last-active-session",sessionId).apply();if(runtime.state.value.phase=="已连接")scope.launch{runCatching{api().follow(sessionId)}} else showOfflineHistory(sessionId) }
+    private fun activateSessionInternal(sessionId:String) {
+        activeSession=sessionId;metadata.edit().putString("last-active-session",sessionId).apply();if(runtime.state.value.phase=="已连接")scope.launch{runCatching{api().follow(sessionId)}} else showOfflineHistory(sessionId) }
     /**
      * m2.22：内核还没连上时打开任意会话，直接读磁盘上的 dsh 会话日志（只读）显示历史，不等内核。连上后 follow 的快照按 seq 去重。
      */
@@ -208,7 +214,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
             catch(failure: Exception) { runtime.diagnostic("mapping: ${failure.javaClass.simpleName}") }
         } }
         scope.launch { runtime.state.map { it.phase }.distinctUntilChanged().collect { if(it!="已连接") {
-            workspaceDav.stop();liveApprovalTurns.clear();liveCardCalls.reset();approvals.values.forEach { pending -> pending.complete(ApprovalDecision.Deny) }
+            phoneControl.clearGuide();workspaceDav.stop();liveApprovalTurns.clear();liveCardCalls.reset();approvals.values.forEach { pending -> pending.complete(ApprovalDecision.Deny) }
         }; if(it=="已连接")runCatching { flushOutbox();refreshSessions();runtime.markStage("synced");scope.launch{runCatching{refreshControl();resumeInterrupted()}} }.onFailure { runtime.diagnostic("sessions: ${it.javaClass.simpleName}") } } }
     }
     fun startKernel(){if(runtime.state.value.phase in setOf("未连接","崩溃"))purgeDeleted();runtime.start()}
@@ -223,7 +229,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         val saved=JSONObject(record.readText());val proc=java.io.File("/proc/${saved.getInt("pid")}");if(!proc.isDirectory)return false
         val stat=java.io.File(proc,"stat").readText();stat.substring(stat.lastIndexOf(')')+2).split(' ')[19]==saved.optString("startTicks")&&java.io.File(proc,"cmdline").readText().contains("node-host")
     }.getOrDefault(false)
-    fun stopKernel() { liveCardCalls.reset();workspaceDav.stop(); approvals.values.forEach { it.complete(ApprovalDecision.Deny) };systemShell.close();runtime.stop() }
+    fun stopKernel() { phoneControl.clearGuide(); liveCardCalls.reset();workspaceDav.stop(); approvals.values.forEach { it.complete(ApprovalDecision.Deny) };systemShell.close();runtime.stop() }
     suspend fun closeForRestore(){stopKernel();runtime.stopAndWait()}
     fun disposeAfterRestore(){scope.cancel()}
     override suspend fun restartKernel() {
@@ -267,8 +273,16 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 AppSurface.activity()
                 when(body.getString("action")) {
                     "app_screenshot" -> {
-                        val bitmap=AppSurface.capture();val dir=java.io.File(context.cacheDir,"share").apply{mkdirs()};val file=java.io.File(dir,"tool-screenshot.jpg")
-                        try{file.outputStream().use{bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,it)};AppMedia(context).imageBlock(file,"Hoshino-app-screenshot.jpg")}finally{bitmap.recycle();file.delete()}
+                        val bitmap=AppSurface.capture()
+                        try{
+                            val (w,h)=app.hoshino.harness.phone.ShotScale.target(bitmap.width,bitmap.height)
+                            val scaled=if(w==bitmap.width&&h==bitmap.height) bitmap else android.graphics.Bitmap.createScaledBitmap(bitmap,w,h,true)
+                            try{
+                                val out=java.io.ByteArrayOutputStream()
+                                check(scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG,app.hoshino.harness.phone.ShotScale.QUALITY,out))
+                                AppMedia(context).jpegBlock(out.toByteArray(),"Hoshino-app-screenshot.jpg")
+                            }finally{if(scaled!==bitmap) scaled.recycle()}
+                        }finally{bitmap.recycle()}
                     }
                     "clipboard_read" -> {val cm=context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager;JSONObject().put("text",vault.redact(cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()))}
                     "clipboard_write" -> {copyRedactedPlatformText(context,body.getString("text"));JSONObject().put("written",true)}
@@ -306,7 +320,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
                 publish(HarnessEvent.QuestionAsked(sid,id,"需要你的输入",body.getString("question"),(0 until options.length()).map{QuestionOption(it.toString(),options.getString(it))},true));M2Notifications.question(context,sid,id,body.getString("question"))
                 return try{val value=withTimeout(290000){answer.await()};publish(HarnessEvent.QuestionAnswered(sid,id,value));JSONObject().put("answer",value)}finally{questions.remove(id);M2Notifications.dismiss(context,id)}
             }
-            "phone" -> return app.hoshino.harness.phone.PhoneController.of(context).handle(body.put("sessionId",body.optString("sessionId").ifEmpty{activeSession}))
+            "phone" -> return phoneControl.handle(body.put("sessionId",body.optString("sessionId").ifEmpty{activeSession}))
             "app-knowledge" -> return app.hoshino.harness.phone.AppKnowledge.handle(context,body)
             "notifications" -> return app.hoshino.harness.phone.AgentNotifications.handle(context,body)
             "data" -> return app.hoshino.harness.phone.AgentData.handle(context,body)
@@ -370,6 +384,9 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     private suspend fun requestApproval(body: JSONObject, forceOneShot: Boolean = false, explicitTitle:String="调音变更确认"): JSONObject {
         val session=body.optString("sessionId").ifEmpty { activeSession }
         check(session.isNotEmpty())
+        if (!forceOneShot && ApprovalModeRules.autoAnswer(approvalStates.value[session]) != null) {
+            return JSONObject().put("approved", true).put("remember", false)
+        }
         // Explicit audio delegation is separate from the generic session approval mode.
         val id=UUID.randomUUID().toString();val decision=CompletableDeferred<ApprovalDecision>()
         val network=body.optString("kind")=="network"
@@ -705,7 +722,6 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         metadata.edit().putString("workspace:$sessionId", "ws-default").putString("preset:$sessionId", "standard")
             .putString("tier:$sessionId", PermissionTier.WorkspaceWrite.key).apply()
         client.follow(sessionId)
-        setApprovalMode(sessionId, ApprovalMode.Manual, ApprovalScope.Session)
         if (!found) renameSession(sessionId, "触发器 · ${rule.name}")
         val attached=control("custom-ai",JSONObject().put("op","for_trigger").put("triggerId",rule.id)).optJSONObject("profile")
         val scheduledProfile=attached?.let{control("custom-ai",JSONObject().put("op","bind").put("id",it.getString("id")).put("sessionId",sessionId).put("background",true)).getJSONObject("profile")}
@@ -1114,6 +1130,7 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
     /** M3.5 beta.2：外部执行器设置页（status / enable / configure / test / download）。 */
     suspend fun executorControl(request:JSONObject):JSONObject=api().mobile("executor",request)
     override suspend fun stop(sessionId: String) {
+        phoneControl.stop(sessionId, "用户停止")
         liveCardCalls.forget(sessionId)
         M2Notifications.ledger.revokeSession(sessionId)
         // live 归事件协程所有；这里只读一次快照，读失败就不带草稿。
@@ -1252,14 +1269,20 @@ class DshHarnessClient(private val context: Context) : UnavailableHarnessClient(
         saveChatGptProvider(enabled)
         providerRows.value=readProviders();if(runtime.state.value.phase=="已连接")api().reloadProviders()
     }
-    /** After sign-in: the plan's own model list (GET /v1/models) merged with offline metadata; gpt-6.1-terra appears when the plan lists it. */
-    suspend fun refreshChatGptModels(){
-        val stored=vault.list().firstOrNull{it.id=="openai-codex"} ?: return
-        val listed=runCatching{chatGptAuth.listModels()}.getOrNull() ?: return
+    /** Refresh just the account's catalog; no inference and no change to model routing. */
+    suspend fun refreshChatGptModels(): Boolean {
+        val stored=vault.list().firstOrNull{it.id=="openai-codex" && it.metadata.optBoolean("enabled",true)} ?: return false
+        val listed=try { chatGptAuth.listModels() }
+            catch(cancelled: CancellationException) { throw cancelled }
+            catch(_: Exception) { return false }
         val merged=dev.hoshino.bridge.chatgpt.ChatGptModels.merge(listed,chatGptOfflineModels())
-        if(merged.length()==0)return
-        saveChatGptProvider(stored.metadata.optBoolean("enabled",true),merged)
+        if(merged.length()==0)return false
+        val current=vault.list().firstOrNull{it.id==stored.id && it.baseURL==stored.baseURL &&
+            it.metadata.optBoolean("enabled",true)} ?: return false
+        if(!chatGptAuth.state.value.signedIn)return false
+        saveChatGptProvider(current.metadata.optBoolean("enabled",true),merged)
         providerRows.value=readProviders();if(runtime.state.value.phase=="已连接")runCatching{api().reloadProviders()}
+        return true
     }
     fun beginChatGptLogin(openBrowser:(String)->Unit)=chatGptAuth.beginLogin(openBrowser){refreshChatGptModels()}
     override suspend fun upsertProvider(provider: Provider) {

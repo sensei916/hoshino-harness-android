@@ -120,11 +120,13 @@ export function replayFamily(url: string, body: any): ReplayFamily | null {
 }
 
 // ------------------------------------------------------------------------------------------------ capture (responses)
+const chatFields = ['reasoning_content', 'reasoning', 'thinking'] as const;
+type ChatReasoning = Partial<Record<typeof chatFields[number], string>>;
+
 /** Accumulates one reply (stream events or a whole JSON body) and records its artefacts when done. */
 export class ReplyRecorder {
   private text = '';
-  private reasoning = '';
-  private reasoningField: 'reasoning_content' | 'reasoning' | 'thinking' = 'reasoning_content';
+  private reasoning: ChatReasoning = {};
   private tools = new Map<number, { id?: string; extra?: unknown }>();
   private toolIds: string[] = [];
   private thinkingBlocks = new Map<number, any>();
@@ -170,8 +172,8 @@ export class ReplyRecorder {
       if (c?.index !== undefined && c.index !== 0) continue;
       const d = c?.delta ?? c?.message ?? {};
       if (typeof d.content === 'string') this.text += d.content;
-      for (const field of ['reasoning_content', 'reasoning', 'thinking'] as const) {
-        if (typeof d[field] === 'string' && d[field]) { this.reasoning += d[field]; this.reasoningField = field; }
+      for (const field of chatFields) {
+        if (typeof d[field] === 'string') this.reasoning[field] = (this.reasoning[field] ?? '') + d[field];
       }
       const calls = Array.isArray(d.tool_calls) ? d.tool_calls : [];
       calls.forEach((t: any, n: number) => {
@@ -246,10 +248,10 @@ export class ReplyRecorder {
     for (const slot of this.tools.values()) {
       if (slot.id && slot.extra !== undefined) { this.capture(toolKey(f, slot.id) + ':extra', slot.extra); bump(f, 'captured'); }
     }
-    if (this.reasoning && f !== 'gemini') {
-      const value = { field: this.reasoningField, text: this.reasoning };
+    if (Object.keys(this.reasoning).length && f !== 'gemini') {
+      const value = { ...this.reasoning };
       for (const slot of this.tools.values()) if (slot.id) this.capture(toolKey(f, slot.id) + ':reasoning', value);
-      if (this.text.trim()) this.capture(textKey(f, this.text) + ':reasoning', value);
+      if (f !== 'chat' && this.text.trim()) this.capture(textKey(f, this.text) + ':reasoning', value);
       bump(f, 'captured');
     }
   }
@@ -310,11 +312,23 @@ export function restoreReasoning(family: ReplayFamily, body: any, scope = 'fixtu
       const extra = restore(toolKey(family, t.id) + ':extra');
       if (extra !== undefined) { t.extra_content = extra; n++; bump(family, 'restored'); }
     }
-    if (family === 'gemini' || family === 'chat') continue;
-    if (['reasoning_content', 'reasoning', 'thinking'].some(k => typeof m[k] === 'string' && m[k])) continue;
-    const firstTool = Array.isArray(m.tool_calls) ? m.tool_calls.find((t: any) => t?.id)?.id : undefined;
-    const rec: any = (firstTool ? restore(toolKey(family, firstTool) + ':reasoning') : undefined) ?? (contentText(m.content).trim() ? restore(textKey(family, contentText(m.content)) + ':reasoning') : undefined);
-    if (rec?.text) { m[rec.field] = rec.text; n++; bump(family, 'restored'); }
+    if (family === 'gemini') continue;
+    // Unknown Chat aliases may require replay too. Only match actual tool IDs,
+    // never infer an alias's dialect or a tool turn's reasoning from visible text.
+    let rec: ChatReasoning | undefined;
+    if (Array.isArray(m.tool_calls) && m.tool_calls.length) {
+      for (const t of m.tool_calls) {
+        if (t?.id) rec = restore(toolKey(family, t.id) + ':reasoning') as ChatReasoning | undefined;
+        if (rec) break;
+      }
+    } else if (family !== 'chat' && contentText(m.content).trim()) {
+      rec = restore(textKey(family, contentText(m.content)) + ':reasoning') as ChatReasoning | undefined;
+    }
+    if (!rec) continue;
+    for (const field of chatFields) {
+      if (rec[field] === undefined || (m[field] != null && (m[field] !== '' || rec[field] === ''))) continue;
+      m[field] = rec[field]; n++; bump(family, 'restored');
+    }
   }
   return n;
 }

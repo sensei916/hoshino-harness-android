@@ -1,3 +1,4 @@
+import { FileFacts } from './file-facts.js';
 import type { ModelProfile } from '../android-api/model-profile.js';
 import type { RequestMessage, StreamChunk, ToolSchema } from '@deepseek-ai/dsh-llm';
 
@@ -8,7 +9,8 @@ const groups = {
   development: [...shared,...builder,'ls','grep','glob'],
   design: [...shared,...builder,'ls'],
   browser: [...shared,'web_search','web_fetch','browser_session','web_render','read_image','deliver_file'],
-  device: [...shared,'phone_status','phone_observe','phone_do_steps','phone_launch_app','phone_view','phone_tap','m3_workflow_run','m3_workflows','phone_query','phone_handoff','mcp_servers'],
+  // 287: include complete phone read/finish set in initial snapshot so GPT never wastes a discover_tools round-trip + cache bust mid-task.
+  device: [...shared,'phone_status','phone_list_apps','phone_launch_app','phone_observe','phone_view','phone_do_steps','phone_tap','phone_query','phone_extract','phone_find','phone_collect','phone_annotate','phone_handoff','phone_finish','m3_workflow_run','m3_workflows','mcp_servers'],
 } as const;
 export type TaskMode = keyof typeof groups;
 /** Deliberately narrow: request to make/edit a visual web deliverable, not just mention HTML. */
@@ -21,11 +23,17 @@ export function visualBuild(text: string): boolean {
     && /html|svg|前端|动[画效]|插画|可视化|视觉|布局|\b(?:canvas|animation|illustration|layout|visual|render)\b/i.test(t);
 }
 export const VISUAL_BUILD_NOTE = 'For this visual web deliverable: create a coherent, complete first version, then use inspect_render on the actual workspace file at phone and desktop widths (responsive=true, vision=true if the model supports images, deliver_preview=false). Look at the rendered composition, not only structural success: subject silhouette, proportions, visual hierarchy, legibility, contrast and page fit. Address concrete issues before delivering the final file. For motion also check timing and playback separately if implemented; the offline snapshot disables scripts and is not a playback test. For detailed assets use a local Python or Node build script where permitted, or write and validate sections with artifact. Resume from the saved draft rather than simplifying the design to fit one response. Do not claim a preview or runtime check you did not complete. Respect user constraints and existing permissions.';
-export function taskMode(text: string): TaskMode {
+/** Real-world Android app/UI operation cues (Chinese & English) without hijacking web/repo/file prompts. */
+const PHONE_TASK_RE = /虚拟屏|玩机|手机|应用权限|自动化|工作流|\b(?:phone|android|mcp|automate|workflow)\b|(?:打开|启动|切到|切换到|进入|去|用|在)\s*(?:微信|QQ|抖音|淘宝|支付宝|小红书|微博|B站|哔哩哔哩|美团|饿了么|京东|拼多多|钉钉|飞书|高德|百度地图|网易云|知乎|快手|豆瓣|咸鱼|闲鱼|携程|12306|设置|相册|短信|电话|日历|闹钟|时钟|通讯录|应用|App\b)|(?:发微信|发短信|发消息|回消息|打电话|点外卖|刷视频|截屏|截图|点一下|点击屏幕|滑动屏幕|打开\s*[A-Za-z0-9\u4e00-\u9fa5]{1,12}\s*(?:app|应用))|\b(?:open|launch)\s+(?:wechat|tiktok|douyin|taobao|alipay|settings|app)\b/i;
+
+export function taskMode(text: string, previous?: TaskMode): TaskMode {
   if (visualBuild(text)) return 'design';
-  if (/虚拟屏|玩机|手机|应用权限|自动化|工作流|\b(?:phone|android|mcp|automate|workflow)\b/i.test(text)) return 'device';
+  if (PHONE_TASK_RE.test(text)) return 'device';
   if (/svg|html|前端|绘图|图形|\b(?:css|render|canvas)\b/i.test(text)) return 'design';
   if (/仓库|代码|测试|重构|构建|修复|\b(?:repository|build|debug|patch|tests?|refactor)\b/i.test(text)) return 'development';
+  // 287: in an active device/phone session, short follow-ups ("搜索张三", "点第二个", "发给他") stay in device mode
+  // so tool declarations stay cache-stable and hosted web_search stays bypassed unless the user explicitly pivots to web.
+  if (previous === 'device' && !/网页|网站|浏览器|\b(?:browser|browse|website|url|https?:)\b/i.test(text)) return 'device';
   if (/网页|网站|搜索|浏览器|\b(?:search|browser|browse|website)\b/i.test(text)) return 'browser';
   return 'general';
 }
@@ -104,6 +112,7 @@ export function receiptSummary(messages: readonly RequestMessage[]): string | un
   if (!steps.length) return;
   let success = 0, failed = 0, uncertain = 0;
   const files = new Set<string>();
+  const facts = new FileFacts();
   for (const { call, receipt, ambiguous } of steps) {
     if (!receipt || ambiguous) { uncertain++; continue; }
     const blocks = receipt.content.flatMap(b => b.type === 'text' ? [b.text] : []);
@@ -127,9 +136,11 @@ export function receiptSummary(messages: readonly RequestMessage[]): string | un
         } else unknownCommand = true;
       } catch { unknownCommand = true; }
     }
-    if (receipt.isError || value.ok === false || value.success === false || exits.some(code => code !== 0)) { failed++; continue; }
+    if (receipt.isError || value.ok === false || value.success === false || exits.some(code => code !== 0) ||
+        (call.name === 'artifact' && value.published === false) || (call.name === 'deliver_file' && value.delivered === false)) { failed++; continue; }
     if (unknownCommand || value.completed === false || !text.trim() || /未确认|未执行|已中断|取消|interrupted|cancelled|^\s*Error:/im.test(text)) { uncertain++; continue; }
     success++;
+    facts.observe(call.name, call.arguments, value);
     // Don't infer a file change from model-written arguments or from a dry run.
     if (call.name === 'apply_patch' && value.ok === true && typeof value.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(value.sha256)
         && typeof value.file_path === 'string') {
@@ -142,13 +153,17 @@ export function receiptSummary(messages: readonly RequestMessage[]): string | un
   }
   const english = prefersEnglish(messages);
   const names = [...files].slice(0, 4).map(file => '\x60' + file + '\x60').join(english ? ', ' : '、');
-  if (english) return ['The model did not give a final explanation.',
-    success ? `${success} tool step(s) returned without reporting an error.` : '',
+  const specific = facts.lines(english);
+  if (names) specific.push(english ? `Files updated: ${names}.` : `已修改 ${names}。`);
+  // Lead with what the person can actually use. Only fall back to step counts
+  // when there is no concrete file evidence. Error and uncertain counts stay visible.
+  if (english) return [...specific,
+    !specific.length && success ? `${success} ${success === 1 ? 'step returned' : 'steps returned'} without an error.` : '',
     failed ? `${failed} failed.` : '', uncertain ? `${uncertain} could not be confirmed.` : '',
-    names ? `Files updated: ${names}.` : '', 'This does not confirm that the overall task is complete.'].filter(Boolean).join(' ');
-  return ['模型没有给出最终说明。', success ? `${success} 个工具步骤返回且未报错。` : '', failed ? `${failed} 步失败。` : '',
-    uncertain ? `${uncertain} 步尚未确认。` : '', names ? `补丁回执确认更新了 ${names}。` : '',
-    '这些回执不代表整个任务已完成。'].filter(Boolean).join('');
+    'The model stopped without a final answer; this does not confirm that the overall task is complete.'].filter(Boolean).join(' ');
+  return [...specific, !specific.length && success ? `有 ${success} 步没报错。` : '', failed ? `${failed} 步失败。` : '',
+    uncertain ? `${uncertain} 步尚未确认。` : '', '模型没给最后的答复，不能据此说整件事已经做完了。'].filter(Boolean).join('');
+
 }
 
 type Finish = Extract<StreamChunk, { type: 'finish' }>;

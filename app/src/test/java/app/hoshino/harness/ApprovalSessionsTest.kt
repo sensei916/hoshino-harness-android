@@ -26,21 +26,22 @@ import java.io.File
 import java.nio.file.Files
 
 class ApprovalModeTest {
-    @Test fun defaultStaysManualAndKeysMatchPlugin() {
-        assertEquals(ApprovalMode.Manual, ApprovalMode.Default)
-        assertEquals(ApprovalMode.Manual, ApprovalState().effective)
+    @Test fun defaultIsNoneAndKeysMatchPlugin() {
+        assertEquals(ApprovalMode.None, ApprovalMode.Default)
+        assertEquals(ApprovalMode.None, ApprovalState().effective)
+        assertTrue(ApprovalState().noApproval)
         // Same keys as plugins/hoshino-m2/config.ts APPROVAL_MODES.
-        assertEquals(listOf("manual", "rules", "model", "auto"), ApprovalMode.entries.map { it.key })
-        assertNull(ApprovalMode.of("none"))
+        assertEquals(listOf("manual", "rules", "model", "auto", "none"), ApprovalMode.entries.map { it.key })
+        assertEquals(ApprovalMode.None, ApprovalMode.of("none"))
         assertNull(ApprovalMode.of("yolo"))
     }
 
     @Test fun switchingPerSessionDefaultAndBackToDefault() {
         val book = ApprovalBook()
-        assertEquals(ApprovalMode.Manual, book.state("a").effective)
+        assertEquals(ApprovalMode.None, book.state("a").effective)
         val a = book.set("a", ApprovalMode.Auto, ApprovalScope.Session)
-        assertEquals(ApprovalMode.Auto, a.effective); assertEquals(ApprovalMode.Manual, a.defaultMode); assertFalse(a.followsDefault)
-        assertEquals(ApprovalMode.Manual, book.state("b").effective)
+        assertEquals(ApprovalMode.Auto, a.effective); assertEquals(ApprovalMode.None, a.defaultMode); assertFalse(a.followsDefault)
+        assertEquals(ApprovalMode.None, book.state("b").effective)
         // Global default: sessions without an override follow it; the session setting it drops its override.
         val b = book.set("b", ApprovalMode.Auto, ApprovalScope.Default)
         assertEquals(ApprovalMode.Auto, b.effective); assertTrue(b.followsDefault)
@@ -51,12 +52,13 @@ class ApprovalModeTest {
         assertTrue(book.state("a").followsDefault)
         // Optimistic local preview agrees with the book.
         val preview = ApprovalModeRules.apply(ApprovalState(), ApprovalMode.Auto, ApprovalScope.Session)
-        assertEquals(ApprovalMode.Auto, preview.effective); assertEquals(ApprovalMode.Manual, preview.defaultMode)
+        assertEquals(ApprovalMode.Auto, preview.effective); assertEquals(ApprovalMode.None, preview.defaultMode)
         assertEquals(ApprovalMode.Rules, ApprovalModeRules.apply(preview.copy(defaultMode = ApprovalMode.Rules), ApprovalMode.Manual, ApprovalScope.FollowDefault).effective)
     }
 
-    @Test fun systemLimitsSaySensitiveActionsNeedTheUser() {
-        assertTrue(ApprovalModeRules.SYSTEM_LIMITS.contains("确认"))
+    @Test fun systemLimitsExplainFreeModeAndAndroidSystemPrompts() {
+        assertTrue(ApprovalModeRules.SYSTEM_LIMITS.contains("无审批"))
+        assertTrue(ApprovalModeRules.SYSTEM_LIMITS.contains("停止"))
         assertTrue(ApprovalModeRules.SYSTEM_LIMITS.contains("亲自"))
     }
 }

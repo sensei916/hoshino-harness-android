@@ -287,9 +287,17 @@ object PhoneCapsule {
             // 硬件画布上 clipPath 与 outline 的边缘采样不同，两层叠出锯齿 / 毛边。现在只有软件画布（截图、无硬件加速）才补裁一次。
             private val clip = android.graphics.Path()
             override fun dispatchDraw(canvas: android.graphics.Canvas) {
-                if (canvas.isHardwareAccelerated) { super.dispatchDraw(canvas); return }
+                if (canvas.isHardwareAccelerated) { super.dispatchDraw(canvas); drawGuide(canvas); return }
                 clip.reset(); clip.addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), screenCorner, screenCorner, android.graphics.Path.Direction.CW)
-                val save = canvas.save(); canvas.clipPath(clip); super.dispatchDraw(canvas); canvas.restoreToCount(save)
+                val save = canvas.save(); canvas.clipPath(clip); super.dispatchDraw(canvas); drawGuide(canvas); canvas.restoreToCount(save)
+            }
+            private val track = CursorTrack()
+            private fun drawGuide(canvas: android.graphics.Canvas) {
+                val d = controller.display.value ?: return
+                val mark = controller.guide.value ?: return
+                if (mark.draw(canvas,d,PreviewTransform(d.width,d.height,width,height),resources.displayMetrics.density,track)) {
+                    postInvalidateOnAnimation()
+                }
             }
         }.apply {
             background = GradientDrawable().apply { cornerRadius = screenCorner; setColor(0xFF0B0B0C.toInt()) }
@@ -646,6 +654,7 @@ object PhoneCapsule {
             installDrag()
             installPanelDrag()
             installPreviewTouch()
+            scope.launch { controller.guide.collect { previewBox.invalidate() } }
             installStage()
             fallbackView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyFallbackMatrix() }
             liveView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {

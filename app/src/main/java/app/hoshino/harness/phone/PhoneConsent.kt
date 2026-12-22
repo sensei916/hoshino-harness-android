@@ -27,6 +27,8 @@ data class PhoneConsentState(
     val allowSelf: Boolean = false,
     /** Show the capsule even when no task runs (double-tap sends the current screen: CU5). Not a system change. */
     val capsuleAlways: Boolean = false,
+    /** Free virtual-screen operation is enabled by default (286); kept for persisted settings compatibility. */
+    val visibleControl: Boolean = true,
 )
 
 class PhoneConsent private constructor(private val context: Context) {
@@ -41,6 +43,7 @@ class PhoneConsent private constructor(private val context: Context) {
     fun allowsBatteryExemption() = _state.value.confirmed && _state.value.batteryExemption
 
     private fun load() = PhoneConsentState(
+        visibleControl = prefs.getBoolean("visibleControl", true),
         confirmed = prefs.getBoolean("confirmed", false),
         enableAccessibility = prefs.getBoolean("enableAccessibility", false),
         writeSecureSettings = prefs.getBoolean("writeSecureSettings", false),
@@ -53,7 +56,7 @@ class PhoneConsent private constructor(private val context: Context) {
     @Synchronized
     fun save(s: PhoneConsentState) {
         val v = s.copy(autoWirelessDebugging = false)
-        prefs.edit().putBoolean("confirmed", v.confirmed).putBoolean("enableAccessibility", v.enableAccessibility)
+        prefs.edit().putBoolean("visibleControl", v.visibleControl).putBoolean("confirmed", v.confirmed).putBoolean("enableAccessibility", v.enableAccessibility)
             .putBoolean("writeSecureSettings", v.writeSecureSettings).putBoolean("batteryExemption", v.batteryExemption)
             .remove("autoWirelessDebugging").putBoolean("muteAgentApps", v.muteAgentApps)
             .putBoolean("allowSelf", v.allowSelf).putBoolean("capsuleAlways", v.capsuleAlways).commit()

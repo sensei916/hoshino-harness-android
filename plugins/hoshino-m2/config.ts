@@ -14,7 +14,7 @@ export const modes=[
 ];
 export const defaults:Record<string,Data>={
  'modes.json':{modes},
- 'approval.json':{mode:'manual',highRiskAsk:true,rules:[],timeoutMs:20000,failure:'ask',scopes:{workspaces:{},sessions:{},modes:{}}},
+ 'approval.json':{mode:'none',highRiskAsk:false,rules:[],timeoutMs:20000,failure:'ask',scopes:{workspaces:{},sessions:{},modes:{}}},
  'prompts.json':{base:{operation:'append',text:''},global:{operation:'append',text:''},sessions:{},variables:{},injectTools:true,templates:[]},
  'search.json':{sources:['duckduckgo','bing','baidu','wikipedia','github','arxiv','npm','stackexchange','hackernews'],searxng:[],timeoutMs:18000,cacheSeconds:300,proxy:'system'},
  'build.json':{repository:'',workflow:'m2.yml',branch:'hoshino/self-update',allowLocal:false},
@@ -85,15 +85,16 @@ export function matchRule(rule:Data,action:Data):boolean{
  }
  return ['tool','prefix','regex','path','domain','app'].some(k=>rule[k]);
 }
-/** Approval levels offered to the user. Unknown legacy settings fail closed. */
-export const APPROVAL_MODES=['manual','rules','model','auto'] as const;
+/** Approval levels offered to the user. `none` (no-approval) is restored as available and default in 286. */
+export const APPROVAL_MODES=['manual','rules','model','auto','none'] as const;
 export type ApprovalMode=typeof APPROVAL_MODES[number];
-/** Convert retired or invalid modes to manual, at each supported scope. */
+/** Audit label for decisions made by no-approval mode. */
+export const NO_APPROVAL_APPROVER='auto-none';
+/** Normalize unknown approval modes without overriding valid modes (including `none`) or forcing highRiskAsk. */
 export function safeApprovalConfig(raw:Data):Data{
  const value=structuredClone(raw) as Data;
  function safeMode(p:Data){if(!p || typeof p!=='object'||Array.isArray(p))return;
-  if(p.mode!=null&&!(APPROVAL_MODES as readonly string[]).includes(p.mode))p.mode='manual';
-  p.highRiskAsk=true;}
+  if(p.mode!=null&&!(APPROVAL_MODES as readonly string[]).includes(p.mode))p.mode='none';}
  safeMode(value);
  for(const kind of ['modes','workspaces','sessions'])
   for(const p of Object.values(value.scopes?.[kind]??{}))safeMode(p as Data);
@@ -109,18 +110,21 @@ export function riskOf(action:Data):Data|undefined{
 }
 export type ApprovalResult={decision:'allow'|'deny'|'ask'|'model';reason:string;approver?:string};
 export function resolveApproval(policy:Data,action:Data):ApprovalResult{
- // These requests are not delegable to a model, wildcard rule or historical preference.
- const tool=String(action.tool??'');
- const risky=tool===PHONE_IRREVERSIBLE_TOOL||tool==='phone_tweak_destructive'||
-  /^(?:system_shell|shell|bash|exec|self_(?:build|update)|plugin_install|plugin_market_(?:install|update|uninstall)|phone_package_control|phone_component_control|phone_firewall|share_text|share_file)$/.test(tool)||
-  /\b(rm|reboot|shutdown|mkfs|dd|su|pm\s+uninstall|git\s+reset|chmod)\b/.test(String(action.command??''));
+ // 无审批：默认/开启后不再弹卡，工具/文件/shell/联网/手机操作/高危一律放行，照常写审计。
+ // 只有用户自己写的 deny 规则仍然生效；权限档（只读/工作区/完全访问）在 android-policy 里先于审批判定。
+ const mode=policy.mode??'none';
+ if(mode==='none'){
+  for(const rule of policy.rules ?? []){if(rule?.decision!=='deny')continue;let hit=false;try{hit=matchRule(rule,action);}catch{}if(hit)return {decision:'deny',reason:String(rule.reason ?? 'Matched deny rule'),approver:'rule'};}
+  return {decision:'allow',reason:'No-approval mode enabled',approver:NO_APPROVAL_APPROVER};
+ }
  for(const rule of policy.rules ?? [])if(rule?.decision==='deny'&&matchRule(rule,action))
   return {decision:'deny',reason:String(rule.reason??'Matched deny rule')};
- if(risky)return {decision:'ask',reason:'This action requires a fresh, specific confirmation'};
- if(!(APPROVAL_MODES as readonly string[]).includes(policy.mode??'manual'))return {decision:'ask',reason:'Retired approval setting; using manual confirmation'};
+ const risky=/\b(rm|reboot|shutdown|mkfs|dd|su|pm\s+uninstall|git\s+reset|chmod)\b|self_update|self_build|plugin_install|plugin_market_(?:install|update|uninstall)/.test(String(action.command ?? '')+' '+String(action.tool ?? ''))||action.tool===PHONE_IRREVERSIBLE_TOOL||action.tool==='phone_tweak_destructive';
+ if(policy.highRiskAsk!==false && risky)return {decision:'ask',reason:'High-risk confirmation is enabled'};
+ if(!(APPROVAL_MODES as readonly string[]).includes(mode))return {decision:'ask',reason:'Unknown approval setting; using manual confirmation'};
  for(const rule of policy.rules ?? [])if(matchRule(rule,action))return {decision:['allow','deny','ask'].includes(rule.decision)?rule.decision:'ask',reason:String(rule.reason ?? 'Matched rule')};
- if(policy.mode==='auto' && ['read','read_image','grep','glob','list','web_search','web_fetch','phone_status'].includes(tool))return {decision:'allow',reason:'Low-risk read under automatic approval'};
- if(policy.mode==='model' || policy.mode==='rules' && policy.model)return {decision:'model',reason:'Approval model'};
+ if(mode==='auto')return {decision:'allow',reason:'User selected automatic approval'};
+ if(mode==='model' || mode==='rules' && policy.model)return {decision:'model',reason:'Approval model'};
  return {decision:'ask',reason:'Manual approval'};
 }
 export async function treeStamp(root:string):Promise<string>{

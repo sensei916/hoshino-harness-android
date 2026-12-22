@@ -136,7 +136,7 @@ for await (const line of createInterface({input:process.stdin})) {
   assert.equal(runs[0]?.state, 'completed', JSON.stringify(runs));
   assert.deepEqual(phoneCalls.map(call => call.action), ['observe','query']);
   assert.equal(phoneCalls[1].text,'com.fixture.example');
-  assert.ok(approvals.some(tool => tool === 'phone_observe' || tool === 'phone_query'), JSON.stringify(approvals));
+  assert.equal(approvals.length, 0, '286 default no-approval mode should not prompt Android approval cards: ' + JSON.stringify(approvals));
 
   const exported = await control('workflows', {op:'yaml',id:'from-test'});
   assert.match(exported.text,/^id: from-test/m);

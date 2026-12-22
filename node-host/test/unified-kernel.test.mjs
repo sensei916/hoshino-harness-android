@@ -60,7 +60,7 @@ test('receipt only counts current turn facts and does not treat a nonzero exit a
     receipt('1', updated), receipt('2', '{"exitCode":2}'), receipt('3', '{"completed":false}'),
     receipt('unmatched', '{"ok":true}'),
   ]);
-  assert.match(result, /1 tool step\(s\) returned without reporting an error. 1 failed. 1 could not be confirmed./);
+  assert.match(result, /1 failed\. 1 could not be confirmed\./);
   assert.match(result, /Files updated: \`test.ts\`/);
   assert.match(result, /does not confirm that the overall task is complete/);
   assert.equal(receiptSummary([receipt('old', 'done'), msg('user', 'Present results')]), undefined);
@@ -252,5 +252,5 @@ test('tool IDs reused across model requests in the same turn get separate receip
   assert.match(receiptSummary([
     { role: 'user', content: [{ type: 'text', text: '跑测试' }] },
     call, result('{"exitCode":0}'), call, result('{"exitCode":5}'),
-  ]), /1 个工具步骤返回且未报错。1 步失败。/);
+  ]), /有 1 步没报错。1 步失败。/);
 });

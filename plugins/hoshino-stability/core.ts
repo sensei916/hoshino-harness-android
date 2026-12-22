@@ -16,6 +16,19 @@ export type StabilitySettings = {
   breaker: { enabled: boolean; failures: number; cooldownMs: number };
   repair: { enabled: boolean };
   completion: { repairWithModel: boolean };
+  gptFast: {
+    enabled: boolean;
+    stepEffort: 'low' | 'medium';
+    responsesChain: boolean;
+    lowDetailWithTree: boolean;
+    chatCacheKey: boolean;
+    foldPhoneHistory: boolean;
+    anthropicCache: boolean;
+    anthropicThinking: boolean;
+    geminiThinking: boolean;
+    geminiCacheAlign: boolean;
+    domesticProbe: boolean;
+  };
 };
 export const DEFAULT_STABILITY: StabilitySettings = {
   // 合并连续同角色只在要求严格交替的厂商（auto = Gemini 系或被 400 学习到）上做：其余厂商原样接受，合并会改变前缀缓存。
@@ -42,6 +55,19 @@ export const DEFAULT_STABILITY: StabilitySettings = {
   breaker: { enabled: true, failures: 3, cooldownMs: 120_000 },
   repair: { enabled: true },
   completion: { repairWithModel: false },
+  gptFast: {
+    enabled: true,
+    stepEffort: 'low',
+    responsesChain: true,
+    lowDetailWithTree: true,
+    chatCacheKey: true,
+    foldPhoneHistory: true,
+    anthropicCache: true,
+    anthropicThinking: true,
+    geminiThinking: true,
+    geminiCacheAlign: true,
+    domesticProbe: true,
+  },
 };
 
 /** 深合并（只认默认值里有的键，类型不符回落默认），并夹紧数值。 */
@@ -64,6 +90,7 @@ export function clampSettings(s: StabilitySettings): StabilitySettings {
   s.watchdog.rules = s.watchdog.rules.filter(r => r && typeof r.pattern === 'string' && safeRegex(r.pattern) && Number.isFinite(r.ms)).map(r => ({ pattern: r.pattern, ms: Math.max(1_000, Math.min(3_600_000, Math.round(r.ms))) }));
   s.profile.textOnlyModels = s.profile.textOnlyModels.filter(p => typeof p === 'string' && safeRegex(p));
   s.profile.noTemperatureModels = s.profile.noTemperatureModels.filter(p => typeof p === 'string' && safeRegex(p));
+  if (s.gptFast.stepEffort !== 'low' && s.gptFast.stepEffort !== 'medium') s.gptFast.stepEffort = 'low';
   return s;
 }
 export function safeRegex(p: string): RegExp | null { try { return new RegExp(p, 'i'); } catch { return null; } }
@@ -110,10 +137,32 @@ export function guardTranscript<T extends Msg>(input: readonly T[], exclude: Rea
   }
   // 2) 工具调用配对：每个 tool-call 后紧跟它的结果；缺的补「已中断」，多的（孤儿结果）移除，被隔开的结果挪回来。
   // 同一个 id 可能在不同轮次重复出现（部分中转站固定返回 call_0 之类），所以按位置找「这条调用之后第一条未用过的同 id 结果」。
-  const resultsOf = new Map<string, number[]>();
-  cleaned.forEach((m, i) => { if (m.role === 'tool' && m.toolCallId) { const list = resultsOf.get(m.toolCallId) ?? []; list.push(i); resultsOf.set(m.toolCallId, list); } });
+  // Index pairing once. Older conversations often reuse call_0; searching the
+  // full transcript for each tool call made request assembly quadratic on a phone.
+  const resultsOf = new Map<string, { at: number[]; cursor: number }>();
+  const nextAssistant = new Int32Array(cleaned.length);
+  let boundary = cleaned.length;
+  for (let i = cleaned.length - 1; i >= 0; i--) {
+    nextAssistant[i] = boundary;
+    if (cleaned[i]!.role === 'assistant') boundary = i;
+  }
+  cleaned.forEach((m, i) => {
+    if (m.role !== 'tool' || !m.toolCallId) return;
+    let queue = resultsOf.get(m.toolCallId);
+    if (!queue) resultsOf.set(m.toolCallId, queue = { at: [], cursor: 0 });
+    queue.at.push(i);
+  });
   const used = new Set<number>();
-  const nextResult = (id: string, after: number) => (resultsOf.get(id) ?? []).find(k => k > after && !used.has(k));
+  const nextResult = (id: string, after: number): number | undefined => {
+    const queue = resultsOf.get(id);
+    if (!queue) return;
+    while (queue.cursor < queue.at.length && queue.at[queue.cursor]! <= after) queue.cursor++;
+    const at = queue.at[queue.cursor];
+    // Do not steal a later batch's result when a relay repeats the same call id.
+    if (at === undefined || at >= nextAssistant[after]!) return;
+    queue.cursor++;
+    return at;
+  };
   const out: T[] = [];
   for (let i = 0; i < cleaned.length; i++) {
     const m = cleaned[i]!;
@@ -128,9 +177,8 @@ export function guardTranscript<T extends Msg>(input: readonly T[], exclude: Rea
     for (const id of calls) {
       if (seen.has(id)) continue; seen.add(id);
       // 结果必须在下一条 assistant 之前（否则属于后面那次同 id 的调用）
-      const nextAssistant = cleaned.findIndex((x, k) => k > i && x.role === 'assistant');
       const at = nextResult(id, i);
-      if (at !== undefined && (nextAssistant < 0 || at < nextAssistant)) {
+      if (at !== undefined) {
         // 结果在后面：若中间隔了别的消息就算挪回
         if (at !== expect) report.reordered++;
         expect = at + 1; used.add(at); out.push(cleaned[at]!);
@@ -185,6 +233,112 @@ export function shapeImages<T extends Msg>(messages: readonly T[], textOnly: boo
   }
   // keep<=0 表示不限
   return { messages: out, replaced };
+}
+
+/**
+ * Cache-aligned (epoch-strided) image window for prompt-cached providers (OpenAI / Anthropic):
+ * instead of sliding by 1 on every visual step (which mutates an earlier message and invalidates the KV cache
+ * every step after `keep`), evicts older images in fixed strides `s = min(keep, 3)` while never exceeding `keep`
+ * live images. Keeps average live images lower AND raises prefix cache hit rate from ~14% to 57%-71%.
+ */
+export function shapeImagesCacheAligned<T extends Msg>(messages: readonly T[], textOnly: boolean, keep: number): { messages: T[]; replaced: number } {
+  if (textOnly || keep <= 1) return shapeImages(messages, textOnly, keep);
+  const positions: Array<{ msgIdx: number; blockIdx: number }> = [];
+  for (let i = 0; i < messages.length; i++) {
+    const content = messages[i]?.content;
+    if (!Array.isArray(content)) continue;
+    for (let j = 0; j < content.length; j++) {
+      const b = content[j];
+      if (b?.type === 'image' && !b.offloaded) positions.push({ msgIdx: i, blockIdx: j });
+    }
+  }
+  const total = positions.length;
+  if (total <= keep) return { messages: [...messages], replaced: 0 };
+  const stride = Math.min(keep, 3);
+  const evictCount = Math.floor((total - (keep - stride + 1)) / stride) * stride;
+  if (evictCount <= 0) return { messages: [...messages], replaced: 0 };
+  const evictByMsg = new Map<number, Set<number>>();
+  for (let k = 0; k < evictCount; k++) {
+    const pos = positions[k]!;
+    let set = evictByMsg.get(pos.msgIdx);
+    if (!set) evictByMsg.set(pos.msgIdx, set = new Set());
+    set.add(pos.blockIdx);
+  }
+  const out = messages.map((m, i) => {
+    const set = evictByMsg.get(i);
+    if (!set) return m;
+    return {
+      ...m,
+      content: m.content.map((b: any, j: number) => set.has(j) ? { type: 'text', text: IMAGE_EVICTED } : b),
+    } as T;
+  });
+  return { messages: out, replaced: evictCount };
+}
+
+export const PHONE_HISTORY_FOLDED = '[较早的屏幕元素树已折叠以节省上下文；最新界面见后续观察]';
+
+/**
+ * Epoch-aligned folding for superseded phone UI tree snapshots in long phone loops.
+ * Only folds older `phone_observe`/`phone_view`/`phone_do_steps` screen trees (never errors, never data extraction
+ * outputs from phone_collect/phone_extract/phone_query/phone_find/phone_list_apps) in fixed 4-step epochs so
+ * prompt cache prefixes remain byte-stable across steps inside each epoch.
+ */
+export function compactPhoneHistory<T extends Msg>(
+  messages: readonly T[],
+  opts: { keepRecent?: number; stride?: number; minChars?: number } = {},
+): { messages: T[]; folded: number; savedChars: number } {
+  const keepRecent = Math.max(2, opts.keepRecent ?? 4);
+  const stride = Math.max(2, Math.min(keepRecent, opts.stride ?? 4));
+  const minChars = opts.minChars ?? 400;
+  const candidates: Array<{ msgIdx: number; blockIdx: number; compact: string; saved: number }> = [];
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    if (!m || m.role !== 'tool' || m.isError || !Array.isArray(m.content)) continue;
+    for (let j = 0; j < m.content.length; j++) {
+      const b = m.content[j];
+      if (b?.type !== 'text' || typeof b.text !== 'string' || b.text.length < minChars) continue;
+      const text = b.text;
+      if (text.includes(PHONE_HISTORY_FOLDED)) continue;
+      const nl = text.indexOf('\n');
+      if (nl <= 0) continue;
+      const header = text.slice(0, nl);
+      if (!header.startsWith('{') || !header.endsWith('}')) continue;
+      const body = text.slice(nl + 1);
+      if (!body.startsWith('screen ')) continue;
+      let parsed: Record<string, unknown>;
+      try { parsed = JSON.parse(header); } catch { continue; }
+      // Never fold data-extraction outputs or failures: only superseded UI tree snapshots.
+      if (parsed.ok === false || 'mode' in parsed || 'items' in parsed || 'total' in parsed || 'apps' in parsed) continue;
+      const bodyNl = body.indexOf('\n');
+      if (bodyNl < 0) continue;
+      const screenHead = body.slice(0, bodyNl);
+      const compact = `${header}\n${screenHead}\n${PHONE_HISTORY_FOLDED}`;
+      if (compact.length + 120 >= text.length) continue;
+      candidates.push({ msgIdx: i, blockIdx: j, compact, saved: text.length - compact.length });
+    }
+  }
+  const total = candidates.length;
+  if (total <= keepRecent) return { messages: [...messages], folded: 0, savedChars: 0 };
+  const foldCount = Math.floor((total - (keepRecent - stride + 1)) / stride) * stride;
+  if (foldCount <= 0) return { messages: [...messages], folded: 0, savedChars: 0 };
+  const byMsg = new Map<number, Map<number, string>>();
+  let savedChars = 0;
+  for (let k = 0; k < foldCount; k++) {
+    const c = candidates[k]!;
+    savedChars += c.saved;
+    let map = byMsg.get(c.msgIdx);
+    if (!map) byMsg.set(c.msgIdx, map = new Map());
+    map.set(c.blockIdx, c.compact);
+  }
+  const out = messages.map((m, i) => {
+    const map = byMsg.get(i);
+    if (!map) return m;
+    return {
+      ...m,
+      content: m.content.map((b: any, j: number) => map.has(j) ? { ...b, text: map.get(j) } : b),
+    } as T;
+  });
+  return { messages: out, folded: foldCount, savedChars };
 }
 
 // ============================================================================ Schema 消毒

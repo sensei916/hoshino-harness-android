@@ -13,7 +13,17 @@ export function setThirdPartyAnthropicBases(list: string[]) {
 export function sanitizeAnthropicBody(body: any): any {
   if (!body || typeof body !== 'object') return body;
   delete body.betas; delete body.fallbacks; delete body.context_management;
-  if (Array.isArray(body.tools)) body.tools = body.tools.map((t: any) => { const { eager_input_streaming, cache_control, strict, defer_loading, ...rest } = t ?? {}; return rest; });
+  // 288: preserve `cache_control` on tools (with third-party-safe ephemeral shape) so Claude-compatible relays
+  // get full tool-prefix prompt caching; hostedFetch learns and strips `cache_control` on 400/422 refusal.
+  if (Array.isArray(body.tools)) {
+    body.tools = body.tools.map((t: any) => {
+      const { eager_input_streaming, strict, defer_loading, ...rest } = t ?? {};
+      if (rest.cache_control && typeof rest.cache_control === 'object') {
+        rest.cache_control = { type: rest.cache_control.type || 'ephemeral' };
+      }
+      return rest;
+    });
+  }
   const effort = body.output_config?.effort; delete body.output_config;
   const thinking = body.thinking;
   if (thinking && typeof thinking === 'object') {

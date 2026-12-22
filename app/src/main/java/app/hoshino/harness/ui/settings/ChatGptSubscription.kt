@@ -12,6 +12,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.hoshino.harness.core.*
 import app.hoshino.harness.ui.components.*
 import app.hoshino.harness.ui.theme.HoshinoTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** Sign in with ChatGPT (Mika's flow): use the ChatGPT Plus/Pro plan in Hoshino. Default off. */
@@ -20,9 +21,32 @@ import kotlinx.coroutines.launch
     val context=LocalContext.current;val scope=rememberCoroutineScope();val state by client.chatGptAuth.state.collectAsStateWithLifecycle();val providers by client.providers.collectAsStateWithLifecycle()
     val enabled=providers.any{it.id=="openai-codex"&&it.enabled};val preferences=remember{context.getSharedPreferences("hoshino-chatgpt",android.content.Context.MODE_PRIVATE)}
     var explain by remember{mutableStateOf(false)};var busy by remember{mutableStateOf(false)}
+    var refreshing by remember{mutableStateOf(false)};var refreshStatus by remember{mutableStateOf<String?>(null)}
     fun open(url:String){context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
     fun login(){runCatching{client.beginChatGptLogin{url->runCatching{open(url)}.onFailure{toast(context,"没有找到可以登录 ChatGPT 的浏览器")}}}.onFailure{toast(context,"无法开启登录，请稍后重试")}}
     fun enable(){scope.launch{busy=true;runCatching{client.setChatGptEnabled(true)}.onSuccess{if(!state.signedIn)login()}.onFailure{toast(context,client.describeFailure(it))};busy=false}}
+    suspend fun refresh(){
+        if(refreshing)return
+        refreshing=true
+        refreshStatus=null
+        try {
+            val ok=client.refreshChatGptModels()
+            refreshStatus=when {
+                !ok -> "暂时无法更新，仍显示上次的模型列表。"
+                client.providers.value.any{p -> p.id=="openai-codex" && p.models.any{it.id=="gpt-6.3-astra"}} -> "已更新：GPT‑6.3 Astra 可在模型列表选择。"
+                else -> "已更新：这个账号的列表还没有返回 GPT‑6.3 Astra。"
+            }
+        } catch(cancelled: CancellationException) {
+            throw cancelled
+        } catch(_: Exception) {
+            refreshStatus="暂时无法更新，仍显示上次的模型列表。"
+        } finally {
+            refreshing=false
+        }
+    }
+    LaunchedEffect(enabled,state.signedIn){
+        if(enabled&&state.signedIn)refresh() else refreshStatus=null
+    }
     SectionLabel("ChatGPT 账号")
     GroupCard {
         ListRow("用 ChatGPT 登录",subtitle=if(enabled)state.status else"默认关闭 · 使用你的 ChatGPT Plus / Pro 套餐额度",trailing={HSettingsSwitch(enabled,{value->if(value){if(preferences.getBoolean("consented-plan",false))enable()else explain=true}else scope.launch{runCatching{client.setChatGptEnabled(false)}}})})
@@ -34,6 +58,10 @@ import kotlinx.coroutines.launch
                 else HButton(if(state.signedIn)"重新登录"else"使用 ChatGPT 继续",{login()},compact=true,enabled=!busy)
                 if(state.signedIn)HButton("退出登录",{scope.launch{val revoked=runCatching{client.chatGptAuth.signOut()}.getOrDefault(false);if(!revoked)toast(context,"这台手机上已退出登录，但 ChatGPT 那边没有确认。也可以在 ChatGPT 设置里断开 Hoshino。")}},compact=true)
                 if(state.signedIn)HButton("管理用量",{runCatching{open(dev.hoshino.bridge.chatgpt.ChatGptOAuth.USAGE_URL)}},compact=true)
+            }
+            if(state.signedIn){
+                HButton(if(refreshing)"正在刷新…"else"刷新模型列表", { scope.launch{refresh()} }, Modifier.padding(horizontal=16.dp), compact=true, enabled=!refreshing)
+                refreshStatus?.let{Text(it,style=HoshinoTheme.type.caption,color=HoshinoTheme.colors.text3,modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp))}
             }
             Text(if(state.waiting)"请在浏览器里完成登录，再回到 Hoshino。" else "在系统浏览器完成登录，Hoshino 不接触密码；登录信息只加密保存在本机。Plus 每 5 小时的额度与其他使用你套餐的 App 共用；免费版和 Go 账号不能使用套餐额度。模型列表来自你的账号，默认优先使用模型自带的联网搜索。",style=HoshinoTheme.type.caption,color=HoshinoTheme.colors.text3,modifier=Modifier.padding(16.dp))
         }

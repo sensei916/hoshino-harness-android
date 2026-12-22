@@ -15,7 +15,7 @@ package app.hoshino.harness.phone
  */
 object LaunchReady {
     const val CAP_MS = 5_000L
-    const val POLL_MS = 100L
+    const val POLL_MS = 50L
     const val MIN_CLICKABLE = 3
     const val STABLE_MS = 1_200L
 

@@ -44,12 +44,13 @@ class AndroidPhoneScreen(
     private val display: AgentDisplay?,
     private val ocr: () -> PhoneOcr?,
     val refs: RefStabilizer = RefStabilizer(),
+    private val yieldOnSharedApp: Boolean = false,
 ) : PhonePort {
     @Volatile private var nodes: Map<String, AccessibilityNodeInfo> = emptyMap()
     @Volatile var last: ScreenSnapshot? = null
         private set
     /** OCR result for an unchanged tree hash: scrolling back to a seen screen does not recognise again. */
-    private var ocrCache: Pair<Long, List<app.hoshino.harness.phone.ocr.OcrLine>>? = null
+    private var ocrCache: Pair<Pair<Long, Long?>, List<app.hoshino.harness.phone.ocr.OcrLine>>? = null
 
     private fun service(): PhoneAccessibilityService = PhoneAccessibilityService.instance.value
         ?: throw PhoneUnavailable("accessibility", "Hoshino 的无障碍服务没有开启")
@@ -71,8 +72,9 @@ class AndroidPhoneScreen(
             if (frame != null) try {
                 secure = FrameMath.isBlack(frame.width, frame.height) { x, y -> frame.getPixel(x, y) }
                 if (!secure && engine?.ready == true) {
-                    val cached = ocrCache?.takeIf { it.first == raw.hash }?.second
-                    val lines = cached ?: engine.recognize(frame).also { ocrCache = raw.hash to it }
+                    val key = raw.hash to display?.latestStamp()?.seq
+                    val cached = ocrCache?.takeIf { it.first == key }?.second
+                    val lines = cached ?: engine.recognize(frame).also { ocrCache = key to it }
                     elements = OcrMerge.merge(elements, lines, width, height)
                     ocrUsed = true
                 }
@@ -83,7 +85,7 @@ class AndroidPhoneScreen(
         stable.forEachIndexed { i, e -> raw.nodes.getOrNull(i)?.let { if (!e.ocr) map[e.ref] = it } }
         nodes = map
         ScreenSnapshot(
-            snapshotId = UUID.randomUUID().toString().take(8), packageName = raw.packageName, width = width, height = height,
+            snapshotId = UUID.randomUUID().toString(), packageName = raw.packageName, width = width, height = height,
             elements = stable, hash = raw.hash, overlayPackages = raw.overlayPackages, keyboardShown = raw.keyboardShown,
             ocrUsed = ocrUsed, secure = secure,
         ).also { last = it }
@@ -129,8 +131,36 @@ class AndroidPhoneScreen(
         }
     }
 
+    /** Strict virtual-screen route. Exactly one node call, no key, clipboard or gesture fallback. */
+    internal fun dispatchNode(step: PhoneStep, target: UiElement, pkg: String, window: Int,
+                              submit: (() -> Boolean) -> Boolean): Boolean {
+        if (display == null || displayId <= 0) return false
+        val n = nodes[target.ref] ?: return false
+        val rect = android.graphics.Rect()
+        if (!n.refresh() || n.windowId != window || !n.isVisibleToUser || n.isPassword || !n.isEnabled ||
+            n.packageName?.toString() != pkg || n.viewIdResourceName != target.exactResourceId) return false
+        n.getBoundsInScreen(rect)
+        if (!rect.intersect(0,0,width,height) || rect.centerX() != target.px || rect.centerY() != target.py ||
+            target.bounds != listOf(AccessibilityReader.norm(rect.left,width), AccessibilityReader.norm(rect.top,height),
+                AccessibilityReader.norm(rect.right,width), AccessibilityReader.norm(rect.bottom,height)) ||
+            !AccessibilityReader.matchesReviewedNode(n,target)) return false
+        val args = Bundle()
+        val action = when (step.kind) {
+            StepKind.tap -> if (n.isClickable) AccessibilityNodeInfo.ACTION_CLICK else return false
+            StepKind.scroll -> if (!n.isScrollable) return false else if (step.direction == "down")
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            StepKind.type, StepKind.clear -> {
+                if (!n.isFocused || !n.isEditable || step.enter) return false
+                args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, step.text.orEmpty())
+                AccessibilityNodeInfo.ACTION_SET_TEXT
+            }
+            else -> return false
+        }
+        return submit { n.performAction(action, args) }
+    }
+
     override suspend fun perform(step: PhoneStep, target: UiElement?): ActionOutcome = withContext(Dispatchers.Default) {
-        if (step.kind != StepKind.open_app && step.kind != StepKind.wait) yieldToUser()?.let { return@withContext it }
+        if (yieldOnSharedApp && step.kind != StepKind.open_app && step.kind != StepKind.wait) yieldToUser()?.let { return@withContext it }
         val node = target?.ref?.let { nodes[it] }?.takeIf { runCatching { it.refresh() }.getOrDefault(false) }
         when (step.kind) {
             StepKind.tap -> outcome(click(node, point(step, target)), "tap")
@@ -331,7 +361,6 @@ class AndroidPhoneScreen(
 
     private suspend fun typeInto(start: AccessibilityNodeInfo, text: String, enter: Boolean): ActionOutcome {
         var field = start
-        if (field.isPassword) return ActionOutcome(false, "password: typing passwords is left to the user")
         val web = inWebView(field)
         // WebView editors only take paste/keys into the focused element: make sure the field holds focus first.
         if (!ensureFocus(field, web)) return ActionOutcome(false, "${TypeFlow.NO_FOCUS}: the input field did not take focus; tap it first")
@@ -659,13 +688,13 @@ class AndroidPhoneScreen(
         const val SWIPE_MS = 350L
         const val SWIPE_POINTS = 12
         const val PLACEMENT_WAIT_MS = 1500L
-        const val PLACEMENT_POLL_MS = 150L
+        const val PLACEMENT_POLL_MS = 50L
         const val READBACK_MS = 150L
         const val READBACK_QUIET_MS = 300L
         const val READBACK_CAP_MS = 1_500L
         /** Mika waits up to 1.5 s for the app to read the clipboard before restoring it. */
         const val PASTE_WAIT_MS = 1_500L
-        const val POLL_MS = 50L
+        const val POLL_MS = 20L
         const val FOCUS_WAIT_MS = 120L
         const val TYPE_AT_QUIET_MS = 300L
         const val TYPE_AT_SETTLE_MS = 1_500L

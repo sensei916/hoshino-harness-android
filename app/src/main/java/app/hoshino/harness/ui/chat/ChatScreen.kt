@@ -74,6 +74,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -154,7 +155,9 @@ fun ChatScreen(
     val custom by vm.uiCustomization.collectAsStateWithLifecycle()
     val files by vm.fileSuggestions.collectAsStateWithLifecycle()
 
-    var input by remember { mutableStateOf(TextFieldValue("")) }
+    val editingDraft = remember(vm, currentId) { vm.drafts.forSession(currentId) }
+    val displayedSessionId = currentId
+    var input by editingDraft
     var mentioned by remember(currentId){mutableStateOf<app.hoshino.harness.core.StudioChoice?>(null)}
     val queryingAgent=atQuery(input)!=null || input.text.startsWith("@") || " @" in input.text
     var mentionRows by remember{mutableStateOf(emptyList<app.hoshino.harness.core.StudioChoice>())}
@@ -173,21 +176,25 @@ fun ChatScreen(
                 vm.setTier(app.hoshino.harness.core.PermissionTier.ReadOnly)
                 task.suggestedModel?.takeIf { vm.modelInfo(it)!=null }?.let { vm.setModel(it) }
             }
-            if (task.text.isNotBlank())
-                input = TextFieldValue(if (input.text.isBlank()) task.text else input.text+"\n"+task.text)
+            if (task.text.isNotBlank()) {
+                // newSession above changes the destination before this composable is recomposed.
+                val target = vm.drafts.forSession(vm.currentId.value)
+                val merged = if (target.value.text.isBlank()) task.text else target.value.text + "\n" + task.text
+                target.value = TextFieldValue(merged, TextRange(merged.length))
+            }
             task.attachment?.let { vm.attach(it) }
             task.notice?.let { vm.toast(it) }
             app.hoshino.harness.core.M2Intents.pending.compareAndSet(task,null)
         }
     }
     // 按住说话：任务在跑时松手就是插话（整句「停止」按停止处理），不在跑时接在输入框后面；拖到改一改总是填进输入框
-    val voiceHold=rememberVoiceHold(onDone={ text, edit ->
+    val voiceHold=key(currentId) { rememberVoiceHold(onDone={ text, edit ->
         when(val r=dev.hoshino.bridge.voice.VoiceRouting.route(text,input.text,running,edit)){
             is dev.hoshino.bridge.voice.VoiceRouting.Route.Fill->input=TextFieldValue(r.text,androidx.compose.ui.text.TextRange(r.text.length))
             is dev.hoshino.bridge.voice.VoiceRouting.Route.Interject->vm.interject(r.text)
             dev.hoshino.bridge.voice.VoiceRouting.Route.Stop->{vm.stop();vm.toast("已按你说的停止当前任务")}
         }
-    },onProblem={vm.toast(it)})
+    },onProblem={vm.toast(it)}) }
     var showTier by remember { mutableStateOf(false) }
     var showRisk by remember { mutableStateOf(false) }
     var showShizuku by remember { mutableStateOf(false) }
@@ -203,7 +210,7 @@ fun ChatScreen(
     var openTask by remember { mutableStateOf<SubTask?>(null) }
 
     // Kernel/long errors: show the full text (a Toast clips it to "session … is …") with 重试.
-    var errorText by remember { mutableStateOf<String?>(null) }
+    var activeError by remember(vm) { mutableStateOf<Pair<String?, String>?>(null) }
     // m3.4 消息操作的对话框状态
     var editingMessage by remember { mutableStateOf<app.hoshino.harness.core.ChatItem.User?>(null) }
     var deletingRound by remember { mutableStateOf<app.hoshino.harness.core.ChatItem?>(null) }
@@ -217,20 +224,22 @@ fun ChatScreen(
             Text("这条消息和它的回复会从对话和模型的记忆里去掉；正在运行的会先停止。", style = app.hoshino.harness.ui.theme.HoshinoTheme.type.body)
         }
     }
-    LaunchedEffect(Unit) { vm.messages.collect { if (vm.isFullError(it)) errorText = it else toast(ctx, it) } }
-    errorText?.let { text ->
+    LaunchedEffect(vm) { vm.messages.collect { message ->
+        if (vm.isFullError(message) || vm.canRetry(message)) activeError = vm.currentId.value to message else toast(ctx, message)
+    } }
+    activeError?.takeIf { it.first == currentId }?.second?.let { text ->
         if (HoshinoTheme.ambientGlass) HDialog(
-            title = "请求未完成", onDismiss = { errorText = null },
-            confirmText = "重试", onConfirm = { errorText = null; vm.retryLast() },
-            confirmEnabled = vm.canRetry(), dismissText = "关闭",
+            title = "请求未完成", onDismiss = { activeError = null },
+            confirmText = "重试", onConfirm = { activeError = null; vm.retryLast(text) },
+            confirmEnabled = vm.canRetry(text), dismissText = "关闭",
         ) {
             androidx.compose.foundation.text.selection.SelectionContainer { Text(text, color = HoshinoTheme.colors.text2) }
         } else androidx.compose.material3.AlertDialog(
-            onDismissRequest = { errorText = null },
+            onDismissRequest = { activeError = null },
             title = { Text("请求未完成") },
             text = { androidx.compose.foundation.text.selection.SelectionContainer { Text(text) } },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { errorText = null; vm.retryLast() }, enabled = vm.canRetry()) { Text("重试") } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { errorText = null }) { Text("关闭") } },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { activeError = null; vm.retryLast(text) }, enabled = vm.canRetry(text)) { Text("重试") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { activeError = null }) { Text("关闭") } },
         )
     }
 
@@ -263,7 +272,9 @@ fun ChatScreen(
     fun pickTier(t: PermissionTier) {
         showTier = false
         if (t == PermissionTier.FullAccess && tier != PermissionTier.FullAccess) {
-            showRisk = true
+            if (!app.hoshino.harness.core.ApprovalModeRules.fullAccessNeedsRiskDialog(approval)) {
+                if (SystemAccess.authorized(systemAccess)) vm.setTier(PermissionTier.FullAccess) else showShizuku = true
+            } else showRisk = true
         } else vm.setTier(t)
     }
 
@@ -305,6 +316,8 @@ fun ChatScreen(
     LaunchedEffect(currentId) { val sid=currentId ?: return@LaunchedEffect
         vm.watchStudioReview(sid){reference -> if(vm.currentId.value==sid)navigate(Routes.customAiDiff(reference))} }
     fun doSend() {
+        // A tap from the outgoing composition must never send its text through the newly opened room.
+        if (displayedSessionId != vm.currentId.value || vm.drafts.forSession(displayedSessionId) !== editingDraft) return
         val text = input.text.trim()
         val exact = slash.firstOrNull { it.name == text && it.name !in setOf("/goal", "/plan", "/schedule") }
         if (exact != null) {
@@ -314,12 +327,18 @@ fun ChatScreen(
             feedbackView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
         }
         val used=app.hoshino.harness.core.studioMention(text,mentionRows,mentioned)
-        vm.send(text, used) { accepted -> if (accepted && input.text.trim() == text) {input = TextFieldValue("");mentioned=null} }
+        val revision = editingDraft.revision
+        vm.send(text, used) { accepted ->
+            if (accepted && editingDraft.clearIfUnchanged(revision)) mentioned = null
+        }
     }
 
     // m2.13 横屏 / 平板 / 折叠屏展开：屏宽 ≥ 840dp 时侧栏常驻在左边（菜单键收起 / 展开），内容居中；窄屏照旧抽屉。
     val wideScreen = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= WIDE_SCREEN_DP
     var sidePinned by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    // Key above the drawer/content lambdas: a retained inner Composer can otherwise keep an
+    // old editing buffer/callback after A → B → A, despite the root already holding A's draft.
+    key(editingDraft) {
     AdaptiveDrawer(
         permanent = wideScreen && sidePinned,
         drawer = drawer,
@@ -543,6 +562,8 @@ fun ChatScreen(
             }
         }
     }
+
+    } // current composer/IME owner
 
     // ---------------- 弹层 / 对话框
     if (showTier) TierSheet(tier, shizuku, onPick = { pickTier(it) }, onDismiss = { showTier = false }, supportedTiers=vm.supportedPermissionTiers, systemAccess = systemAccess)
@@ -774,8 +795,10 @@ fun MessageList(state: app.hoshino.harness.core.SessionState, actions: MessageAc
     val scope = rememberCoroutineScope()
     val presenter = remember(sessionId) { TurnPresenter() }
     val collapse by ChatDisplayPrefs.collapseApprovals.collectAsStateWithLifecycle()
-    val turns = remember(presenter, state.turns, state.deliveries, state.turnMarks, state.running, collapse) { presenter.present(state, collapse) }
-    val rows = remember(turns) { flattenRowsReversed(turns) }
+    val turns = remember(presenter, state.turns, state.deliveries, state.turnMarks, state.running, state.pendingTurn, collapse) { presenter.present(state, collapse) }
+    val index = remember(sessionId) { TranscriptIndex() }
+    val frame = remember(index, turns) { index.frame(turns) }
+    val rows = frame.rows
     val custom by Hoshino.client.uiCustomization.collectAsStateWithLifecycle()
     val processDisplay = remember(custom) {
         val process = custom.raw.optJSONObject("process")
@@ -806,16 +829,24 @@ fun MessageList(state: app.hoshino.harness.core.SessionState, actions: MessageAc
             }
         }
     }
-    val initialKeys = remember(sessionId) { rows.mapTo(HashSet()) { it.key } }
+    // Never animate old history on a delayed replay or when scrolling back to it. Only new rows
+    // of the live turn are eligible; the seed/seen set is bounded to that turn, not the transcript.
+    val latest = turns.lastOrNull()
+    val activeTurnKey = state.turns.lastOrNull()?.key
+    val liveEntrance = state.running && !(state.pendingTurn?.replayed ?: state.turnMarks.lastOrNull()?.replayed ?: false)
+    val seen = remember(sessionId, activeTurnKey) { latest?.rows?.mapTo(HashSet()) { it.key } ?: HashSet() }
 
     // m2.22：换会话时整块消息区做一次「容器展开」（graphicsLayer，不重组列表）。
     Box(modifier.then(Modifier.containerEnter(sessionId))) {
         androidx.compose.runtime.CompositionLocalProvider(LocalChatSessionId provides sessionId) {
-            LazyColumn(state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize().nestedScroll(dismissKeyboard)) {
+            LazyColumn(state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize().testTag("direct-transcript").nestedScroll(dismissKeyboard)) {
                 item(key = "bottom-spacer", contentType = "spacer") { Spacer(Modifier.height(8.dp)) }
                 items(rows, key = { it.key }, contentType = { it.contentType }) { row ->
                     // m2.21：打开会话时已有的行不动；之后新出现的行（新消息、新卡片）淡入上移一次。只动 graphicsLayer，不重排。
-                    val fresh = row.key !in initialKeys
+                    val fresh = remember(sessionId, row.key) {
+                        liveEntrance && atBottom && row.turnKey == activeTurnKey && row.key !in seen
+                    }
+                    if (row.turnKey == activeTurnKey) androidx.compose.runtime.SideEffect { seen.add(row.key) }
                     // 宽屏时消息列居中、最宽 820dp（手机竖屏不受影响）。
                     Box(Modifier.fillMaxWidth().then(if (fresh) Modifier.appear(key = row.key, distance = 18.dp) else Modifier), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = 820.dp).fillMaxWidth()) { ChatRowView(row, actions, processDisplay) } }
                 }
@@ -828,7 +859,7 @@ fun MessageList(state: app.hoshino.harness.core.SessionState, actions: MessageAc
             val capacity = if (maxHeight.value.isFinite()) {
                 ((maxHeight.value + 2f) / 14f).toInt().coerceIn(0, MAX_TURN_JUMPS)
             } else MAX_TURN_JUMPS
-            val jumps = remember(rows, capacity) { turnJumps(rows, capacity) }
+            val jumps = remember(frame, capacity) { frame.jumps(capacity) }
             if (jumps.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     jumps.forEach { jump ->

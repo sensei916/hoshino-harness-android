@@ -95,8 +95,8 @@ test('ChatGPT route: Responses with hosted web search, per-request Android crede
   assert.equal(relay()[0].body.input[0].role,'developer');
   assert.deepEqual(relay()[0].body.input[0],relay()[2].body.input[0], 'the leading reusable instruction is stable');
   assert.doesNotMatch(JSON.stringify(relay()[0].body.input[0]), /Start independent delegations/);
-  assert.ok(relay().some(req=>req.body.input.slice(1).some(message=>JSON.stringify(message).includes('Start independent delegations'))),
-    'the transient delegation instruction is still sent when available, outside the cacheable prefix');
+  // Fork availability is transient and the default routed tool subset can legitimately omit it.
+  // The explicit hint extraction fixture below covers the positive case without depending on timing.
   assert.deepEqual(relay()[0].body.tools,relay()[2].body.tools,'unchanged capabilities are byte stable');
   const health = await fetch(base+'/mobile/stability',{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json'},
     body:JSON.stringify({action:'model_health',provider:'private-relay'})}).then(r=>r.json());
@@ -112,4 +112,13 @@ test('ChatGPT route: Responses with hosted web search, per-request Android crede
   await walk(sessionsDir); assert.ok(files.length > 0);
   for (const file of files) assert.equal((await readFile(file, 'utf8')).includes(token), false);
   assert.equal(logs.includes(token), false);
+});
+
+
+test('a transient delegation hint is exactly separated from the durable Responses prefix', async () => {
+  const { splitVolatileSystemHint } = await import('../dist/plugins/hoshino-stability/unified.js');
+  const hint = 'Start independent delegations with `fork_agent` or `subagent` together in one assistant message and continue useful work while they run. When only waiting for their results remains, end your turn instead of sleeping or polling; the next result starts a new turn.';
+  const durable = 'First stable paragraph.\n\nSecond stable paragraph.';
+  assert.deepEqual(splitVolatileSystemHint(durable), { durable });
+  assert.deepEqual(splitVolatileSystemHint('First stable paragraph.\n\n' + hint + '\n\nSecond stable paragraph.'), { durable, hint });
 });

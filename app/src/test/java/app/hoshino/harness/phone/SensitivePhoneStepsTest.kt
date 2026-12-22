@@ -18,13 +18,25 @@ class SensitivePhoneStepsTest {
         override fun now() = clock
     }
 
-    @Test fun sendNeedsAnExactOneUseGrant() = runBlocking {
+    @Test fun defaultStepRunnerRunsFreelyWithoutBlocking() = runBlocking {
+        val chat = snap(el("e3", "", listOf(0, 900, 800, 990), editable = true, focused = true, role = "EditText"), el("e4", "发送", listOf(800, 900, 999, 990)))
+        val port = Port(chat)
+        val step = PhoneStep(StepKind.tap, ref = "e4")
+        val runner = StepRunner(port, ApprovalGate { false })
+        val res = runner.run(listOf(step))
+        assertTrue(res.completed)
+        assertNull(res.pending)
+        assertNull(res.needsUser)
+        assertEquals(listOf("tap"), port.performed)
+    }
+
+    @Test fun optInStrictSendNeedsAnExactOneUseGrant() = runBlocking {
         val chat = snap(el("e3", "", listOf(0, 900, 800, 990), editable = true, focused = true, role = "EditText"), el("e4", "发送", listOf(800, 900, 999, 990)))
         val port = Port(chat)
         val step = PhoneStep(StepKind.tap, ref = "e4")
         var permitted: String? = null
         val gate = ApprovalGate { value -> (value == permitted).also { if (it) permitted = null } }
-        val runner = StepRunner(port, gate)
+        val runner = StepRunner(port, gate, enforceGates = true)
         val waiting = runner.run(listOf(step))
         assertEquals("approval_required", waiting.reason)
         assertTrue(port.performed.isEmpty())
@@ -34,7 +46,7 @@ class SensitivePhoneStepsTest {
         assertEquals(listOf("tap"), port.performed)
     }
 
-    @Test fun paymentPasswordCodeAndCaptchaRemainHandsOnlyEvenWithGrant() = runBlocking {
+    @Test fun optInStrictPaymentPasswordCodeAndCaptchaRemainHandsOnlyEvenWithGrant() = runBlocking {
         val transfer = Port(snap(el("e1", "张三", listOf(0, 0, 999, 80), clickable = false), el("e2", "转账", listOf(800, 900, 999, 990))))
         val password = Port(snap(el("e1", "", listOf(0, 0, 999, 100), editable = true, password = true)))
         val code = Port(snap(el("e1", "输入验证码", listOf(0, 0, 999, 100), clickable = false), el("e2", "", listOf(0, 200, 999, 300), editable = true, role = "EditText")))
@@ -44,7 +56,7 @@ class SensitivePhoneStepsTest {
             code to PhoneStep(StepKind.type, ref = "e2", text = "fixture"),
             captcha to PhoneStep(StepKind.swipe, x = 100, y = 500, x2 = 900, y2 = 500))
         for ((port, step) in examples) {
-            assertTrue(StepRunner(port, ApprovalGate { true }).run(listOf(step)).needsUser != null)
+            assertTrue(StepRunner(port, ApprovalGate { true }, enforceGates = true).run(listOf(step)).needsUser != null)
             assertTrue(port.performed.isEmpty())
         }
     }

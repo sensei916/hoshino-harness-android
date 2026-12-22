@@ -31,6 +31,23 @@ class MarkdownIncrementalTest {
         }
     }
 
+    @Test fun longChineseLineIsScannedOnceWhileMarkupAndNewlinesStayEquivalent() {
+        val parser = IncrementalMarkdown()
+        var src = StreamText.of("")
+        val chunk = "这段中文保留 **强调** 与 `片段`。"
+        var oldVisits = 0L
+        repeat(400) {
+            src = src.append(chunk); oldVisits += src.length
+            assertEquals(parseMarkdown(src.toString()), parser.update(src).blocks)
+        }
+        assertEquals(src.length.toLong(), parser.boundaryCharsVisited)
+        println("long line boundary visits: $oldVisits -> ${parser.boundaryCharsVisited}")
+        listOf("\r", "\n", "\t", "\r", "# 标题", "\n\n", "1. 一项", "\n\n", "```", "\n", "代码", "\n", "```").forEach {
+            src = src.append(it)
+            assertEquals(parseMarkdown(src.toString()), parser.update(src).blocks)
+        }
+    }
+
     @Test fun nonPrefixUpdateResetsCache() {
         val parser = IncrementalMarkdown()
         parser.update("para one\n\npara two")

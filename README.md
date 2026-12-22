@@ -1,5 +1,7 @@
 # Hoshino Harness
 
+> **289 测试分支（`0.3.2-m3.6-visible.6`，versionCode 289）** 修复 DeepSeek 类模型在多步手机工具调用中恢复思考时缺少 `reasoning_content` 的 400 错误，补齐 Chat 别名的推理字段回放。保留无审批默认和跨应用虚拟屏操作。详见[289 回传修复说明](docs/reasoning-fix-289.md)与[288 全模型适配说明](docs/all-model-adapt-288.md)。
+
 **一部手机就是一台 AI 工作站。** Hoshino 在手机里自带完整的 Linux 与 Agent 内核，AI 能在后台的独立屏幕上替你操作 App，也能直接调用通知、联系人、日历、媒体、系统设置等手机能力。免 root，免电脑，模型和数据都由你自己掌握。
 
 [![最新版本](https://img.shields.io/github/v/release/sensei916/hoshino-harness-android?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/sensei916/hoshino-harness-android/releases) ![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white) ![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-555) [![MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)

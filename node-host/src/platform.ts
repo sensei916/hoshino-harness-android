@@ -1,5 +1,6 @@
 import type { WireCapacity } from '../../plugins/android-api/wire-capacity.js';
 import type { ModelProfile } from '../../plugins/android-api/model-profile.js';
+import type { GptFastConfig, GptFastStats, learnedCapabilityCounts } from '../../plugins/android-api/model-fast.js';
 import type { Context } from '@deepseek-ai/cordis';
 export interface Provider {
   id: string; type: 'anthropic' | 'openai-compatible' | 'openai-responses' | 'openai-codex' | 'gemini-native'; baseURL: string;
@@ -36,5 +37,5 @@ export class AndroidBridge {
     return await response.json() as T;
   }
 }
-declare module '@deepseek-ai/cordis' { interface Context { androidBridge: AndroidBridge; androidModelProfile: (provider: string, model: string) => ModelProfile | undefined; androidWireCapacity: () => WireCapacity | undefined } }
+declare module '@deepseek-ai/cordis' { interface Context { androidBridge: AndroidBridge; androidModelProfile: (provider: string, model: string) => ModelProfile | undefined; androidWireCapacity: () => WireCapacity | undefined; androidGptFast: { stats: () => GptFastStats; config: () => GptFastConfig; configure: (patch: Partial<GptFastConfig>) => GptFastConfig; learned?: typeof learnedCapabilityCounts } } }
 export type { Context };

@@ -7,7 +7,7 @@ internal val SquadMode.title: String get() = when (this) {
 }
 internal val SquadMode.description: String get() = when (this) {
     SquadMode.MANAGED -> "主持人安排任务，成员按分工交接。"
-    SquadMode.DISCUSS -> "按名单依次发言，每人补充一个新观点。"
+    SquadMode.DISCUSS -> "先听一位开场，后来的人接着聊。慢回复不会挡住所有人。"
     SquadMode.MENTION -> "只邀请被点名的成员，不会广播给全群。"
 }
 internal val SquadPhase.title: String get() = when (this) {

@@ -6,6 +6,22 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import {writeSelfDocs} from './self-docs.js';
 import { AndroidBridge, type Bootstrap, type Context } from './platform.js';
+
+// 287: Node's built-in undici drops idle HTTP/1.1 keep-alive connections after 4 s when servers omit a Keep-Alive header
+// (OpenAI / Cloudflare / relays), forcing a full TCP+TLS handshake after every 4-6 s phone batch. Keep sockets warm for 55 s
+// while preserving HTTP_PROXY / HTTPS_PROXY / NO_PROXY via EnvHttpProxyAgent.
+let keepAliveDispatcher: { close?: () => Promise<void> } | undefined;
+try {
+  const undiciName = 'undici';
+  const u: any = await import(undiciName);
+  if (typeof u.EnvHttpProxyAgent === 'function' && typeof u.setGlobalDispatcher === 'function') {
+    const existingNoProxy = process.env.NO_PROXY || process.env.no_proxy || '';
+    const noProxy = [existingNoProxy, '127.0.0.1', 'localhost', '::1'].filter(Boolean).join(',');
+    const agent = new u.EnvHttpProxyAgent({ noProxy, keepAliveTimeout: 55_000, keepAliveMaxTimeout: 120_000, connectTimeout: 15_000 });
+    u.setGlobalDispatcher(agent);
+    keepAliveDispatcher = agent;
+  }
+} catch { /* fall back to default global fetch dispatcher */ }
 // Bootstrap travels over a private stdin pipe, never argv, environment, or a file.
 const lines = createInterface({ input: process.stdin });
 const line = await new Promise<string>((accept, reject) => {
@@ -36,7 +52,7 @@ row('token-meter');
 row('agent-default-model', 'agent-default-model', { provider: 'unconfigured', model: 'unconfigured' });
 row('session-title', 'session-title', { fallbackMaxWords: 5, fallbackMaxBytes: 40, maxTitleBytes: 80 });
 row('agent-loop', 'agent-loop', { agents: [] });
-row('system-prompt', 'system-prompt', { personaPrefix: 'You are Hoshino, an Android assistant. Use get_device_info when asked about this device. Use write for file creation.', includeRuntimeContext: false });
+row('system-prompt', 'system-prompt', { personaPrefix: 'You are Hoshino on Android. 先答对方刚问的事，用日常说法，闲聊不写成报告。Follow the requested voice, language and exact format; keep code and quoted text intact.', includeRuntimeContext: false });
 row('filesystem', 'fs-local', { cwd: bootstrap.workspace });
 row('sandbox', 'sandbox-local');
 row('sandbox-policy', 'sandbox-policy', { mode: 'danger-full-access', workspaceRoot: bootstrap.workspace });
@@ -134,6 +150,6 @@ setTimeout(()=>{void(async()=>{
   for(const o of outcome) if(!o.ok) console.error('hoshino: lazy module '+o.id+' failed to warm up: '+String(o.error).slice(0,200));
   await writeSelfDocs(ctx,[...rows,...deferredRows],resolve(selfHome,'self'),inputPath);
 })().catch(error=>console.error('hoshino: idle warm-up failed: '+(error instanceof Error?error.message:String(error)).slice(0,200)));},1000).unref();
-const shutdown = async () => { await ctx.fiber.dispose(); process.exit(0); };
+const shutdown = async () => { await ctx.fiber.dispose(); await keepAliveDispatcher?.close?.().catch(() => undefined); process.exit(0); };
 process.once('SIGTERM', () => void shutdown());
 process.once('SIGINT', () => void shutdown());

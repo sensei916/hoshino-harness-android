@@ -1,4 +1,38 @@
 import { currentWireScope, sendWithOutputCapacity } from './wire-capacity.js';
+import { createHash } from 'node:crypto';
+import {
+  adaptModelReasoning,
+  applyAnthropicCacheBreakpoints,
+  applyChatCacheKey,
+  clearChainScope,
+  disableChainForRoute,
+  disableChatCacheKeyForRoute,
+  getModelFastConfig,
+  gradeImageDetailWithUndo,
+  isAnthropicCacheRejection,
+  isCacheKeyRejection,
+  isChainRejection,
+  isExplicitReasoningFieldRejection,
+  isImageDetailRejection,
+  isPhoneOnlyToolbox,
+  isReasoningRejection,
+  isSamplingParamRejection,
+  isStoreRejection,
+  markRouteFeatureDisabled,
+  markRouteFieldRejected,
+  modelFastStats,
+  nextChatProbeCandidate,
+  observeRouteReasoning,
+  prepareResponsesChain,
+  recordChatProbeOutcome,
+  recordResponsesChainResult,
+  restoreReasoningSnapshot,
+  stripAnthropicCacheControl,
+  stripLearnedRejectedFields,
+  type ChatReasoningControl,
+  type ImageDetailMutation,
+  type ReasoningMutation,
+} from './model-fast.js';
 /**
  * Model-hosted web search and the Sign-in-with-ChatGPT request rules, applied at the fetch boundary under pi-ai.
  *
@@ -198,13 +232,22 @@ export function searchStepText(action: any, sources: Source[] = []): string {
   return list.length ? `${head}\n${list.join('\n')}` : head;
 }
 
-export interface StreamOutcome { failedBeforeOutput?: string; searched: boolean; cited: boolean }
+export interface StreamOutcome {
+  failedBeforeOutput?: string;
+  searched: boolean;
+  cited: boolean;
+  responseId?: string;
+  outputItems?: any[];
+  reasoningChars?: number;
+  reasoningTokens?: number;
+  observedReasoningField?: string;
+}
 
 /**
  * Rewrite an OpenAI Responses SSE stream. Search calls become reasoning items; url_citation annotations become a footer.
  * Until the first real output arrives, a failure event is held back so the caller can retry without hosted search.
  */
-export async function* transformResponses(body: ReadableStream<Uint8Array>, outcome: StreamOutcome, holdFailures: boolean, plan = false): AsyncGenerator<Uint8Array> {
+export async function* transformResponses(body: ReadableStream<Uint8Array>, outcome: StreamOutcome, holdFailures: boolean, plan = false, onCompleted?: (outcome: StreamOutcome) => void): AsyncGenerator<Uint8Array> {
   const held: Uint8Array[] = []; let released = !holdFailures;
   const release = function* () { if (!released) { released = true; yield* held.splice(0); } };
   const citations = new Map<string, Source[]>();
@@ -248,6 +291,10 @@ export async function* transformResponses(body: ReadableStream<Uint8Array>, outc
     if (ev.data === '[DONE]') { yield* release(); yield frame('[DONE]'); continue; }
     let e: any; try { e = JSON.parse(ev.data); } catch { yield* release(); yield frame(ev.data, ev.event); continue; }
     const type = String(e?.type ?? '');
+    if (type === 'response.created' && typeof e.response?.id === 'string') outcome.responseId = e.response.id;
+    if (type === 'response.output_item.done' && e.item && e.item.type !== 'web_search_call') {
+      (outcome.outputItems ??= []).push(e.item);
+    }
     if ((type === 'response.failed' || type === 'error') && !released) {
       const err = e.response?.error ?? e.error ?? e;
       outcome.failedBeforeOutput = `${err?.code ?? ''} ${err?.message ?? ''}`.trim() || type;
@@ -302,8 +349,15 @@ export async function* transformResponses(body: ReadableStream<Uint8Array>, outc
       continue;
     }
     if (type === 'response.completed' || type === 'response.incomplete') {
-      yield* release();
+      if (typeof e.response?.id === 'string') outcome.responseId = e.response.id;
       const output = Array.isArray(e.response?.output) ? e.response.output : [];
+      if (type === 'response.completed' && output.length && !(outcome.outputItems?.length)) {
+        outcome.outputItems = output.filter((item: any) => item?.type !== 'web_search_call');
+      }
+      // Record completed Responses metadata BEFORE yielding the terminal frame, because SDKs may close the
+      // stream as soon as they parse `response.completed` without ever reading trailing `[DONE]` / EOF.
+      if (type === 'response.completed') onCompleted?.(outcome);
+      yield* release();
       for (let i = 0; i < output.length; i++) {
         if (output[i]?.type === 'message') yield* finishMessage(i, output[i]);
       }
@@ -320,24 +374,47 @@ export async function* transformResponses(body: ReadableStream<Uint8Array>, outc
   yield* release();
 }
 
-/** Rewrite a Chat Completions SSE stream: collect annotations/citations and append a footer before the finish chunk. */
-export async function* transformChat(body: ReadableStream<Uint8Array>, outcome: StreamOutcome): AsyncGenerator<Uint8Array> {
-  const sources: Source[] = []; let footerSent = false; let last: any;
+/** Rewrite a Chat Completions SSE stream: collect annotations/citations, observe reasoning output, and append a footer before the finish chunk. */
+export async function* transformChat(body: ReadableStream<Uint8Array>, outcome: StreamOutcome, onFinish?: (outcome: StreamOutcome) => void): AsyncGenerator<Uint8Array> {
+  const sources: Source[] = []; let footerSent = false; let last: any; let finishedNotified = false;
+  const notifyFinish = () => { if (!finishedNotified) { finishedNotified = true; onFinish?.(outcome); } };
   const footerChunk = () => { footerSent = true; const footer = sourcesFooter(sources); if (!footer) return undefined; outcome.cited = true; return frame({ id: last?.id ?? 'chatcmpl-hoshino', object: 'chat.completion.chunk', created: last?.created ?? 0, model: last?.model ?? '', choices: [{ index: 0, delta: { content: footer }, finish_reason: null }] }); };
   for await (const ev of sse(body)) {
-    if (ev.data === '[DONE]') { if (!footerSent) { const f = footerChunk(); if (f) yield f; } yield frame('[DONE]'); continue; }
+    if (ev.data === '[DONE]') { notifyFinish(); if (!footerSent) { const f = footerChunk(); if (f) yield f; } yield frame('[DONE]'); continue; }
     let e: any; try { e = JSON.parse(ev.data); } catch { yield frame(ev.data, ev.event); continue; }
     last = e;
+    const rt = Number(e?.usage?.completion_tokens_details?.reasoning_tokens ?? 0);
+    if (rt > 0) {
+      outcome.reasoningTokens = Math.max(outcome.reasoningTokens ?? 0, rt);
+      outcome.observedReasoningField ??= 'reasoning_tokens';
+    }
     for (const url of Array.isArray(e?.citations) ? e.citations : []) if (typeof url === 'string') sources.push({ url });
+    let sawFinish = false;
     for (const choice of Array.isArray(e?.choices) ? e.choices : []) {
+      const d = choice?.delta ?? choice?.message ?? {};
+      for (const field of ['reasoning_content', 'reasoning', 'reasoning_text'] as const) {
+        if (typeof d[field] === 'string' && d[field].length > 0) {
+          outcome.reasoningChars = (outcome.reasoningChars ?? 0) + d[field].length;
+          outcome.observedReasoningField ??= field;
+        }
+      }
+      if (Array.isArray(d.reasoning_details) && d.reasoning_details.length > 0) {
+        outcome.reasoningChars = (outcome.reasoningChars ?? 0) + 64;
+        outcome.observedReasoningField ??= 'reasoning_details';
+      }
       for (const a of choice?.delta?.annotations ?? choice?.message?.annotations ?? []) {
         const c = a?.url_citation ?? a; if (c?.url) sources.push({ url: c.url, title: c.title });
       }
       if (choice?.delta?.annotations) delete choice.delta.annotations;
-      if (choice?.finish_reason && !footerSent) { const f = footerChunk(); if (f) yield f; }
+      if (choice?.finish_reason) {
+        sawFinish = true;
+        if (!footerSent) { const f = footerChunk(); if (f) yield f; }
+      }
     }
+    if (sawFinish) notifyFinish();
     yield frame(e, ev.event);
   }
+  notifyFinish();
   if (!footerSent) { const f = footerChunk(); if (f) yield f; }
 }
 
@@ -421,8 +498,21 @@ export async function hostedFetch(original: typeof fetch, input: any, init: any)
   const match = findRoute(url); if (!match) return original(input, init);
   let parsed: any; try { parsed = JSON.parse(init.body); } catch { return original(input, init); }
   const { route } = match; const model = String(parsed?.model ?? '');
-  const decision = decide(route, model);
+  const cfg = route.models[model] ?? { mode: 'auto' as SearchMode };
+  const fastCfg = getModelFastConfig();
+  const skipHostedForPhone = fastCfg.enabled && cfg.mode !== 'on' && isPhoneOnlyToolbox(parsed?.tools);
+  const decision = skipHostedForPhone ? {} : decide(route, model);
+  if (skipHostedForPhone) modelFastStats.hostedSearchSkipped++;
   let headers = new Headers(init.headers);
+  const routeKey = `${url.origin}${url.pathname}\u0000${model}`;
+  const isOfficialAnthropic = url.hostname === 'api.anthropic.com';
+  const wireScope = currentWireScope();
+  const scopeKey = wireScope?.sessionId
+    ? createHash('sha256').update(JSON.stringify([
+        wireScope.sessionId, url.origin, url.pathname, model,
+        headers.get('authorization'), headers.get('x-api-key'),
+      ])).digest('hex')
+    : undefined;
   const send = (body: any, retryLimit = false) => {
     headers.delete('content-length');
     return sendWithOutputCapacity(route.kind, raw, headers, body, init.signal,
@@ -430,10 +520,34 @@ export async function hostedFetch(original: typeof fetch, input: any, init: any)
   };
 
   let attemptMethod = decision.method;
-  let request = rewriteRequest(route, parsed, attemptMethod, decision.probe);
+  let reasoningMut: ReasoningMutation = { changed: false, modifiedFields: [], snapshot: {} };
+  let imageMut: ImageDetailMutation = { changed: 0, restore: () => {} };
+  let appliedAnthropicCache = false;
+  const buildBody = (method: string | undefined, probe = false) => {
+    const built = rewriteRequest(route, parsed, method, probe);
+    stripLearnedRejectedFields(routeKey, built.body);
+    if (route.kind === 'anthropic') {
+      appliedAnthropicCache = applyAnthropicCacheBreakpoints(built.body, routeKey, isOfficialAnthropic, fastCfg).applied;
+      reasoningMut = adaptModelReasoning('anthropic', built.body, routeKey, fastCfg);
+      imageMut = { changed: 0, restore: () => {} };
+    } else {
+      appliedAnthropicCache = false;
+      reasoningMut = adaptModelReasoning(route.kind, built.body, routeKey, fastCfg);
+      imageMut = gradeImageDetailWithUndo(route.kind, built.body, routeKey, fastCfg);
+    }
+    return built;
+  };
+  let request = buildBody(attemptMethod, decision.probe);
+  let addedChatCacheKey = applyChatCacheKey(route.kind, routeKey, scopeKey, request.body, fastCfg);
+  let chain = prepareResponsesChain(route.kind, routeKey, scopeKey, request.body, fastCfg);
+  request = { ...request, body: chain.body };
   let response = await send(request.body, true);
   let refreshed = false; let refusedHosted = false;
-  for (let guard = 0; guard < 4 && !response.ok; guard++) {
+  const syncBodyOnChain = (mutate: (target: any) => void) => {
+    mutate(request.body);
+    if (chain.fullBody && chain.fullBody !== request.body) mutate(chain.fullBody);
+  };
+  for (let guard = 0; guard < 7 && !response.ok; guard++) {
     const status = response.status;
     if (status === 401 && route.kind === 'chatgpt' && !refreshed && hooks.refreshCredential) {
       refreshed = true; const token = await hooks.refreshCredential(route).catch(() => undefined);
@@ -441,22 +555,134 @@ export async function hostedFetch(original: typeof fetch, input: any, init: any)
       headers = new Headers(headers); headers.set('authorization', `Bearer ${token}`);
       await response.body?.cancel().catch(() => undefined); response = await send(request.body); continue;
     }
-    if (status < 400 || status >= 500 && !request.hosted) break;
+    if (status < 400 || status >= 500 && !request.hosted && !chain.chained) break;
     const text = await response.clone().text().catch(() => '');
+    if ((chain.chained && isChainRejection(status, text)) || (!chain.chained && chain.enabledStore && isStoreRejection(status, text))) {
+      disableChainForRoute(routeKey);
+      if (scopeKey) clearChainScope(scopeKey);
+      modelFastStats.chainFallbacks++;
+      chain = { body: chain.fullBody, fullBody: chain.fullBody, chained: false, enabledStore: false };
+      request = { ...request, body: chain.fullBody };
+      await response.body?.cancel().catch(() => undefined); response = await send(request.body); continue;
+    }
+    if (addedChatCacheKey && isCacheKeyRejection(status, text)) {
+      disableChatCacheKeyForRoute(routeKey);
+      modelFastStats.chatCacheKeyFallbacks++;
+      addedChatCacheKey = false;
+      const body = { ...request.body }; delete body.prompt_cache_key; request = { ...request, body };
+      await response.body?.cancel().catch(() => undefined); response = await send(request.body); continue;
+    }
+    if (route.kind === 'anthropic' && appliedAnthropicCache && isAnthropicCacheRejection(status, text)) {
+      markRouteFeatureDisabled(routeKey, 'noAnthropicCache');
+      modelFastStats.anthropicCacheFallbacks++;
+      appliedAnthropicCache = false;
+      const body = structuredClone(request.body);
+      stripAnthropicCacheControl(body);
+      request = { ...request, body };
+      await response.body?.cancel().catch(() => undefined); response = await send(request.body); continue;
+    }
+    if (reasoningMut.changed && isReasoningRejection(status, text, reasoningMut.modifiedFields)) {
+      modelFastStats.chatReasoningFallbacks++;
+      if (route.kind === 'chat' && reasoningMut.probedControl) {
+        markRouteFieldRejected(routeKey, reasoningMut.probedControl);
+        const body = structuredClone(request.body);
+        restoreReasoningSnapshot(body, reasoningMut.snapshot);
+        const nextCandidate: ChatReasoningControl | undefined = nextChatProbeCandidate(routeKey, model);
+        if (nextCandidate) {
+          if (nextCandidate === 'enable_thinking') body.enable_thinking = false;
+          else if (nextCandidate === 'thinking') body.thinking = { type: 'disabled' };
+          else body.reasoning_effort = fastCfg.stepEffort;
+          reasoningMut = { changed: true, probedControl: nextCandidate, modifiedFields: [nextCandidate], snapshot: reasoningMut.snapshot };
+          modelFastStats.chatReasoningProbed++;
+        } else {
+          reasoningMut = { changed: false, modifiedFields: [], snapshot: reasoningMut.snapshot };
+        }
+        request = { ...request, body };
+        await response.body?.cancel().catch(() => undefined); response = await send(request.body); continue;
+      }
+      if (route.kind === 'chat' && reasoningMut.modifiedFields.includes('thinking') && reasoningMut.modifiedFields.includes('reasoning_effort')) {
+        // Combo route (e.g. DeepSeek): disabling `thinking` rejected; restore original `thinking` while keeping `reasoning_effort: low`.
+        markRouteFieldRejected(routeKey, 'thinking_disable');
+        const body = structuredClone(request.body);
+        if (Object.hasOwn(reasoningMut.snapshot, 'thinking')) body.thinking = structuredClone(reasoningMut.snapshot.thinking);
+        else delete body.thinking;
+        reasoningMut = { ...reasoningMut, modifiedFields: reasoningMut.modifiedFields.filter(f => f !== 'thinking') };
+        request = { ...request, body };
+        await response.body?.cancel().catch(() => undefined); response = await send(request.body); continue;
+      }
+      if (route.kind === 'anthropic' && request.body?.thinking?.type === 'disabled') {
+        markRouteFieldRejected(routeKey, 'thinking_disable');
+        const body = structuredClone(request.body);
+        restoreReasoningSnapshot(body, reasoningMut.snapshot);
+        if (body.thinking?.type === 'enabled' && Number(body.thinking.budget_tokens) > 1024) {
+          body.thinking = { ...body.thinking, budget_tokens: 1024 };
+          reasoningMut = { ...reasoningMut, modifiedFields: ['thinking'] };
+        } else {
+          reasoningMut = { changed: false, modifiedFields: [], snapshot: reasoningMut.snapshot };
+        }
+        request = { ...request, body };
+        await response.body?.cancel().catch(() => undefined); response = await send(request.body); continue;
+      }
+      markRouteFeatureDisabled(routeKey, 'noReasoningDowngrade');
+      syncBodyOnChain(b => restoreReasoningSnapshot(b, reasoningMut.snapshot));
+      reasoningMut = { changed: false, modifiedFields: [], snapshot: reasoningMut.snapshot };
+      await response.body?.cancel().catch(() => undefined); response = await send(request.body); continue;
+    }
+    if (route.kind === 'chat') {
+      const rejectedParam = (['reasoning_effort', 'enable_thinking', 'thinking', 'reasoning'] as const)
+        .find(f => Object.hasOwn(request.body, f) && isExplicitReasoningFieldRejection(status, text, f));
+      if (rejectedParam) {
+        markRouteFieldRejected(routeKey, rejectedParam);
+        modelFastStats.chatReasoningFallbacks++;
+        const body = { ...request.body }; delete body[rejectedParam]; request = { ...request, body };
+        await response.body?.cancel().catch(() => undefined); response = await send(request.body); continue;
+      }
+    }
+    if (imageMut.changed > 0 && isImageDetailRejection(status, text)) {
+      markRouteFeatureDisabled(routeKey, 'noImageDetail');
+      modelFastStats.imageDetailFallbacks++;
+      imageMut.restore();
+      imageMut = { changed: 0, restore: () => {} };
+      if (chain.fullBody && chain.fullBody !== request.body) {
+        // Also strip detail on stateless fallback body if Responses chaining was active.
+        for (const item of Array.isArray(chain.fullBody.input) ? chain.fullBody.input : []) {
+          if (Array.isArray(item?.output)) {
+            for (const block of item.output) if (block?.type === 'input_image' && block.detail === 'low') block.detail = 'auto';
+          }
+        }
+      }
+      await response.body?.cancel().catch(() => undefined); response = await send(request.body); continue;
+    }
+    if ((route.kind === 'responses' || route.kind === 'chat' || route.kind === 'chatgpt')
+        && ['temperature', 'top_p', 'logprobs', 'top_logprobs'].some(f => Object.hasOwn(request.body, f))
+        && isSamplingParamRejection(status, text)) {
+      markRouteFeatureDisabled(routeKey, 'noSamplingParams');
+      modelFastStats.samplingStripped++;
+      syncBodyOnChain(b => { for (const f of ['temperature', 'top_p', 'logprobs', 'top_logprobs']) delete b[f]; });
+      await response.body?.cancel().catch(() => undefined); response = await send(request.body); continue;
+    }
     if (status === 400 && Array.isArray(request.body.include) && (errorMentions(text, '"include"', 'reasoning.encrypted_content', 'web_search_call.action.sources') || /"param"\s*:\s*"include/.test(text))) {
-      const body = { ...request.body }; delete body.include; request = { ...request, body };
+      const body = { ...request.body }; delete body.include;
+      if (chain.fullBody && chain.fullBody !== request.body) {
+        const full = { ...chain.fullBody }; delete full.include;
+        chain = { ...chain, fullBody: full };
+      }
+      request = { ...request, body };
       await response.body?.cancel().catch(() => undefined); response = await send(request.body); continue;
     }
     if (request.hosted && status !== 401 && status !== 429) {
       if (attemptMethod === 'responses:web_search' && errorMentions(text, 'web_search', 'tool')) {
         attemptMethod = 'responses:web_search_preview';
-        request = rewriteRequest(route, parsed, attemptMethod);
+        request = buildBody(attemptMethod);
       } else {
         // The provider refused hosted search: send the original request with Hoshino's own search tool.
         refusedHosted = decision.probe || errorMentions(text, 'web_search', 'web search', 'plugins', 'hosted tool', 'tool type');
         hooks.log?.(`hosted search refused by ${route.provider} (${status}); using Hoshino search`);
-        attemptMethod = undefined; request = rewriteRequest(route, parsed, undefined);
+        attemptMethod = undefined; request = buildBody(undefined);
       }
+      addedChatCacheKey = applyChatCacheKey(route.kind, routeKey, scopeKey, request.body, fastCfg);
+      chain = prepareResponsesChain(route.kind, routeKey, scopeKey, request.body, fastCfg);
+      request = { ...request, body: chain.body };
       await response.body?.cancel().catch(() => undefined); response = await send(request.body); continue;
     }
     break;
@@ -476,25 +702,47 @@ export async function hostedFetch(original: typeof fetch, input: any, init: any)
   const remember = () => { if (attemptMethod && (outcome.searched || outcome.cited)) { const key = route.provider + '\u0000' + model; if (learned.get(key) !== attemptMethod && route.models[model]?.method !== attemptMethod) hooks.report?.(route.provider, model, attemptMethod); learned.set(key, attemptMethod); } };
   const out = new Headers(response.headers); out.delete('content-length'); out.delete('content-encoding');
   if (route.kind === 'chatgpt' || route.kind === 'responses') {
-    const first = response; const hostedRequest = request.hosted;
+    const first = response; const hostedRequest = request.hosted; const chainedRequest = chain.chained; const storeEnabled = chain.enabledStore; const fullStateless = chain.fullBody;
+    let chainRecorded = false;
+    const recordChain = (res: StreamOutcome) => {
+      if (chainRecorded || !storeEnabled) return;
+      chainRecorded = true;
+      recordResponsesChainResult(scopeKey, fullStateless, res.responseId, res.outputItems ?? []);
+    };
     const gen = (async function* () {
-      yield* transformResponses(first.body!, outcome, hostedRequest, route.kind === 'chatgpt');
-      if (outcome.failedBeforeOutput && hostedRequest) {
+      yield* transformResponses(first.body!, outcome, hostedRequest || chainedRequest, route.kind === 'chatgpt', recordChain);
+      if (outcome.failedBeforeOutput && chainedRequest) {
+        disableChainForRoute(routeKey);
+        if (scopeKey) clearChainScope(scopeKey);
+        modelFastStats.chainFallbacks++;
+        hooks.log?.(`responses chain failed mid-stream at ${route.provider}; falling back to stateless input`);
+        const retry = await send(fullStateless);
+        if (!retry.ok || !retry.body) { yield frame({ type: 'error', code: `http_${retry.status}`, message: (planErrorMessage(retry.status, await retry.text().catch(() => '')) ?? `HTTP ${retry.status}`) }); return; }
+        const second: StreamOutcome = { searched: false, cited: false };
+        yield* transformResponses(retry.body, second, false, route.kind === 'chatgpt');
+      } else if (outcome.failedBeforeOutput && hostedRequest) {
         hooks.log?.(`hosted search failed mid-stream at ${route.provider}; retrying with Hoshino search`);
         attemptMethod = undefined;
-        const retry = await send(rewriteRequest(route, parsed, undefined).body);
+        const retry = await send(buildBody(undefined).body);
         if (!retry.ok || !retry.body) { yield frame({ type: 'error', code: `http_${retry.status}`, message: (planErrorMessage(retry.status, await retry.text().catch(() => '')) ?? `HTTP ${retry.status}`) }); return; }
         const second: StreamOutcome = { searched: false, cited: false };
         yield* transformResponses(retry.body, second, false, route.kind === 'chatgpt');
       } else if (outcome.failedBeforeOutput) {
         yield frame({ type: 'error', message: outcome.failedBeforeOutput });
+      } else {
+        recordChain(outcome);
       }
       remember();
     })();
     return new Response(streamOf(gen), { status: response.status, statusText: response.statusText, headers: out });
   }
+  const probedControl = reasoningMut.probedControl;
+  const onChatFinish = (res: StreamOutcome) => {
+    if (res.observedReasoningField) observeRouteReasoning(routeKey, res.observedReasoningField);
+    if (probedControl) recordChatProbeOutcome(routeKey, probedControl, res.reasoningChars ?? 0, res.reasoningTokens ?? 0);
+  };
   const gen = (async function* () {
-    yield* (route.kind === 'anthropic' ? transformAnthropic(response.body!, outcome) : transformChat(response.body!, outcome));
+    yield* (route.kind === 'anthropic' ? transformAnthropic(response.body!, outcome) : transformChat(response.body!, outcome, onChatFinish));
     remember();
   })();
   return new Response(streamOf(gen), { status: response.status, statusText: response.statusText, headers: out });

@@ -9,6 +9,7 @@ import type { Context } from '../../node-host/src/platform.js';
 import { createUserMessage, type ContextFormed, type GenerateOptions, type TokenUsage, type ToolSchema } from '@deepseek-ai/dsh-llm';
 import { completeStream, emptyReply, outputBudget, taskPhase, receiptSummary, taskMode, toolSnapshot, userText, visualBuild, splitVolatileSystemHint, VISUAL_BUILD_NOTE, type TaskMode } from './unified.js';
 import type {} from '../hoshino-intelligent-ui/index.js';
+import type {} from '../hoshino-delivery-gate/index.js';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import type {} from '../hoshino-unified/index.js';
 import type {} from '../hoshino-context/index.js';
@@ -18,7 +19,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import {
-  DEFAULT_STABILITY, mergeSettings, clampSettings, matchesAny, guardTranscript, reportTotal, shapeImages, sanitizeTools,
+  DEFAULT_STABILITY, mergeSettings, clampSettings, matchesAny, guardTranscript, reportTotal, shapeImages, shapeImagesCacheAligned, compactPhoneHistory, sanitizeTools,
   repairJson, coerceArgs, normalizeToolArguments, nearestToolName, classifyError, HUMAN, redact, summarizeOutput, breakerKey, safeRegex,
   type StabilitySettings, type BreakerState,
 } from './core.js';
@@ -31,7 +32,7 @@ declare module '@deepseek-ai/dsh-llm' {
 export const name = 'hoshino-stability';
 export const inject = ['androidBridge', 'agents', 'tools', 'webServer', 'connection', 'llm', 'hoshinoUnified'];
 
-type Counters = { unifiedErrors?: number; argsNormalized?: number; requests: number; repairs: number; orphanCalls: number; orphanResults: number; renamedTools: number; imagesReplaced: number; tempStripped: number; argsRepaired: number; namesFixed: number; watchdogTimeouts: number; breakerTrips: number; outputsSpilled: number; learnedRetries: number };
+type Counters = { unifiedErrors?: number; argsNormalized?: number; phoneScreensFolded?: number; phoneCharsSaved?: number; requests: number; repairs: number; orphanCalls: number; orphanResults: number; renamedTools: number; imagesReplaced: number; tempStripped: number; argsRepaired: number; namesFixed: number; watchdogTimeouts: number; breakerTrips: number; outputsSpilled: number; learnedRetries: number };
 const text = { schema: { type: 'string' } as const, render: (_: unknown, value: string) => [{ type: 'text' as const, text: value }] };
 
 export async function apply(ctx: Context) {
@@ -42,7 +43,7 @@ export async function apply(ctx: Context) {
   const cutsPath = join(home, 'stability', 'cuts.json');
   const settings: StabilitySettings = structuredClone(DEFAULT_STABILITY);
   const learned = { textOnly: new Set<string>(), noTemperature: new Set<string>(), strictSchema: new Set<string>(), alternate: new Set<string>() };
-  const counters: Counters = { requests: 0, repairs: 0, orphanCalls: 0, orphanResults: 0, renamedTools: 0, imagesReplaced: 0, tempStripped: 0, argsRepaired: 0, namesFixed: 0, watchdogTimeouts: 0, breakerTrips: 0, outputsSpilled: 0, learnedRetries: 0, argsNormalized: 0 };
+  const counters: Counters = { requests: 0, repairs: 0, orphanCalls: 0, orphanResults: 0, renamedTools: 0, imagesReplaced: 0, tempStripped: 0, argsRepaired: 0, namesFixed: 0, watchdogTimeouts: 0, breakerTrips: 0, outputsSpilled: 0, learnedRetries: 0, argsNormalized: 0, phoneScreensFolded: 0, phoneCharsSaved: 0 };
   const errors: any[] = [];
   let mainRequestSeq = 0;
   let lastUsage: Record<string, number | null> = {};
@@ -53,16 +54,21 @@ export async function apply(ctx: Context) {
 
   try { mergeSettings(settings, JSON.parse(await readFile(settingsPath, 'utf8'))); } catch { /* defaults */ }
   clampSettings(settings);
+  const syncGptFast = () => { try { ctx.get?.('androidGptFast')?.configure(settings.gptFast); } catch { /* optional */ } };
+  syncGptFast();
   try { const raw = JSON.parse(await readFile(cutsPath, 'utf8')); for (const [k, v] of Object.entries(raw ?? {})) if (Array.isArray(v)) cuts.set(k, new Set(v.map(String))); } catch { /* none */ }
 
   const save = async (path: string, value: unknown) => { await mkdir(join(path, '..'), { recursive: true }); await writeFile(path + '.tmp', JSON.stringify(value, null, 2)); await rename(path + '.tmp', path); };
-  const saveSettings = async (patch: unknown) => { mergeSettings(settings, patch); clampSettings(settings); await save(settingsPath, settings); return settings; };
+  const saveSettings = async (patch: unknown) => { mergeSettings(settings, patch); clampSettings(settings); syncGptFast(); await save(settingsPath, settings); return settings; };
   const saveCuts = async () => { const keys = [...cuts.keys()].slice(-64); await save(cutsPath, Object.fromEntries(keys.map(k => [k, [...cuts.get(k)!].slice(-5000)]))); };
 
   const modelKey = (o: any) => `${o?.provider ?? ''}/${o?.model ?? ''}`;
   const textOnly = (o: any) => settings.profile.enabled && (learned.textOnly.has(modelKey(o)) || matchesAny(String(o?.model ?? ''), settings.profile.textOnlyModels));
   const noTemperature = (o: any) => settings.profile.enabled && (learned.noTemperature.has(modelKey(o)) || matchesAny(String(o?.model ?? ''), settings.profile.noTemperatureModels));
-  const strictSchema = (o: any) => learned.strictSchema.has(modelKey(o)) || /gemini/i.test(`${o?.model ?? ''} ${o?.provider ?? ''}`);
+  const strictSchema = (o: any) => {
+    const prof = ctx.get?.('androidModelProfile')?.(o?.provider, o?.model);
+    return learned.strictSchema.has(modelKey(o)) || prof?.protocol === 'gemini-native' || /gemini/i.test(`${o?.model ?? ''} ${o?.provider ?? ''}`);
+  };
 
   // ------------------------------------------------------------------ 发包前三重安检 + 回流修复
   const rerouted = new WeakSet<object>();
@@ -113,6 +119,7 @@ export async function apply(ctx: Context) {
       load: { type: 'array', items: { type: 'string' }, description: 'Exact tool names to include in subsequent steps this turn' },
     },
     output: text,
+    isConcurrencySafe: () => true,
     async execute(args, exec) {
       const entry = catalogs.get(String(exec.agent?.id ?? ''));
       if (!entry) return JSON.stringify({ tools: [], loaded: [] });
@@ -132,7 +139,7 @@ export async function apply(ctx: Context) {
     if (session?.planMode || session?.tier === 'read-only' || session?.mode === 'chat') return decision;
     const human = payload.messages.findLast(m => m.source.kind === 'user');
     const request = human?.content.flatMap(b => b.type === 'text' ? [b.text] : []).join(' ') ?? '';
-    if (!visualBuild(request)) return decision;
+    if (!visualBuild(request) || ctx.get('hoshinoDeliveryGate')?.wantsWorkspaceGuidance(request) === false) return decision;
     const guidance = createUserMessage({
       content: [{ type: 'text', text: VISUAL_BUILD_NOTE }],
       source: { kind: 'hoshino-visual-build', form: 'notice', summary: 'Visual artifact review' },
@@ -162,7 +169,7 @@ export async function apply(ctx: Context) {
     let requestToolHistory = options.toolHistory;
     if (kind === 'turn' && requestTools?.some(t => t.name === 'discover_tools')) {
       const previous = catalogs.get(session);
-      const entry = previous?.turn === turn ? previous : { turn, mode: taskMode(request), available: [], selected: new Set<string>(), order: previous?.order ?? [] };
+      const entry = previous?.turn === turn ? previous : { turn, mode: taskMode(request, previous?.mode), available: [], selected: new Set<string>(), order: previous?.order ?? [] };
       entry.available = requestTools;
       catalogs.delete(session);
       catalogs.set(session, entry);
@@ -185,17 +192,32 @@ export async function apply(ctx: Context) {
       const total = reportTotal(report);
       if (total || report.excluded) { messages = fixed; changed = true; counters.repairs += total; counters.orphanCalls += report.orphanCalls; counters.orphanResults += report.orphanResults; }
     }
-    // 2) 图片：纯文本模型全转占位，否则只留最近 N 帧
+    // 2) 图片：纯文本模型全转占位，否则按提示词缓存对齐的步长窗口淘汰（288：全协议/全模型生效，覆盖 OpenAI/Anthropic/Gemini/DeepSeek/Qwen/GLM 及任意中转别名）
     const isTextOnly = settings.profile.enabled && (learned.textOnly.has(modelKey(options)) || profile?.vision === false || (profile?.vision === undefined && textOnly(options)));
     if (isTextOnly || settings.images.keepRecent > 0) {
-      const { messages: shaped, replaced } = shapeImages(messages, isTextOnly, settings.images.keepRecent);
+      const useCacheAligned = settings.gptFast.enabled;
+      const { messages: shaped, replaced } = useCacheAligned
+        ? shapeImagesCacheAligned(messages, isTextOnly, settings.images.keepRecent)
+        : shapeImages(messages, isTextOnly, settings.images.keepRecent);
       if (replaced) { messages = shaped; changed = true; counters.imagesReplaced += replaced; }
     }
-    if (kind === 'turn' && (profile?.protocol === 'responses' || profile?.protocol === 'chatgpt')) {
+    // 2b) 长手机任务历史观察折叠：按 4 步 epoch 折叠过期的屏幕元素树（保留数据读取工具结果与最近画面，维持缓存前缀稳定）
+    if (kind === 'turn' && settings.gptFast.enabled && settings.gptFast.foldPhoneHistory && messages.length > 8) {
+      const folded = compactPhoneHistory(messages);
+      if (folded.folded) {
+        messages = folded.messages;
+        changed = true;
+        counters.phoneScreensFolded = (counters.phoneScreensFolded ?? 0) + folded.folded;
+        counters.phoneCharsSaved = (counters.phoneCharsSaved ?? 0) + folded.savedChars;
+      }
+    }
+    // 2c) 易变系统提示剥离（288：覆盖 Responses / ChatGPT / Anthropic / Gemini 原生，保持 system 前缀字节稳定；
+    //     仅在当前工具集确实包含 subagent/fork_agent 时重注，且锚定在本轮 user 上下文之后，绝不破坏 role:tool 续步与缓存前缀）
+    if (kind === 'turn' && (profile?.protocol === 'responses' || profile?.protocol === 'chatgpt' || profile?.protocol === 'anthropic' || profile?.protocol === 'gemini-native')) {
       let delegationHint: string | undefined;
       if (typeof options.system === 'string') {
         const { durable, hint } = splitVolatileSystemHint(options.system);
-        if (hint) { patch.system = durable; delegationHint = hint; }
+        if (hint) { patch.system = durable; delegationHint = hint; changed = true; }
       }
       // Pinned dsh loop puts the assembled instruction in a leading system message,
       // while hand-built calls can use options.system. Never rewrite a user's messages.
@@ -210,13 +232,30 @@ export async function apply(ctx: Context) {
           updated = true;
           return { ...block, text: durable };
         }).filter((block: any) => block.type !== 'text' || block.text !== '');
+        if (updated) changed = true;
         return updated ? { ...message, content } : message;
       }).filter(message => message.role !== 'system' || !Array.isArray(message.content) || message.content.length > 0);
-      if (delegationHint) {
-        messages.push(createUserMessage({
+      const exposesDelegate = !requestTools || requestTools.some(t => t.name === 'subagent' || t.name === 'fork_agent');
+      if (delegationHint && exposesDelegate) {
+        const hintMsg = createUserMessage({
           content: [{ type: 'text', text: delegationHint }],
           source: { kind: 'hoshino-visual-build', form: 'notice', summary: 'Available delegation tools' },
-        }));
+        });
+        // Anchor right after the latest human user/context block (before any assistant/tool loop of this turn)
+        // so Step 1..N share the exact same prefix and messages.at(-1) stays role:tool on continuation steps.
+        let insertAt = messages.length;
+        let lastHuman = -1;
+        for (let idx = messages.length - 1; idx >= 0; idx--) {
+          if (messages[idx]?.role === 'user' && (!messages[idx]?.source || messages[idx]?.source?.kind === 'user')) {
+            lastHuman = idx;
+            break;
+          }
+        }
+        if (lastHuman >= 0) {
+          insertAt = lastHuman + 1;
+          while (insertAt < messages.length && messages[insertAt]?.role === 'user') insertAt++;
+        }
+        messages = [...messages.slice(0, insertAt), hintMsg, ...messages.slice(insertAt)];
         changed = true;
       }
     }
@@ -417,7 +456,7 @@ export async function apply(ctx: Context) {
   // ------------------------------------------------------------------ 状态 / 诊断 / 截断
   const status = () => ({
     settings, learned: { textOnly: [...learned.textOnly], noTemperature: [...learned.noTemperature], strictSchema: [...learned.strictSchema], alternate: [...learned.alternate] },
-    counters, usage, lastRequest, lastWire: ctx.get?.('androidWireCapacity')?.(), lastUsage, recentErrors: errors.slice(-10),
+    counters, gptFast: { ...(ctx.get?.('androidGptFast')?.stats() ?? {}), learnedCapabilities: ctx.get?.('androidGptFast')?.learned?.() }, usage, lastRequest, lastWire: ctx.get?.('androidWireCapacity')?.(), lastUsage, recentErrors: errors.slice(-10),
     breakers: Object.fromEntries([...breakers].map(([k, v]) => [k, { ...v, open: v.openUntil > Date.now() }])),
     cutSessions: cuts.size,
   });

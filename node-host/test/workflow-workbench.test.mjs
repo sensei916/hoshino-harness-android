@@ -103,6 +103,7 @@ test('on-device DSH workflows govern workbench writes, draft handoff and app lau
     const res=await fetch(base+'/mobile/control',{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify({action:'workflows',request})});
     assert.equal(res.status,200,await res.clone().text());return res.json();
   };
+  await fetch(base+'/mobile/control',{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify({action:'m2',request:{operation:'approval-mode',scope:'default',mode:'manual'}})});
   assert.deepEqual(await flow({op:'save',workflow:{id:'charge_log',title:'Charge log',steps:[
     {id:'device',tool:'get_device_info',args:{}},
     {id:'record',tool:'tracker_record',args:{id:'${input.trackerId}',value:'${device.sample.percent}'}},

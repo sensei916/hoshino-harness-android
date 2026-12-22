@@ -22,12 +22,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/**
- * Takeover (PH17): the agent hands the current app to the user. "我来处理" moves the app's task from the
- * agent display to the main screen; "处理好了" moves it back and the screen is re-read and diffed for the
- * model; "跳过" never counts as done. Requests queue (one at a time, in order: CU4). Offered from the
- * notification and from the capsule card.
- */
+/** Manual handoff when explicitly requested: user may handle on the virtual display or move to the main screen. */
 class PhoneTakeover private constructor(private val context: Context) {
     data class Pending(val sessionId: String, val reason: String, val taskId: Int, val movedToMain: Boolean = false) {
         val acceptsInput: Boolean get() = !movedToMain

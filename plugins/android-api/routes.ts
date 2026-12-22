@@ -44,7 +44,7 @@ function modelEntry(p: Provider, id: string, responses: boolean) {
     ...(p.type === 'anthropic' && (model?.defaultEffort?.toLowerCase() === 'max' || /^deepseek(?:[-_.]|$)/i.test(id)) ? { compat: { forceAdaptiveThinking: true } } :
       thoughtFormat ? { compat: { thinkingFormat: thoughtFormat, ...(thoughtFormat === 'deepseek' ? { supportsReasoningEffort: true } : {}), maxTokensField: 'max_tokens' } } :
       completionCompat && family === 'openai' && efforts ? { compat: { supportsReasoningEffort: true, maxTokensField: 'max_completion_tokens' } } :
-      completionCompat && model?.reasoning === true && efforts && (family === 'generic' || family === 'local') ? { compat: { supportsReasoningEffort: true } } :
+      completionCompat && efforts ? { compat: { supportsReasoningEffort: true } } :
       responses && p.type === 'openai-codex' ? { compat: { supportsMaxOutputTokens: false } } : {}),
     contextWindow: model?.contextLength && model.contextLength > 0 ? model.contextLength : 128000,
     maxTokens: profile.maxOutput,

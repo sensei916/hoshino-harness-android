@@ -25,48 +25,27 @@ internal class SquadDispatchException(
     fun display(): String = "${step.label}：$userDetail"
 }
 
-/**
- * A previous voice in a discussion is useful context, not a required dependency.
- * Within each discussion pass and multi-mention action, members can run independently.
- * Repeating the same voice after it has already failed would be an automatic extra attempt.
- */
+/** Mentions and managed stages keep their existing boundaries. Discussion uses the
+ * event-driven relay: order gives speakers a chance to respond, not a hard dependency. */
 internal fun RunPlan.independentWaves(): List<List<Round>> = when (rounds.firstOrNull()?.phase) {
     RoundRole.Directed -> listOf(rounds)
-    RoundRole.Statement -> {
-        val voices = rounds.map { it.seat.id }.distinct().size
-        if (singlePassOpener() != null) {
-            // Wait for only one opening voice. A missing opener changes the context,
-            // never the eligibility of the remaining independent responders.
-            listOf(rounds.take(1), rounds.drop(1))
-        } else rounds.chunked(voices)
-    }
+    RoundRole.Statement -> rounds.chunked(rounds.distinctBy { it.seat.id }.size)
     else -> batches
 }
 
-/** The same ordering boundary drives execution and the member's pre-dispatch status. */
-internal fun <T> singlePassOpener(
-    pass: List<T>, phase: (T) -> RoundRole, member: (T) -> String,
-): T? = pass.firstOrNull()?.takeIf {
-    pass.size > 1 && pass.all { phase(it) == RoundRole.Statement } &&
-        pass.distinctBy(member).size == pass.size
-}
-
-internal fun RunPlan.singlePassOpener(): Round? = singlePassOpener(rounds, Round::phase) { it.seat.id }
-
-/** Ephemeral prompt guidance only; it never assigns new work or escalates permission. */
-internal fun RunPlan.singlePassFocus(round: Round, confirmedOpening: Boolean): String? {
-    val all = rounds
-    if (round.phase != RoundRole.Statement || singlePassOpener() == null) return null
-    return when (val index = all.indexOf(round)) {
-        -1 -> null
-        0 -> "先给一个主张和成立所需的主要条件，留出值得后续成员验证的分歧。"
-        else -> {
-            val focus = listOf("找一个会改变结论的反例", "给一个能马上执行的验证步骤",
-                "提出一个有明确取舍的备选", "检查一个前面容易忽略的边界")[index - 1]
-            if (confirmedOpening) "点出开场发言中的一条具体主张；结合自己的职责，$focus。不要猜测其他并行成员的回复。"
-            else "没有已确认的开场结论。只依据用户原题与自己的职责，$focus；不要编造他人观点。"
-        }
-    }
+internal fun RunPlan.discussionFocus(round: Round, hasPeer: Boolean): String? {
+    if (round.phase != RoundRole.Statement) return null
+    val index = rounds.indexOfFirst { it.id == round.id }
+    if (index < 0) return null
+    val seats = rounds.distinctBy { it.seat.id }.size
+    if (index == 0) return "直接说你怎么看，给一个具体理由。不要替后面的人预告他们会说什么。"
+    if (index >= seats) return if (hasPeer)
+        "这是你第二次发言。看自己上次之后别人补了什么，再决定是修正、推进，还是一句话表示不变；不要重写初稿。"
+        else "这是你第二次发言，还没有别人的完整答复。没新信息就一句话说清，不要虚构共识。"
+    val angle = listOf("留意一个可能改变判断的细节", "把建议落到一个具体例子或做法",
+        "说说另一种选法的代价", "补上前面容易漏掉的一个条件")[(index-1) % 4]
+    return if (hasPeer) "接着一位已经发言的同伴说，$angle。结合你的角色，不必逐条点评，也不用为了不同而反对。"
+        else "还没有别人的完整观点，只依据用户原题与你的角色回答；$angle。不要编造别人的意见。"
 }
 
 internal fun RunPlan.requiredSteps(): Map<String, List<String>> = buildMap {

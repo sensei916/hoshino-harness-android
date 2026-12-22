@@ -114,7 +114,9 @@ sealed interface ChatItem {
 }
 
 @Immutable
-data class QueuedMessage(val id: String, val text: String, val attachments: List<Attachment>)
+data class QueuedMessage(val id: String, val text: String, val attachments: List<Attachment>,
+    /** Only user-submitted local followups carry routing. The kernel outbox owns waiting: entries. */
+    val turnOptions: TurnOptions? = null)
 
 /**
  * 一个展示分组（一轮）：从一条用户消息开始到下一条用户消息之前（与原 presentTurns 的分组规则一致）。
@@ -212,6 +214,8 @@ class SessionStore(
     private val pendingLock = Any()
     private val pending = LinkedHashMap<String, Pair<HarnessEvent, StringBuilder>>()
     private var flushScheduled = false
+    /** Multiple screens can observe the same end-of-turn event; only one may claim its followup. */
+    private val claimedFollowups = LinkedHashSet<Pair<String, String>>()
 
     /** 归约次数统计（测试与诊断用）。 */
     @Volatile var reduceCount: Long = 0; private set
@@ -329,6 +333,26 @@ class SessionStore(
         return popped
     }
 
+    internal fun claimFollowup(e: HarnessEvent.TurnFinished): QueuedMessage? {
+        if (e.replayed || e.cancelled || e.failure != null || e.turnId.isBlank()) return null
+        synchronized(pendingLock) {
+            val key = e.sessionId to e.turnId
+            if (key in claimedFollowups) return null
+            val state = flow(e.sessionId)
+            while (true) {
+                val s = state.value
+                if (s.running) return null
+                val q = s.queued.firstOrNull { !it.id.startsWith("waiting:") && it.turnOptions != null } ?: return null
+                val rest = s.queued.filterNot { it.id == q.id }
+                if (state.compareAndSet(s, s.copy(queued = rest))) {
+                    claimedFollowups.add(key)
+                    if (claimedFollowups.size > 256) claimedFollowups.iterator().also { it.next(); it.remove() }
+                    return q
+                }
+            }
+        }
+    }
+
     fun clear(sessionId: String) {
         synchronized(statesLock) { states.remove(sessionId); evicted.remove(sessionId) }
     }
@@ -339,10 +363,10 @@ class SessionStore(
     private fun SessionState.append(item: ChatItem): SessionState {
         val newGroup = item is ChatItem.User || turns.isEmpty()
         val nextTurns: List<TurnItems> = if (newGroup) {
-            turns + TurnItems(item.id, listOf(item))
+            turns.addingTail(TurnItems(item.id, listOf(item)))
         } else {
             val last = turns.last()
-            turns.dropLast(1) + TurnItems(last.key, last.items + item)
+            turns.replacingTail(TurnItems(last.key, last.items + item))
         }
         val mark = pendingTurn?.copy(groupKey = nextTurns.last().key)
         return copy(turns = nextTurns, turnMarks = if (mark == null) turnMarks else turnMarks + mark, pendingTurn = null)
@@ -387,7 +411,10 @@ class SessionStore(
         val updated = block(old)
         if (updated === old) return this
         val items = group.items.toMutableList().also { it[i] = updated }
-        val nextTurns = turns.toMutableList().also { it[t] = TurnItems(group.key, items) }
+        val changed = TurnItems(group.key, items)
+        // A late approval/result may update an older turn. Never reuse the history marker then.
+        val nextTurns = if (t == turns.lastIndex) turns.replacingTail(changed)
+            else turns.toMutableList().also { it[t] = changed }
         return copy(turns = nextTurns)
     }
 

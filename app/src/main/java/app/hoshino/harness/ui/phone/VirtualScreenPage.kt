@@ -196,6 +196,7 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
         if (mcpCanvas != null && handoff == null) {
             HButton(if (onMcpCanvas) "Android" else "MCP", { showMcpCanvas = !onMcpCanvas }, compact = true)
         } else if (onMcpView != null) IconBtn(HIcons.Server, "查看 MCP 画面", onMcpView)
+        if (canStop) IconBtn(HIcons.Stop, "停止虚拟屏操作", onClick = stopTask)
         IconBtn(HIcons.More, "画面设置", { showMore = true })
     }) {
         wakeProgress.entries.firstOrNull()?.let { (server, progress) ->
@@ -334,6 +335,11 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
                     screenScale = 1f; zoom = PreviewZoom.IDENTITY; screenPrefs.edit().putFloat("scale", 1f).apply()
                 })
                 Hairline()
+                ListRow("复制本机计时（不含界面内容）", icon = HIcons.More, onClick = {
+                    context.getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("Hoshino timing",controller.localTiming()))
+                    showMore = false
+                })
                 ListRow("停止任务", icon = HIcons.Stop, titleColor = c.danger, onClick = { showMore = false; stopTask() })
             }
             Text("双指捏合放大 / 缩小虚拟屏本身。点「接管」后 AI 暂停，单指点按、长按、滑动会操作虚拟屏；点「交还 AI」继续。",
