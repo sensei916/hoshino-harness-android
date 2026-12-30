@@ -1,0 +1,19 @@
+{
+  "base": "d4c73e4060e50cc6966d37309076415138db65c3",
+  "files": {
+    "app/src/main/res/raw/hoshino_iui_acorn.js": "b95392d79457d0357555c5ed3e56302d074b92dff119bcf3b44179500b10e9df",
+    "plugins/hoshino-mcp/vendor/mcp-sdk.js": "efe24b71a0fd0ca55fff2de807e5f12e3764a047225fe7f00bea983472cb2c28",
+    "vendor/liquid-glass/upstream/controls/glass/runtime.ts": "f29e00547656179dbdf4fcdca417aa4682c727f21b7f651dba1ccef4ec51d001",
+    "vendor/liquid-glass/upstream/dom-snapshot.ts": "842ae220581f48398dd6693b3b3a9b56f340a66170003cdedb034969cf2e2bae",
+    "vendor/liquid-glass/upstream/engine.ts": "039cdf773335016243c7db7e60faf7038e555878bd8b6f34295e9a280acbd680",
+    "vendor/liquid-glass/upstream/glass-accordion.tsx": "02fe8684de1df4c76468433c6d549294a7346fd9f185860d5911e8686dacc7fc",
+    "vendor/liquid-glass/upstream/glass-date-reel.tsx": "0a626cf3ae9335b9de131e343a258ecf6995d970562b737e7952bdf0a86ba464",
+    "vendor/liquid-glass/upstream/glass-input.tsx": "0916056573e6857833f7a98a24b94fec05415ce051176f62d8fb8ba129c0e561",
+    "vendor/liquid-glass/upstream/glass-layer.tsx": "89b3dbe5dbbc87bffc1baf83a703c1c80d71bd48e2c1bd8107fd6b3aefad9af1",
+    "vendor/liquid-glass/upstream/glass-lens.tsx": "3ed9109233eee04bbebcd50ae99cabd53025ed794795c63af944b88cafcc2375",
+    "vendor/liquid-glass/upstream/glass-popup.tsx": "1db04df9b4b2496684cdf486b44541f04ecc0d7ef4f736709ddff2642d692e14",
+    "vendor/liquid-glass/upstream/glass-search.tsx": "e430146734e680e55fa38eaae2b621b3d5ee2ba9b16271a0050f97d75c334c3d",
+    "vendor/liquid-glass/upstream/glass-slide-to-confirm.tsx": "2c082b5f4b4d36d6f6513ea1d03550eb5fd68a40d8fcccec95ad265d17726588",
+    "vendor/liquid-glass/upstream/glass-toast.tsx": "6e5bf343be7a9d6f1c199596bba4b336f6b32bcfba27f12fd8f59ccc370d79b3"
+  }
+}
