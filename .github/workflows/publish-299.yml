@@ -1,0 +1,43 @@
+name: Publish verified M4.5 APKs
+on:
+  push:
+    branches: ['publish/m4.5-299']
+permissions:
+  contents: write
+concurrency: hoshino-publish-build-299
+jobs:
+  release:
+    if: github.repository == 'sensei916/hoshino-harness-android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TARGET: 7773ea428ae00f5ae919d228e2fa64db443ce8c7
+      TAG: v0.4.0-m4.5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore public downloads and check SHA-256
+        run: |
+          set -euo pipefail
+          mkdir assets
+          cp Hoshino-Harness-M4.5-Install.pdf docs/releases/M4.5-299-zh-CN.md assets/
+          echo 'e24010bfe64db7602271de0a6965325e6fac01494b5876835e383d5683ab4853  assets/Hoshino-Harness-M4.5-Install.pdf' | sha256sum -c -
+          python3 .github/prepare-299.py
+          cd assets
+          sha256sum * > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+      - name: Publish only after every draft asset matches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd assets
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/release/m4.5-299" --jq .sha)" = "$TARGET"
+          gh release create "$TAG" --draft --target "$TARGET" --title 'Hoshino Harness M4.5 正式版 · 说话操控虚拟屏，随时查看任务进度' --notes-file M4.5-299-zh-CN.md
+          gh release upload "$TAG" ./*
+          gh release view "$TAG" --json assets --jq '.assets[] | [.name, .size, .state] | @tsv' | sort > ../remote
+          for a in *; do printf '%s\t%s\tuploaded\n' "$a" "$(stat -c %s "$a")"; done | sort > ../local
+          diff -u ../local ../remote
+          gh release edit "$TAG" --draft=false --prerelease=false --latest
+          gh release view "$TAG" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,files:[.assets[].name]}'
