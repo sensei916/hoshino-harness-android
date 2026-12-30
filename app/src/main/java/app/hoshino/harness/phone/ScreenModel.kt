@@ -31,6 +31,9 @@ data class UiElement(
     val ocr: Boolean = false,
     val exactResourceId: String? = null,
     val level: Int = 0,
+    /** Visible, half-open rectangle on this display. Retain single-pixel controls lost in 0..999 rounding. */
+    val pixels: PxRect? = null,
+    val windowId: Int? = null,
 ) {
     val cx: Int get() = if (bounds.size == 4) (bounds[0] + bounds[2]) / 2 else 0
     val cy: Int get() = if (bounds.size == 4) (bounds[1] + bounds[3]) / 2 else 0
@@ -52,6 +55,7 @@ data class ScreenSnapshot(
     val ocrUsed: Boolean = false,
     /** Window marked secure (FLAG_SECURE) or capture failed: the model must not expect a picture. */
     val secure: Boolean = false,
+    val density: Float = minOf(width, height) / 360f,
 ) {
     val texts: List<String> get() = elements.map { it.name }.filter { it.isNotBlank() }
     fun byRef(ref: String): UiElement? = elements.firstOrNull { it.ref == ref }

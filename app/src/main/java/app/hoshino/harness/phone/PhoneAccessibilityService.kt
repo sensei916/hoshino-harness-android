@@ -91,6 +91,9 @@ class PhoneAccessibilityService : AccessibilityService() {
         return w.type == AccessibilityWindowInfo.TYPE_APPLICATION
     }
 
+    override fun onKeyEvent(event:android.view.KeyEvent):Boolean =
+        HardwareKillSwitch.handle(this,event) || super.onKeyEvent(event)
+
     override fun onInterrupt() = Unit
 
     /** Windows on [displayId], read from the currently connected instance (empty when none is connected). */
@@ -106,23 +109,40 @@ class PhoneAccessibilityService : AccessibilityService() {
     /** All events on [displayId] with the package (pairing-code reader). Process-wide: survives reconnects. */
     fun packagesOn(displayId: Int): Flow<String?> = Companion.packagesOn(displayId)
 
-    suspend fun gesture(displayId: Int, strokes: List<GestureDescription.StrokeDescription>): Boolean {
+    internal enum class Delivery { Completed, Rejected, Cancelled }
+
+    private suspend fun dispatch(displayId: Int, strokes: List<GestureDescription.StrokeDescription>): Delivery {
+        // Android 10 cannot direct an accessibility gesture to a secondary display.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && displayId != Display.DEFAULT_DISPLAY)
+            return Delivery.Rejected
         val builder = GestureDescription.Builder()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) builder.setDisplayId(displayId)
         strokes.forEach(builder::addStroke)
         val gesture = builder.build()
         return suspendCancellableCoroutine { cont ->
             val callback = object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription) { if (cont.isActive) cont.resume(true) }
-                override fun onCancelled(gestureDescription: GestureDescription) { if (cont.isActive) cont.resume(false) }
+                override fun onCompleted(gestureDescription: GestureDescription) { if (cont.isActive) cont.resume(Delivery.Completed) }
+                override fun onCancelled(gestureDescription: GestureDescription) { if (cont.isActive) cont.resume(Delivery.Cancelled) }
             }
-            val service = _instance.value
-            if ((service == null || !service.dispatchGesture(gesture, callback, null)) && cont.isActive) cont.resume(false)
+            val accepted = try {
+                _instance.value?.dispatchGesture(gesture, callback, null) == true
+            } catch (_: SecurityException) {
+                false
+            } catch (_: IllegalArgumentException) {
+                false
+            }
+            if (!accepted && cont.isActive) cont.resume(Delivery.Rejected)
         }
     }
 
+    suspend fun gesture(displayId: Int, strokes: List<GestureDescription.StrokeDescription>): Boolean =
+        dispatch(displayId, strokes) == Delivery.Completed
+
+    internal suspend fun dispatchTap(displayId: Int, x: Float, y: Float, holdMs: Long): Delivery =
+        dispatch(displayId, listOf(GestureDescription.StrokeDescription(Path().apply { moveTo(x, y) }, 0, holdMs.coerceAtLeast(1))))
+
     suspend fun tap(displayId: Int, x: Float, y: Float, holdMs: Long): Boolean =
-        gesture(displayId, listOf(GestureDescription.StrokeDescription(Path().apply { moveTo(x, y) }, 0, holdMs.coerceAtLeast(1))))
+        dispatchTap(displayId, x, y, holdMs) == Delivery.Completed
 
     suspend fun swipe(displayId: Int, x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Boolean =
         gesture(displayId, listOf(GestureDescription.StrokeDescription(Path().apply { moveTo(x1, y1); lineTo(x2, y2) }, 0, durationMs.coerceAtLeast(1))))

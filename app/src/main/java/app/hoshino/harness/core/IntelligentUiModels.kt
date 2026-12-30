@@ -16,7 +16,7 @@ data class LiveSurfaceKey(val sessionId:String,val callId:String,val title:Strin
 object IntelligentUiModels {
     val id = Regex("[a-zA-Z][a-zA-Z0-9_-]{0,47}")
     private val refId=Regex("[a-zA-Z0-9_-]{1,96}")
-    val types=setOf("comparison_matrix","interactive_calculator","hotspot_diagram","action_checklist","timeline_planner","data_chart","structured_form","tabbed_explorer","diff_review_card","kpi_strip","callout_grid")
+    val types=setOf("comparison_matrix","interactive_calculator","hotspot_diagram","action_checklist","timeline_planner","data_chart","structured_form","tabbed_explorer","diff_review_card","kpi_strip","callout_grid")+MicroAppSchema.types
     val toolNames=setOf("phone_status","audio_master_status")
     fun validToolPayload(p:JSONObject):Boolean = when (p.opt("tool")){
         "audio_master_switch_profile" -> p.length()==2 && p.opt("profile") in setOf("flat","quiet","soft")
@@ -57,6 +57,7 @@ object IntelligentUiModels {
                 widgets.forEach{w->
                     require(id.matches(w.string("id",48)));w.string("title",120);val type=w.string("type",32);require(type in types)
                     val items=checkArray(w.getJSONArray("items"),1,32).objects();require(items.map{it.string("id",48)}.toSet().size==items.size)
+                    if(type=="single_choice")require(items.count{it.optBoolean("value")}<=1)
                     val extra=when(type){"comparison_matrix"->"columns";"hotspot_diagram"->"paths";"data_chart"->"chart";"interactive_calculator"->"outputs";else->""}
                     w.keysOnly("id title type items "+extra)
                     val cols=if(type=="comparison_matrix")checkArray(w.getJSONArray("columns"),1,12).also{a->a.strings().forEach{require(it.isNotBlank()&&it.length<=80)}}.length() else 0
@@ -68,6 +69,7 @@ object IntelligentUiModels {
                         require(id.matches(x.string("id",48)));x.string("label",120);x.optText("detail",1800)
                         var itemExtra=""
                         when(type){
+                            in MicroAppSchema.types -> itemExtra=MicroAppSchema.fields(type,x)
                             "comparison_matrix"->{itemExtra="cells";checkArray(x.getJSONArray("cells"),cols,cols).strings().forEach{require(it.length<=400)}}
                             "interactive_calculator"->{itemExtra="control min max step value options";require(x.text("control","slider") in setOf("slider","stepper","select"));x.bounds();if(x.text("control")=="select"){val options=checkArray(x.getJSONArray("options"),1,16);val choices=(0 until options.length()).map{number(options.get(it),x.getDouble("min"),x.getDouble("max"))};if(x.has("value"))require(x.getDouble("value") in choices)}else require(!x.has("options"))}
                             "hotspot_diagram"->{itemExtra="x y";number(x.get("x"),0.0,100.0);number(x.get("y"),0.0,100.0)}

@@ -51,6 +51,7 @@ object AccessibilityReader {
         val seen = HashSet<String>()
         var hash = FNV_OFFSET
         val rect = Rect()
+        val window = Rect()
 
         fun visit(n: AccessibilityNodeInfo, depth: Int, level: Int) {
             if (depth > MAX_DEPTH || elements.size >= MAX_ELEMENTS) return
@@ -59,23 +60,26 @@ object AccessibilityReader {
                 n.getBoundsInScreen(rect)
                 hash = mix(hash, n.className, if (n.isPassword) null else n.text, n.contentDescription, rect.flattenToString(), states(n))
                 val own = if (n.isPassword) n.hintText?.toString()?.trim()?.ifEmpty { null } else ownLabel(n)
-                own?.let(texts::add)
-                if (!rect.intersect(0, 0, width, height)) rect.setEmpty()
-                val usable = rect.width() >= MIN_SIZE && rect.height() >= MIN_SIZE
-                val interactive = n.isClickable || n.isLongClickable || n.isEditable || n.isScrollable
+                if (!rect.intersect(window)) rect.setEmpty()
+                if (!rect.isEmpty) own?.let(texts::add)
+                val click = canClick(n)
+                val longClick = canLongClick(n)
+                val interactive = click || longClick || n.isEditable || n.isScrollable
+                val usable = !rect.isEmpty && (interactive || minOf(rect.width(), rect.height()) >= MIN_SIZE)
                 if (usable && (own != null || interactive)) {
-                    val label = own ?: if (n.isClickable) descendantLabel(n) else ""
+                    val label = own ?: if (click || longClick) descendantLabel(n) else ""
                     val role = roleOf(n)
-                    if (seen.add("$role|$label|${rect.flattenToString()}")) {
+                    if (seen.add("${n.windowId}|$role|$label|${rect.flattenToString()}|$click|$longClick|${n.isEnabled}")) {
                         val hint = own != null && showingHint(n)
+                        val pixels = PxRect(rect.left, rect.top, rect.width(), rect.height())
                         elements += UiElement(
                             role = role, name = label,
-                            bounds = listOf(norm(rect.left, width), norm(rect.top, height), norm(rect.right, width), norm(rect.bottom, height)),
+                            bounds = TapGeometry.bounds(pixels, width, height), pixels = pixels, windowId = n.windowId,
                             px = rect.centerX(), py = rect.centerY(),
                             exactResourceId = n.viewIdResourceName,
                             level = level.coerceAtMost(8),
                             resourceId = if (label.isEmpty() || n.isEditable) readableResourceId(n.viewIdResourceName) else null,
-                            clickable = n.isClickable, longClickable = n.isLongClickable, editable = n.isEditable, scrollable = n.isScrollable,
+                            clickable = click, longClickable = longClick, editable = n.isEditable, scrollable = n.isScrollable,
                             focused = n.isFocused, checked = if (n.isCheckable) checked(n) else null, selected = n.isSelected, enabled = n.isEnabled,
                             hint = hint, placeholder = if (n.isEditable) n.hintText?.toString()?.trim()?.ifEmpty { null } else null,
                             password = n.isPassword,
@@ -98,7 +102,11 @@ object AccessibilityReader {
             if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
                 if (root == null) { if (top == null) rootMissing = true } else if (top == null) top = pkg
             } else if (pkg != null && pkg !in overlays) overlays += pkg
-            if (root != null) visit(root, 0, 0)
+            if (root != null) {
+                w.getBoundsInScreen(window)
+                if (window.isEmpty) window.set(0, 0, width, height)
+                if (window.intersect(0, 0, width, height)) visit(root, 0, 0)
+            }
         }
         // A system/application dialog above the app (resolver, permission dialog) also counts as an overlay.
         content.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.drop(1).forEach { w ->
@@ -149,6 +157,27 @@ object AccessibilityReader {
         return n.hintText?.toString()?.trim()?.ifEmpty { null }
     }
 
+    // Some Compose and WebView providers advertise the action without setting the legacy flag.
+    internal fun canClick(n: AccessibilityNodeInfo) =
+        n.isClickable || n.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
+
+    internal fun canLongClick(n: AccessibilityNodeInfo) =
+        n.isLongClickable || n.actionList.any { it.id == AccessibilityNodeInfo.ACTION_LONG_CLICK }
+
+    /** A label can delegate to a clickable row, but never to a hidden or disjoint ancestor. */
+    internal fun actionNode(start: AccessibilityNodeInfo, x: Int, y: Int, long: Boolean): AccessibilityNodeInfo? {
+        val bounds = Rect()
+        var node = start
+        repeat(30) {
+            if (!node.isVisibleToUser || !node.isEnabled || node.windowId != start.windowId) return null
+            node.getBoundsInScreen(bounds)
+            if (!bounds.contains(x, y)) return null
+            if (if (long) canLongClick(node) else canClick(node)) return node
+            node = node.parent ?: return null
+        }
+        return null
+    }
+
     fun showingHint(n: AccessibilityNodeInfo): Boolean {
         if (n.isShowingHintText) return true
         val hint = n.hintText?.toString()?.trim()
@@ -167,10 +196,10 @@ object AccessibilityReader {
     /** Re-resolve the same label at the last node refresh, including clickable containers. */
     internal fun matchesReviewedNode(n: AccessibilityNodeInfo, target: UiElement): Boolean {
         if (n.isPassword || roleOf(n) != target.role || n.isFocused != target.focused ||
-            n.isClickable != target.clickable || n.isEditable != target.editable ||
+            canClick(n) != target.clickable || canLongClick(n) != target.longClickable || n.isEditable != target.editable ||
             n.isSelected != target.selected || n.isScrollable != target.scrollable ||
             (if (n.isCheckable) checked(n) else null) != target.checked) return false
-        val label = ownLabel(n) ?: if (n.isClickable) descendantLabel(n) else ""
+        val label = ownLabel(n) ?: if (target.clickable || target.longClickable) descendantLabel(n) else ""
         return label == target.name
     }
 
@@ -202,8 +231,6 @@ object AccessibilityReader {
         val short = id?.substringAfterLast('/') ?: return null
         return short.takeIf { Regex("^[A-Za-z0-9_]{4,}$").matches(it) && Regex("[A-Za-z]{3}").containsMatchIn(it) }
     }
-
-    fun norm(v: Int, size: Int): Int = if (size <= 0) 0 else (v.toLong() * 999 / size).toInt().coerceIn(0, 999)
 
     private const val FNV_OFFSET = -0x340d631b7bdddcdbL
     private const val FNV_PRIME = 0x100000001b3L

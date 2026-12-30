@@ -38,6 +38,7 @@ private fun sortedText(value:String)=value.toDoubleOrNull()
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
         Text(w.getString("title"),style=HoshinoTheme.type.title,color=colors.text)
         when(w.getString("type")){
+            in MicroAppSchema.types -> MicroAppV2(w,state,edit)
             "comparison_matrix"->{
                 val cols=w.getJSONArray("columns").strings();val ci=state.optInt(k("sort"),-1);val desc=state.optBoolean(k("down"))
                 val filter=state.text(k("query"));HTextField(filter,{edit(k("query"),it.take(80))},placeholder="筛选项目或内容")

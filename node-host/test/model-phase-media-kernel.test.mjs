@@ -1,3 +1,4 @@
+import {wireText} from './wire-text.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -34,12 +35,12 @@ test('original DSH phase routing preserves attachment content, tool images and e
       if(req.url==='/v1/chat/completions'||req.url==='/phase/v1/chat/completions'){
         requests.push({...body,endpoint:req.url,authorization:req.headers.authorization});
         const part=(delta,finish_reason)=>'data: '+JSON.stringify({id:'fixture',object:'chat.completion.chunk',created:1,model:body.model,choices:[{index:0,delta,finish_reason}]})+'\n\n';
-        const firstSteer=body.messages.some(row=>row.role==='user'&&row.content==='Build a steer fixture.')&&body.model==='phase-vision';
+        const firstSteer=body.messages.some(row=>row.role==='user'&&wireText(row)==='Build a steer fixture.')&&body.model==='phase-vision';
         if(firstSteer){
           steerArrival();
           await held;
         }
-        const firstRead=body.messages.some(row=>row.role==='user'&&row.content==='Build from the workspace fixture image.')&&
+        const firstRead=body.messages.some(row=>row.role==='user'&&wireText(row)==='Build from the workspace fixture image.')&&
           !body.messages.some(row=>row.role==='tool'&&row.tool_call_id==='call_image_fixture');
         const tool_args=firstRead?{name:'read_image',arguments:'{"file_path":"fixture.png"}'}:{name:'file_fingerprint',arguments:'{"file_path":"fixture.txt"}'};
         const tool_calls=[{index:0,id:firstRead?'call_image_fixture':'call_steer_fixture',type:'function',function:tool_args}];

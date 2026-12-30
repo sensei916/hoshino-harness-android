@@ -14,7 +14,8 @@ private class FakePort(var screen: ScreenSnapshot) : PhonePort {
     val performed = mutableListOf<String>()
     var onPerform: (PhoneStep, UiElement?) -> Unit = { _, _ -> }
     val pendingScreens = ArrayDeque<ScreenSnapshot>()
-    override suspend fun read(): ScreenSnapshot = screen
+    var reads = 0
+    override suspend fun read(): ScreenSnapshot = screen.also { reads++ }
     override suspend fun perform(step: PhoneStep, target: UiElement?): ActionOutcome {
         performed += step.kind.name + (target?.ref?.let { ":$it" } ?: "")
         onPerform(step, target)
@@ -59,6 +60,8 @@ class StepRunnerTest {
         val r = StepRunner(port, noApproval).run(listOf(PhoneStep(StepKind.tap, ref = "e2", expect = Expectation(text = "不存在", timeoutMs = 1000)), PhoneStep(StepKind.back)))
         assertEquals(0, r.stoppedAt)
         assertTrue(r.reason!!.startsWith("expectation not met"))
+        assertEquals(3, port.reads) // initial, post-input, deadline. No duplicate OCR at timeout.
+        assertEquals(1000L, port.clock)
         assertEquals(listOf("tap:e2"), port.performed)
     }
 
@@ -171,6 +174,14 @@ class StepRunnerTest {
         assertTrue(r.reason!!.contains("e99"))
         val amb = StepRunner(port, noApproval).run(listOf(PhoneStep(StepKind.tap, target = "定")))
         assertTrue(amb.reason!!, amb.reason!!.contains("matches 2"))
+    }
+
+    @Test fun revokedBeforeDispatchDoesNotStartOcr() = runBlocking {
+        val port = FakePort(home)
+        val r = StepRunner(port, noApproval, stopRequested = { "stopped" }).run(listOf(PhoneStep(StepKind.back)))
+        assertEquals("stopped", r.reason)
+        assertEquals(0, port.reads)
+        assertTrue(port.performed.isEmpty())
     }
 
     @Test fun stopRequestEndsBetweenSteps() = runBlocking {

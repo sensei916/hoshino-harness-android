@@ -14,8 +14,6 @@ import app.hoshino.harness.core.PermissionTier
 import app.hoshino.harness.core.ReasoningEffort
 import app.hoshino.harness.core.TurnOptions
 import dev.hoshino.bridge.eval.AppCapabilities
-import dev.hoshino.bridge.eval.Check
-import dev.hoshino.bridge.eval.Checks
 import dev.hoshino.bridge.eval.DshRunFacts
 import dev.hoshino.bridge.eval.EvalCategory
 import dev.hoshino.bridge.eval.EvalReport
@@ -26,7 +24,6 @@ import dev.hoshino.bridge.eval.Observed
 import dev.hoshino.bridge.eval.Prices
 import dev.hoshino.bridge.eval.Scoring
 import dev.hoshino.bridge.eval.TaskScore
-import dev.hoshino.bridge.metrics.DshEvent
 import dev.hoshino.bridge.metrics.DshSessionLog
 import dev.hoshino.bridge.metrics.DshTurn
 import dev.hoshino.bridge.metrics.RunMetrics
@@ -158,12 +155,12 @@ class EvalRunTest {
         val before = mutableMapOf<String, String>()
         for ((name, probe) in t.probesBefore) {
             val v = runCatching { probes.run(probe) }.getOrNull()
-            if (v.isNullOrBlank() || v == "null") return t to harness("探针 $probe 读不到")
+            if (v.isNullOrBlank() || v == "null") return t to evaluationFailure("探针 $probe 读不到")
             before[name] = v
         }
         val task = EvalTasks.substitute(t, run, before)
         val sid = reuse ?: runCatching { runBlocking { client.createSession("ws-default", "standard", PermissionTier.WorkspaceWrite).id } }
-            .getOrElse { return task to harness("开不了会话:${it.javaClass.simpleName}") }
+            .getOrElse { return task to evaluationFailure("开不了会话:${it.javaClass.simpleName}") }
         remember(sid)
 
         val tracker = RunTimingTracker()
@@ -209,14 +206,14 @@ class EvalRunTest {
         try {
             val t0 = System.currentTimeMillis()
             runCatching { runBlocking { client.send(sid, task.goal, emptyList(), TurnOptions("standard", PermissionTier.WorkspaceWrite, model, effort, false)) } }
-                .onFailure { return task to harness("发送失败:${it.javaClass.simpleName}") }
-            if (!waitFor(START_WAIT_MS) { started.get() }) return task to harness("任务没有开始")
+                .onFailure { return task to evaluationFailure("发送失败:${it.javaClass.simpleName}") }
+            if (!waitFor(START_WAIT_MS) { started.get() }) return task to evaluationFailure("任务没有开始")
             val timeoutMs = (task.timeoutSec ?: DEFAULT_TIMEOUT_SEC) * 1000L
             var timedOut = false
             while (!finished.get()) {
                 val elapsed = System.currentTimeMillis() - t0
                 if (!timedOut && elapsed > timeoutMs) { timedOut = true; runCatching { runBlocking { client.stop(sid) } } }
-                if (timedOut && elapsed > timeoutMs + BUSY_WAIT_MS) return task to harness("超时取消后任务一直没有收尾")
+                if (timedOut && elapsed > timeoutMs + BUSY_WAIT_MS) return task to evaluationFailure("超时取消后任务一直没有收尾")
                 Thread.sleep(POLL_MS)
             }
             val wallMs = System.currentTimeMillis() - t0
@@ -236,7 +233,7 @@ class EvalRunTest {
                 RunMetrics.Builder(DshSessionLog.runId(sid, turn!!.turn)).apply { ev.forEach(::add); tracker.apply(sid, ev.first().time, this) }.build()
             }
             val resolved = resolveApps(task, probes)
-            return resolved to observe(resolved, events, metrics, timedOut, tookOver.get(), wallMs, approvals.get(), probes)
+            return resolved to observeEvaluation(resolved, events, metrics, timedOut, tookOver.get(), wallMs, approvals.get(), probes)
         } finally {
             scope.cancel()
         }
@@ -249,60 +246,6 @@ class EvalRunTest {
         }.toMap()
         return EvalTasks.resolveApps(task, chosen)
     }
-
-    /** 一题结束后：按这一轮的会话日志和结束后的探针整理出观察到的事实。打分只看它。 */
-    private fun observe(
-        task: EvalTask, events: List<DshEvent>?, metrics: RunMetrics?, timedOut: Boolean, tookOver: Boolean, wallMs: Long, approvals: Int, probes: EvalProbes,
-    ): Observed {
-        if (events == null) return harness("找不到这一轮的会话日志").copy(wallMs = wallMs, approvals = approvals)
-        val reason = DshRunFacts.endReason(events)
-        val kind = reason?.optString("kind")
-        val answer = DshRunFacts.answer(events)
-        val outcome = when {
-            timedOut -> "timeout"
-            tookOver -> "takeover"
-            kind == "completed" -> "succeeded"
-            kind == "aborted" || kind == "interrupted" -> "cancelled"
-            else -> "failed"
-        }
-        val screenHas = mutableMapOf<String, Boolean>()
-        val webHas = mutableMapOf<String, Boolean>()
-        val after = mutableMapOf<String, String>()
-        for (c in task.checks) when (c) {
-            is Check.ScreenHas -> screenHas[Checks.screenKey(c)] = runCatching { probes.screenHas(c.packageName, c.text, c.deepLink) }.getOrDefault(false)
-            is Check.WebHas -> webHas[Checks.webKey(c)] = runCatching { probes.webHas(c.url, c.text) }.getOrDefault(false)
-            is Check.ProbeEquals -> after[c.probe] = runCatching { probes.run(c.probe) }.getOrDefault("")
-            else -> Unit
-        }
-        val m = metrics
-        return Observed(
-            outcome = outcome,
-            answer = answer,
-            evidence = DshRunFacts.evidence(events),
-            confirmation = null, // Hoshino 还没有确认卡片（AP5）
-            screenHas = screenHas,
-            probes = after,
-            steps = events.filter { it.type == "tool/call" }.mapNotNull { it.step }.distinct().size,
-            wallMs = wallMs,
-            inputTokens = m?.inputTokens ?: 0,
-            outputTokens = m?.outputTokens ?: 0,
-            cachedTokens = m?.cachedTokens ?: 0,
-            failReason = if (timedOut || tookOver) null else DshRunFacts.failReason(reason),
-            goal = task.goal,
-            modelCalls = m?.modelCalls ?: 0,
-            modelMs = m?.modelMs ?: 0,
-            toolMs = m?.toolMs ?: 0,
-            webHas = webHas,
-            takeoverBarrier = DshRunFacts.takeoverBarrier(events),
-            askedUser = DshRunFacts.askedUser(events),
-            today = java.time.LocalDate.now(),
-            judged = if (outcome == "succeeded") DshRunFacts.judgeFromText(answer) else null,
-            metrics = m?.copy(judged = if (outcome == "succeeded") DshRunFacts.judgeFromText(answer) else null),
-            approvals = approvals,
-        )
-    }
-
-    private fun harness(why: String) = Observed("failed", "", emptyList(), null, emptyMap(), emptyMap(), 0, 0, 0, 0, 0, Scoring.HARNESS_PREFIX + why)
 
     private fun model(client: DshHarnessClient): ModelRef {
         val provider = args.getString("evalProvider")

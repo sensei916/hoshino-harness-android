@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {execFileSync} from 'node:child_process';
+import {StudioRuntime} from '../dist/plugins/hoshino-unified/studio.js';
+import {WorktreeSwarm} from '../dist/plugins/hoshino-unified/swarm.js';
+import {Worktrees} from '../dist/plugins/hoshino-unified/worktree.js';
+async function project(t){
+  const tmp=await mkdtemp(join(tmpdir(),'hh-swarm-'));t.after(()=>rm(tmp,{recursive:true,force:true}));
+  const root=join(tmp,'repo');await mkdir(root);
+  const git=(...a)=>execFileSync('git',['-c','user.name=Fixture','-c','user.email=test@localhost',...a],{cwd:root,encoding:'utf8'}).trim();
+  git('init','-q');
+  for(const name of ['front','back','contracts'])await mkdir(join(root,name));
+  for(const name of ['front/ui','back/api','contracts/v1'])await writeFile(join(root,name),'start');
+  await writeFile(join(root,'flow.test.mjs'),`import {test} from 'node:test';import {readFileSync as read} from 'node:fs';
+test('both sides agree',()=>{if(read('front/ui','utf8')!=='2'||read('back/api','utf8')!=='2')throw Error('incompatible');});`);
+  git('add','.');git('commit','-qm','seed');
+  const wt=new Worktrees(join(tmp,'isolated'),join(tmp,'records.json'));
+  const s=new WorktreeSwarm(wt,new StudioRuntime());return {s,wt,root,git};
+}
+test('real disjoint Git branches, contract lock, integration tests, fast forward only',async t=>{
+  const {s,wt,root,git}=await project(t);
+  const [a,b]=await Promise.all([s.create(root,'UI',['front'],['contracts'],'w1'),s.create(root,'API',['back'],['contracts'],'w2')]);
+  await assert.rejects(s.create(root,'overlap',['front/x'],['contracts'],'w3'),/占用/);
+  await assert.rejects(wt.bind(a.id,'w2'));
+  await writeFile(join(a.path,'front/ui'),'2');
+  await writeFile(join(b.path,'back/api'),'1');
+  const old=git('rev-parse','HEAD');
+  await assert.rejects(s.merge([a.id,b.id],['flow.test.mjs']));
+  assert.equal(git('rev-parse','HEAD'),old);
+  assert.equal(await readFile(join(root,'front/ui'),'utf8'),'start');
+  await writeFile(join(b.path,'back/api'),'2');
+  const result=await s.merge([a.id,b.id],['flow.test.mjs']);
+  assert.equal(result.pass,1);assert.deepEqual(result.changed,['back/api','front/ui']);
+  assert.equal(git('rev-parse','HEAD'),result.to);assert.notEqual(old,result.to);
+  git('merge-base','--is-ancestor',old,result.to);assert.equal(git('status','--porcelain'),'');
+});
+test('contract edits block before integration; untracked files survive both git copy and merge',async t=>{
+  const {s,wt,root}=await project(t);
+  const a=await s.create(root,'UI',['front'],['contracts'],'one');
+  await writeFile(join(a.path,'contracts/v1'),'overreach');
+  await assert.rejects(s.merge([a.id],['flow.test.mjs']),/契约/);
+  await writeFile(join(root,'untracked'),'user draft');
+  const w=await wt.create(root,'regular');
+  assert.equal(await readFile(join(w.path,'untracked'),'utf8'),'user draft');
+  assert.deepEqual((await wt.diff(w.id)).removed,[]);
+  assert.equal((await wt.merge(w.id)).merged,true);
+  assert.equal(await readFile(join(root,'untracked'),'utf8'),'user draft');
+});

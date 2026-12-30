@@ -1,3 +1,5 @@
+import type {} from '@deepseek-ai/dsh-workspace';
+import {registerSearch} from './session-search.js';
 import { studioWireStream } from './studio-wire.js';
 import { lastWireCapacity, scopedWireCapacity } from './wire-capacity.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -6,7 +8,7 @@ import {createRequire} from 'node:module';
 import { modelProfile, type ModelProfile } from './model-profile.js';
 import type { Context, Provider } from '../../node-host/src/platform.js';
 import * as piAi from '@deepseek-ai/dsh-llm-pi-ai';
-import { HostConnectionService } from '@deepseek-ai/dsh-client-connection';
+import { registerMobilePeer } from './mobile-peer.js';
 import '@deepseek-ai/dsh-host-webserver';
 import '@deepseek-ai/dsh-api-session-controller';
 import type {} from '../hoshino-self/index.js';
@@ -20,9 +22,10 @@ import { installGeminiRedirectGuard } from './gemini-fetch.js';
 import { installReasoningReplayFetch, scopedReasoningStream, setNoCacheControlBases, setReasoningReplayEnabled, replayStats, replayStoreSize } from './reasoning-replay.js';
 import type {} from '../hoshino-unified/index.js';
 export const name = 'android-api';
-export const inject = ['llm', 'connection', 'webServer', 'sessionController', 'androidBridge', 'hoshinoControl', 'hoshinoUnified'];
+export const inject = ['workspaceRegistry','llm', 'connection', 'connection:authentication', 'webServer', 'sessionController', 'androidBridge', 'hoshinoControl', 'hoshinoUnified'];
 export async function apply(ctx: Context): Promise<void> {
   const kernel = ctx.hoshinoUnified;
+  let activeProviders:Provider[]=[];
   let profiles = new Map<string, ModelProfile>();
   const unregister = [
     kernel.component('model-profile', 'dialect', 'ModelProfile：模型家族、协议、输出上限与原生思考参数', ['plugins/android-api/model-profile.ts', 'plugins/android-api/routes.ts'], { status: () => ({ models: profiles.size }) }),
@@ -35,7 +38,16 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.on('llm/stream',(options,next) => studioWireStream(!options.sessionId || ctx.get('hoshinoCustomAi')?.profileForSession(options.sessionId)?.encrypted !== false, () => scopedReasoningStream(options, () => {
     const scope = options.sessionId && !options.purpose ? { provider: options.provider, model: options.model, sessionId: String(options.sessionId) } : undefined;
     // Iteration, not just stream construction, must run in the scope: adapters use lazy async iterators.
-    const iterator = scopedWireCapacity(scope, () => next()[Symbol.asyncIterator]());
+    const quota=ctx.get('hoshinoQuota');
+    const source=()=>{
+      if(quota&&scope&&!quota.dsh.retrying(options)){
+        const models=activeProviders.find(p=>p.id===scope.provider)?.models??[];
+        const model=quota.resolveTier(scope.sessionId,scope.model,models);
+        if(model!==scope.model)return ctx.llm.stream({...options,model});
+      }
+      return quota?.dsh.stream(options,activeProviders,next,o=>ctx.llm.stream(o))??next();
+    };
+    const iterator = scopedWireCapacity(scope, () => source()[Symbol.asyncIterator]());
     return { [Symbol.asyncIterator]() { return {
       next: () => scopedWireCapacity(scope, () => iterator.next()),
       return: () => scopedWireCapacity(scope, () => iterator.return?.() ?? Promise.resolve({ done: true as const, value: undefined })),
@@ -94,23 +106,22 @@ export async function apply(ctx: Context): Promise<void> {
     }
     lastGood = map;
     profiles = prepared;
+    activeProviders = providers;
   };
   // One rejected provider must never keep the whole kernel offline; start with none and let the app report the provider error.
   await reload().catch(async()=>{console.error('hoshino: provider configuration rejected; kernel started without providers');await providerFiber?.dispose();providerFiber=ctx.plugin(piAi,{providers:{}});await providerFiber;});
   const token = randomBytes(32).toString('hex');
+  const exchange = registerMobilePeer(ctx);
+  registerSearch(ctx);
   let exchanged = false;
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/mobile/connect', handler: (req, res) => {
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/mobile/connect', auth:'anonymous', handler: (req, res) => {
     const url = new URL(req.url!, 'http://127.0.0.1');
     const candidate = Buffer.from(url.searchParams.get('token') ?? '');
     if (req.method !== 'GET' || exchanged || candidate.length !== token.length || !timingSafeEqual(candidate, Buffer.from(token))) {
       res.writeHead(401).end(); return;
     }
     exchanged = true;
-    // Exchange via dsh's own API authentication; native clients retain its cookie and Mux.
-    const internal = new URL(ctx.connection.authenticatedUrl(`http://127.0.0.1:${ctx.webServer.port}/`));
-    req.url = `/connect?token=${encodeURIComponent(internal.searchParams.get('token')!)}&interactions=none`;
-    if (!(ctx.connection instanceof HostConnectionService)) throw new Error('HTTP Connection carrier required');
-    ctx.connection.authorizeConnect(req, res);
+    exchange(res);
   } }));
   ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/mobile/providers', handler: async (req, res) => {
     if (req.method !== 'POST' || 'rejection' in ctx.connection.admit(req)) { res.writeHead(403).end(); return; }
@@ -125,11 +136,23 @@ export async function apply(ctx: Context): Promise<void> {
       const chunks:Buffer[]=[];let size=0;
       for await(const chunk of req){const bytes=Buffer.from(chunk);size+=bytes.length;if(size>8388608)throw new Error('Request too large');chunks.push(bytes);}
       const input=JSON.parse(Buffer.concat(chunks).toString('utf8')) as {action:string;request:Record<string,unknown>};
+      if(input.action==='delete-session'){
+        const sid=String(input.request?.sessionId??'');
+        if(!/^[a-zA-Z0-9_-]{1,150}$/.test(sid))throw Error('无效会话');
+        ctx.get('hoshinoCodex')?.stop(sid);
+        await ctx.get('hoshinoMissions')?.beforeDelete(sid);
+        // DSH acquires reserveDeletion for every owned session and releases reservations on failure.
+        const deleted=await ctx.workspaceRegistry.deleteSession(sid as any);
+        await ctx.get("hoshinoMissions")?.forget(sid);
+        await ctx.get("hoshinoTimeline")?.forget(sid);
+        await ctx.get("hoshinoContext")?.lens.forget(sid);
+        res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({deleted}));return;
+      }
       // Native owner route. This operation intentionally does not exist on the model-callable control service.
       const studio=input.action==='custom-ai' ? ctx.get('hoshinoCustomAi') : undefined;
       if(input.action==='custom-ai' && !studio)throw Error('本地智能体工坊未就绪');
       const card=input.action==='studio-card-permission';
-      const value=card ? await (async()=>{
+      const value=input.action==='m4' ? await ctx.get('hoshinoCodex')?.control(input.request??{}) : card ? await (async()=>{
         const sid=input.request?.sessionId,tool=input.request?.tool;
         if(typeof sid!=='string'||typeof tool!=='string'||!['audio_master_status','audio_master_switch_profile','phone_device_status'].includes(tool))return{allowed:false};
         const ok=ctx.get('mobileM2')?.cardAllows(sid,tool)===true;

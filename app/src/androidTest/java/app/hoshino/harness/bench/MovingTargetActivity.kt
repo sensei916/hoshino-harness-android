@@ -19,7 +19,9 @@ class MovingTargetActivity : Activity() {
         val root = FrameLayout(this)
         val target = Button(this).apply { text = "目标" }
         val size = (48 * resources.displayMetrics.density).toInt()
-        val random = Random(284)
+        val seed = if (intent.getBooleanExtra("fixed", false)) 284 else java.security.SecureRandom().nextInt()
+        val random = Random(seed)
+        val frames = JSONArray()
         val samples = JSONArray()
         var misses = 0
         var early = 0
@@ -32,9 +34,9 @@ class MovingTargetActivity : Activity() {
         fun finishRound() {
             if (ended || isDestroyed) return
             ended = true
-            val report = JSONObject().put("source","frame_commit_proxy").put("seed",284)
+            val report = JSONObject().put("source","frame_commit_proxy").put("seed", seed).put("frames", frames)
                 .put("window_ms",60_000).put("hit",samples.length()).put("miss",misses)
-                .put("early",early).put("unfinished",1).put("reaction_ns",samples)
+                .put("early",early).put("unfinished", if (presented > 0L && presented - start < 60_000_000_000L) 1 else 0).put("reaction_ns",samples)
             val file = java.io.File(filesDir,"moving-${clock()}.json")
             file.writeText(report.toString())
             root.removeAllViews()
@@ -54,6 +56,7 @@ class MovingTargetActivity : Activity() {
             root.viewTreeObserver.registerFrameCommitCallback {
                 if (generation == n && !ended) {
                     presented = clock()
+                    frames.put(JSONObject().put("generation", n).put("commit_ns", presented))
                     if (start == 0L) {
                         start = presented
                         root.postDelayed({ finishRound() },60_000)
@@ -69,7 +72,11 @@ class MovingTargetActivity : Activity() {
                 ended -> Unit
                 presented == 0L -> early++
                 t-start >= 60_000_000_000L -> finishRound()
-                else -> { samples.put(t-presented); move() }
+                else -> {
+                    frames.getJSONObject(frames.length()-1).put("accepted_ns", t)
+                    samples.put(t-presented)
+                    move()
+                }
             }
         }
         root.addView(target,FrameLayout.LayoutParams(size,size))

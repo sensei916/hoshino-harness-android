@@ -1,3 +1,4 @@
+import type {} from '../hoshino-patch-engine/index.js';
 import type { Context } from '../../node-host/src/platform.js';
 import { readFile, realpath, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -17,6 +18,7 @@ export interface SessionOptions { tier?: string; planMode?: boolean; prompt?: st
 interface Change { sessionId: string; target: FsTarget; before: string|null; after: string; version: NonNullable<FsInfo>['version'] }
 export interface MobilePolicy {
   options: Map<string,SessionOptions>;
+  commitAst(token:ToolExecutionToken,signal:AbortSignal,file:string):Promise<string>;
   resolveDiff(sessionId: string,id: string,accept: boolean): Promise<void>;
   /** m2.9 main-screen guard for system_shell, shared with android-shizuku through this service (no cross-plugin import). */
   screenGuard(command: string,sessionId: string,signal?: AbortSignal): Promise<{kind:'continue'}|{kind:'deny';reason:string}>;
@@ -32,7 +34,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => offComponent);
   const options=new Map<string,SessionOptions>();
   const changes=new Map<string,Change>();
-  const guards=new Map<ToolExecutionToken,{path: string;target: FsTarget;before: string|null;info: FsInfo|undefined;after?: string}>();
+  const guards=new Map<ToolExecutionToken,{path: string;target: FsTarget;before: string|null;info: FsInfo|undefined;after?: string;ast?:{cwd:string;summary:unknown;file:string}} >();
   const remembered=new Set<string>();
   const reads=READ_TOOLS;
   const output = { schema: { type: 'string' } as const, render: (_: unknown, value: string) => [{ type: 'text' as const, text: value }] };
@@ -73,7 +75,18 @@ export function apply(ctx: Context): void {
       return JSON.stringify({ ok: true, file_path: args.file_path, sha256: textSha256(guard.after) });
     },
   }));
-  ctx.provide('mobilePolicy',{ options,screenGuard:(command,sessionId,signal)=>systemShellScreenGuard(ctx,command,sessionId,signal),async resolveDiff(sessionId,id,accept) {
+  ctx.provide('mobilePolicy',{ options,async commitAst(token,signal,file){
+    const guard=guards.get(token);
+    if(!guard?.info||!guard.ast||guard.after===undefined||guard.ast.file!==file)throw Error('缺少本次编辑校验记录');
+    const path=await workspacePath(ctx.androidBridge.bootstrap.workspace,ctx.fs.processPath(guard.target));
+    if(path!==guard.path)throw Error('编辑目标已变化');
+    const service=ctx.get('hoshinoPatchEngine');
+    if(!service)throw Error('语法解析器不可用');
+    if(await service.check(guard.ast.cwd,file)!==path)throw Error('路径已变化');
+    signal?.throwIfAborted();
+    await ctx.fs.writeText(guard.target,guard.after,{kind:'replaceIfVersion',version:guard.info.version},signal);
+    return JSON.stringify({ok:true,file_path:file,sha256:textSha256(guard.after.replace(/^\uFEFF/,'')),node:guard.ast.summary});
+  },screenGuard:(command,sessionId,signal)=>systemShellScreenGuard(ctx,command,sessionId,signal),async resolveDiff(sessionId,id,accept) {
     const change=changes.get(id);if(!change || change.sessionId!==sessionId)throw new Error('Diff is no longer available');
     if(!accept) {
       const path=await workspacePath(ctx.androidBridge.bootstrap.workspace,change.target.displayPath);
@@ -126,7 +139,7 @@ export function apply(ctx: Context): void {
       if(shell.kind==='deny')return {kind:'deny',reason:shell.reason};
     }
     let path: string|undefined;
-    if(['read','read_image','write','edit','apply_patch'].includes(exec.name)) {
+    if(['read','read_image','write','edit','apply_patch','ast_edit'].includes(exec.name)) {
       const cwd=exec.agent ? await ctx.workingDirectory.ensure(exec.agent,exec.signal) : ctx.androidBridge.bootstrap.workspace;
       const target=await ctx.fs.resolve(String(args.file_path ?? ''),{cwd,signal:exec.signal});
       const executionPath=ctx.fs.processPath(target);
@@ -146,23 +159,32 @@ export function apply(ctx: Context): void {
       const home=ctx.androidBridge.bootstrap.selfHome ?? resolve(ctx.androidBridge.bootstrap.home,'hoshino');
       const privateStudio=resolve(await realpath(home).catch(()=>home),'custom-agents');
       if(path===privateStudio || path.startsWith(privateStudio+'/'))return {kind:'deny',reason:'Private Studio data must be accessed in its own scope'};
-      if(exec.name==='write' || exec.name==='edit' || exec.name==='apply_patch') {
+      if(exec.name==='write' || exec.name==='edit' || exec.name==='apply_patch' || exec.name==='ast_edit') {
         if(exec.name==='write' && Buffer.byteLength(String(args.content ?? ''))>2*1024*1024)return {kind:'deny',reason:'Writes over 2 MiB cannot be reviewed in this deployment'};
         const info=await ctx.fs.stat(target);
         if(info && (info.type!=='file' || (info.size ?? 0)>2*1024*1024))return {kind:'deny',reason:'Only UTF-8 files up to 2 MiB can be changed with a reviewable diff'};
         const bytes=info ? await readFile(path,{signal:exec.signal}) : null;
         let before=bytes?.toString('utf8') ?? null;
         let after: string | undefined;
-        if(exec.name==='apply_patch') {
+        let ast:{cwd:string;summary:unknown;file:string}|undefined;
+        if(exec.name==='apply_patch'||exec.name==='ast_edit') {
           if(!info || !bytes || bytes.length>MAX_PATCH_BYTES || bytes.includes(0)) return {kind:'deny',reason:'Expected regular UTF-8 text up to 2 MiB'};
           try {
             before=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
-            after=planPatch(before,String(args.expected_sha256 ?? ''),String(args.before ?? ''),String(args.after ?? ''));
+            if(exec.name==='ast_edit'){
+              const service=ctx.get('hoshinoPatchEngine');
+              if(!service||!exec.agent||typeof args.file_path!=='string')throw Error('需要已启用的解析器和会话');
+              if(await service.check(cwd,args.file_path)!==path)throw Error('实际文件与预览路径不一致');
+              const plan=await service.plan(path,before,args as any,exec.signal);
+              ast={cwd,summary:plan.summary,file:args.file_path};
+              after=plan.after;
+              if(bytes[0]===239&&bytes[1]===187&&bytes[2]===191){before='\uFEFF'+before;after='\uFEFF'+after;}
+            }else after=planPatch(before,String(args.expected_sha256 ?? ''),String(args.before ?? ''),String(args.after ?? ''));
           } catch (error) {
             return {kind:'deny',reason:error instanceof Error ? error.message : 'Invalid patch'};
           }
         }
-        guards.set(exec.token,{path,target,before,info,after});
+        guards.set(exec.token,{path,target,before,info,after,ast});
       }
     }
     // m2.31: tools of an MCP server the user marked trusted (in the app only; the AI cannot) skip the approval prompt.
@@ -170,7 +192,7 @@ export function apply(ctx: Context): void {
     // m2.32: subagent_batch only delegates (the user picked Ultra); every tool its subagents run still goes through this gate.
     if(!reads.has(exec.name) && exec.name!=='subagent_batch' && !(exec.name.startsWith('mcp__') && mcp?.trusted(exec.name))) {
       const workflowDraft=exec.name==='phone_intent'&&ctx.get('hoshinoWorkflows')?.currentStep(exec.agent?.id,exec.name,exec.callId);
-      const onceOnly=!!workflowDraft || (exec.name === 'artifact' && args.action === 'publish') ||['system_shell','shell','bash','exec','self_build','self_update','plugin_install','plugin_market_install','plugin_market_update','plugin_market_uninstall','apply_patch','apply_structured_patch','delivery_verify_project','browser_session','clipboard_read','clipboard_write','app_screenshot','share_text','share_file','phone_tweak_destructive','mcp_add','mcp_remove','m3_workflow_schedule','mcp_resource_workflow','phone_package_control','phone_component_control','phone_tuning_profile','phone_firewall','preference_save','tracker_create','tracker_record'].includes(exec.name);
+      const onceOnly=!!workflowDraft || (exec.name === 'artifact' && args.action === 'publish') ||['system_shell','shell','bash','exec','self_build','self_update','plugin_install','plugin_market_install','plugin_market_update','plugin_market_uninstall','apply_patch','ast_edit','apply_structured_patch','delivery_verify_project','browser_session','clipboard_read','clipboard_write','app_screenshot','share_text','share_file','phone_tweak_destructive','mcp_add','mcp_remove','m3_workflow_schedule','mcp_resource_workflow','phone_package_control','phone_component_control','phone_tuning_profile','phone_firewall','preference_save','tracker_create','tracker_record'].includes(exec.name);
       // phone_* tools share one "allow for this session" decision; irreversible phone steps still ask once per step (android-phone).
       const key=`${sessionId}:${exec.name.startsWith('phone_') ? 'phone_*' : exec.name}`;
       if(onceOnly || !remembered.has(key)) {

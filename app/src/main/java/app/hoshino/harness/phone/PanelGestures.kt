@@ -94,10 +94,13 @@ class AutoTakeoverModel(
     private var lastActivity = 0L
 
     /** A finger went down on the picture. */
-    fun touchDown(now: Long): Action {
+    fun touchDown(now: Long): Action = beginInput(now, touchTakesOver)
+    fun voiceDown(now: Long): Action = beginInput(now, true)
+
+    private fun beginInput(now: Long, take: Boolean): Action {
         touching++
         lastActivity = now
-        return if (mode == Mode.Off && touchTakesOver) { mode = Mode.Auto; Action.Begin } else Action.None
+        return if (mode == Mode.Off && take) { mode = Mode.Auto; Action.Begin } else Action.None
     }
 
     fun touchUp(now: Long) { touching = (touching - 1).coerceAtLeast(0); lastActivity = now }

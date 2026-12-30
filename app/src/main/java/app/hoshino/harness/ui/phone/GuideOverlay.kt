@@ -11,9 +11,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import app.hoshino.harness.phone.*
 
 /**
- * Preview-only cursor and annotation overlay (286).
- * Renders pointer motion, dispatch pulse rings and teaching highlights over the preview
- * without blocking, gating or prompting for per-step confirmation.
+ * Drawing only. The preview underneath owns all pointer input, including at the cursor tip.
  */
 @Composable
 internal fun GuideOverlay(c: PhoneController, display: AgentDisplay, token: Any, generation: Long, frameReady: Boolean, zoom: PreviewZoom) {
@@ -36,7 +34,7 @@ internal fun GuideOverlay(c: PhoneController, display: AgentDisplay, token: Any,
                 do {
                     val delta = withFrameNanos { it } - first
                     tick.intValue++
-                } while (delta < 200_000_000L)
+                } while (delta < if (mark.dispatch) 130_000_000L else 190_000_000L)
             }
         }
         Canvas(Modifier.fillMaxSize()) {

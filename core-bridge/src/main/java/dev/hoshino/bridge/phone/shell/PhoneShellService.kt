@@ -3,20 +3,14 @@ package dev.hoshino.bridge.phone.shell
 
 import android.annotation.SuppressLint
 import android.app.ActivityOptions
-import android.app.AppOpsManager
-import android.content.ClipData
-import android.content.ClipDescription
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Binder
-import android.os.Build
 import android.os.Bundle
 import android.os.Parcel
-import android.os.PersistableBundle
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -28,9 +22,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import dev.hoshino.bridge.phone.IHoshinoPhoneShell
-import java.io.ByteArrayOutputStream
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 /**
@@ -54,24 +45,17 @@ class PhoneShellService(private val allowedUid: Int, private val hostName: Strin
     private val displayManager: DisplayManager =
         DisplayManager::class.java.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }.newInstance(context)
 
-    // Same reason: the clipboard must be used as com.android.shell. The system honours the "no copied overlay"
-    // extra only for clips set by the shell, and reads/writes in the background are allowed for the shell uid.
-    // Reads go straight to IClipboard: on some ROMs ClipboardManager first queries Settings, which this process
-    // cannot do ("calling package android does not match caller's uid 2000", Mika e35865f/7d2c48b).
-    private val clipboard by lazy { ShellClipboard(context) }
-    private val clipLock = Any()
-    private val clip = ClipSwap(AndroidClipStore())
-    private val clipWatchdog = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "hoshino-clip-watchdog").apply { isDaemon = true } }
+    private val clipboardTransaction = ShellClipTransaction(context)
 
     private val taskManager: Any by lazy { Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)!! }
 
     override fun host(): String = hostName
 
     override fun createDisplay(surface: Surface, width: Int, height: Int, dpi: Int): Int = try {
-        val vd = displayManager.createVirtualDisplay("hoshino-agent", width, height, dpi, surface, displayFlags())
+        val vd = displayManager.createVirtualDisplay("hoshino-agent", width, height, dpi, surface, ShellDisplayPolicy.displayFlags())
         val id = vd.display.displayId
         synchronized(displays) { displays[id] = vd }
-        setImePolicy(id)
+        ShellDisplayPolicy.setImePolicy(id)
         id
     } catch (t: Throwable) {
         Log.e(TAG, "createDisplay failed", t)
@@ -121,7 +105,7 @@ class PhoneShellService(private val allowedUid: Int, private val hostName: Strin
         }
         val outcome = if (binder == StartResult.STARTED) binder else {
             val component = intent.component?.flattenToShortString() ?: return START_NOT_FOUND
-            val (exit, out) = sh("am", "start", "--display", "$displayId", "--user", "current", "-n", component)
+            val (exit, out) = ShellProcesses.sh("am", "start", "--display", "$displayId", "--user", "current", "-n", component)
             StartResult.ofAmOutput(exit, out).let { if (it == StartResult.ERROR && binder == StartResult.BLOCKED) StartResult.BLOCKED else it }
         }
         when (outcome) {
@@ -149,7 +133,7 @@ class PhoneShellService(private val allowedUid: Int, private val hostName: Strin
         when (decision) {
             ColdStart.IN_USE, ColdStart.WARM -> startApp(displayId, packageName).let { if (it == START_OK) RESTART_WARM else it }
             ColdStart.RESTART -> {
-                if (sh("am", "force-stop", "--user", "current", packageName).first != 0) return START_ERROR
+                if (ShellProcesses.sh("am", "force-stop", "--user", "current", packageName).first != 0) return START_ERROR
                 startApp(displayId, packageName).let { if (it == START_OK) RESTART_COLD else it }
             }
         }
@@ -205,7 +189,7 @@ class PhoneShellService(private val allowedUid: Int, private val hostName: Strin
             taskManager.javaClass.getMethod("moveRootTaskToDisplay", Int::class.java, Int::class.java).invoke(taskManager, taskId, displayId)
             true
         } catch (t: Throwable) {
-            sh("am", "display", "move-stack", "$taskId", "$displayId").first == 0
+            ShellProcesses.sh("am", "display", "move-stack", "$taskId", "$displayId").first == 0
         }
     }
 
@@ -214,7 +198,7 @@ class PhoneShellService(private val allowedUid: Int, private val hostName: Strin
         val now = SystemClock.uptimeMillis()
         val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, 0, VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD)
         val up = KeyEvent.changeAction(down, KeyEvent.ACTION_UP)
-        return injectPair(down, up, displayId) { sh("input", "-d", "$displayId", "keyevent", "$keyCode").first == 0 }
+        return injectPair(down, up, displayId) { ShellProcesses.sh("input", "-d", "$displayId", "keyevent", "$keyCode").first == 0 }
     }
 
     override fun injectCtrlKey(displayId: Int, keyCode: Int): Boolean {
@@ -233,7 +217,7 @@ class PhoneShellService(private val allowedUid: Int, private val hostName: Strin
         return try {
             down.source = InputDevice.SOURCE_TOUCHSCREEN
             up.source = InputDevice.SOURCE_TOUCHSCREEN
-            injectPair(down, up, displayId) { sh("input", "-d", "$displayId", "tap", "$x", "$y").first == 0 }
+            injectPair(down, up, displayId) { ShellProcesses.sh("input", "-d", "$displayId", "tap", "$x", "$y").first == 0 }
         } finally {
             down.recycle(); up.recycle()
         }
@@ -259,34 +243,8 @@ class PhoneShellService(private val allowedUid: Int, private val hostName: Strin
         return send(n - 1, MotionEvent.ACTION_UP) || send(n - 1, MotionEvent.ACTION_UP)
     }
 
-    /**
-     * WP-2: borrows the clipboard for one paste. Never touches it unless the user's clip was read first
-     * ([ClipSwap]); a watchdog gives it back if the app dies before [restoreClip]. Content is never logged.
-     */
-    override fun setClipText(text: String): Int = synchronized(clipLock) {
-        if (text.isEmpty() || text.length > CLIP_MAX_CHARS) return ClipSwap.CLIP_FAILED
-        try {
-            val r = clip.set(text)
-            if (r == ClipSwap.CLIP_SET) {
-                val gen = clip.generation
-                clipWatchdog.schedule(Runnable { synchronized(clipLock) { runCatching { clip.restoreIfStill(gen) } } }, CLIP_WATCHDOG_S, TimeUnit.SECONDS)
-            } else {
-                Log.i(TAG, "setClipText: user clip unreadable, clipboard left untouched")
-            }
-            r
-        } catch (t: Throwable) {
-            Log.w(TAG, "setClipText failed: ${t.javaClass.simpleName}")
-            // Never leave ours behind half-way.
-            runCatching { clip.restore() }
-            ClipSwap.CLIP_FAILED
-        }
-    }
-
-    override fun restoreClip() {
-        synchronized(clipLock) {
-            runCatching { clip.restore() }.onFailure { Log.w(TAG, "restoreClip failed: ${it.javaClass.simpleName}") }
-        }
-    }
+    override fun setClipText(text: String): Int = clipboardTransaction.setClipText(text)
+    override fun restoreClip() = clipboardTransaction.restoreClip()
 
     /**
      * WP-2: types [text] key by key (KeyCharacterMap of the virtual keyboard) into an own display, used when the
@@ -306,35 +264,6 @@ class PhoneShellService(private val allowedUid: Int, private val hostName: Strin
             if (!inject(ev, displayId) && !inject(ev, displayId)) return ShellText.TEXT_FAILED
         }
         return ShellText.TEXT_TYPED
-    }
-
-    private inner class AndroidClipStore : ClipStore<ClipData> {
-        override fun canRead(): Boolean = runCatching {
-            val granted = context.checkPermission(READ_CLIPBOARD_IN_BACKGROUND, Process.myPid(), Process.myUid()) == PackageManager.PERMISSION_GRANTED
-            val ops = context.getSystemService(AppOpsManager::class.java)
-            granted && ops.unsafeCheckOpNoThrow(OPSTR_READ_CLIPBOARD, Process.myUid(), ShellContext.SHELL_PACKAGE) == AppOpsManager.MODE_ALLOWED
-        }.getOrDefault(false)
-        override fun current(): ClipData? = clipboard.primaryClip
-        override fun hasClip(): Boolean = clipboard.hasPrimaryClip()
-        override fun hasDescription(): Boolean = clipboard.primaryClipDescription != null
-        override fun isOurs(clip: ClipData, ours: String): Boolean =
-            clip.description.label == CLIP_LABEL && clip.itemCount == 1 && clip.getItemAt(0).text?.toString() == ours
-        override fun putOurs(text: String) {
-            val c = ClipData.newPlainText(CLIP_LABEL, text)
-            val extras = PersistableBundle()
-            extras.putBoolean(EXTRA_SUPPRESS_CLIPBOARD_OVERLAY, true)
-            // Typed text may be an address or phone number: keep it out of clipboard previews and keyboard history.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-            c.description.extras = extras
-            clipboard.setPrimaryClip(c)
-        }
-        override fun putBack(clip: ClipData) {
-            val extras = clip.description.extras?.let { PersistableBundle(it) } ?: PersistableBundle()
-            extras.putBoolean(EXTRA_SUPPRESS_CLIPBOARD_OVERLAY, true)
-            clip.description.extras = extras
-            clipboard.setPrimaryClip(clip)
-        }
-        override fun clear() = clipboard.clearPrimaryClip()
     }
 
     private inline fun injectPair(down: InputEvent, up: InputEvent, displayId: Int, fallback: () -> Boolean): Boolean {
@@ -363,33 +292,7 @@ class PhoneShellService(private val allowedUid: Int, private val hostName: Strin
 
     override fun identity(): IntArray = intArrayOf(Process.myUid(), Process.myPid())
 
-    /** Setup commands only (grant, settings, appops, deviceidle); output is capped and never logged. */
-    override fun runCommand(command: String): Bundle {
-        fun result(code: Int, output: String) = Bundle().apply { putInt("exitCode", code); putString("output", output) }
-        if (command.isBlank() || command.length > 4_000) return result(-1, "Invalid command length.")
-        val process = try {
-            ProcessBuilder("/system/bin/sh", "-c", command).redirectErrorStream(true).start()
-        } catch (t: Throwable) {
-            return result(-1, "Command could not start.")
-        }
-        val bytes = ByteArrayOutputStream()
-        val reader = Thread {
-            runCatching {
-                process.inputStream.use { input ->
-                    val buffer = ByteArray(4096)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        if (bytes.size() < OUTPUT_MAX) bytes.write(buffer, 0, minOf(count, OUTPUT_MAX - bytes.size()))
-                    }
-                }
-            }
-        }.apply { isDaemon = true; start() }
-        val finished = process.waitFor(CMD_TIMEOUT_S, TimeUnit.SECONDS)
-        if (!finished) process.destroyForcibly()
-        reader.join(1_000)
-        return result(if (finished) process.exitValue() else -1, bytes.toString("UTF-8"))
-    }
+    override fun runCommand(command: String): Bundle = ShellProcesses.runCommand(command)
 
     override fun releaseAll() {
         restoreClip()
@@ -401,33 +304,6 @@ class PhoneShellService(private val allowedUid: Int, private val hostName: Strin
         exitProcess(0)
     }
 
-    private fun displayFlags(): Int {
-        var flags = FLAG_PUBLIC or FLAG_OWN_CONTENT_ONLY or FLAG_SUPPORTS_TOUCH or FLAG_ROTATES_WITH_CONTENT or FLAG_DESTROY_CONTENT_ON_REMOVAL
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            flags = flags or FLAG_TRUSTED or FLAG_OWN_DISPLAY_GROUP or FLAG_ALWAYS_UNLOCKED or FLAG_TOUCH_FEEDBACK_DISABLED
-        }
-        // Android 14+: own focus without stealing the top focus from the user's main screen.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) flags = flags or FLAG_OWN_FOCUS or FLAG_STEAL_TOP_FOCUS_DISABLED
-        return flags
-    }
-
-    @SuppressLint("PrivateApi")
-    private fun setImePolicy(displayId: Int) {
-        runCatching {
-            val wm = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null)!!
-            wm.javaClass.getMethod("setDisplayImePolicy", Int::class.java, Int::class.java).invoke(wm, displayId, IME_POLICY_LOCAL)
-        }.onFailure { Log.w(TAG, "setDisplayImePolicy failed", it) }
-    }
-
-    private fun sh(vararg cmd: String): Pair<Int, String> {
-        val p = try { ProcessBuilder(*cmd).redirectErrorStream(true).start() } catch (t: Throwable) { return -1 to "" }
-        var out = ""
-        val reader = Thread { out = runCatching { p.inputStream.bufferedReader().readText() }.getOrDefault("") }.apply { isDaemon = true; start() }
-        if (!p.waitFor(CMD_TIMEOUT_S, TimeUnit.SECONDS)) { p.destroyForcibly(); return -1 to "" }
-        reader.join(1_000)
-        return p.exitValue() to out
-    }
-
     companion object {
         private const val TAG = "HoshinoPhoneShell"
         const val RESIZE_OK = 1
@@ -437,8 +313,6 @@ class PhoneShellService(private val allowedUid: Int, private val hostName: Strin
         private const val TAP_MS = 50L
         private const val STROKE_MAX_POINTS = 1_024
         private const val STROKE_MAX_MS = 10_000L
-        private const val CMD_TIMEOUT_S = 15L
-        private const val OUTPUT_MAX = 64 * 1024
         const val START_OK = 0
         const val START_IN_USE_ON_MAIN = 1
         const val START_NOT_FOUND = 2
@@ -454,25 +328,6 @@ class PhoneShellService(private val allowedUid: Int, private val hostName: Strin
         private const val INJECT_MODE_ASYNC = 0
         private const val VIRTUAL_KEYBOARD = -1
         private const val USER_CURRENT = -2
-        private const val FLAG_PUBLIC = 1 shl 0
-        private const val FLAG_OWN_CONTENT_ONLY = 1 shl 3
-        private const val FLAG_SUPPORTS_TOUCH = 1 shl 6
-        private const val FLAG_ROTATES_WITH_CONTENT = 1 shl 7
-        private const val FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 shl 8
-        private const val FLAG_TRUSTED = 1 shl 10
-        private const val FLAG_OWN_DISPLAY_GROUP = 1 shl 11
-        private const val FLAG_ALWAYS_UNLOCKED = 1 shl 12
-        private const val FLAG_TOUCH_FEEDBACK_DISABLED = 1 shl 13
-        private const val FLAG_OWN_FOCUS = 1 shl 14
-        private const val FLAG_STEAL_TOP_FOCUS_DISABLED = 1 shl 16
-        private const val IME_POLICY_LOCAL = 0
-        private const val CLIP_LABEL = "hoshino"
-        private const val CLIP_MAX_CHARS = 4_000
-        private const val CLIP_WATCHDOG_S = 10L
-        // Hidden names (AppOpsManager.OPSTR_READ_CLIPBOARD, ClipDescription.EXTRA_SUPPRESS_CLIPBOARD_OVERLAY).
-        private const val OPSTR_READ_CLIPBOARD = "android:read_clipboard"
-        private const val READ_CLIPBOARD_IN_BACKGROUND = "android.permission.READ_CLIPBOARD_IN_BACKGROUND"
-        private const val EXTRA_SUPPRESS_CLIPBOARD_OVERLAY = "com.android.systemui.SUPPRESS_CLIPBOARD_OVERLAY"
         /** Letters, digits, space and punctuation keys that KeyCharacterMap produces for printable text. */
         private val TEXT_KEYS: Set<Int> = (KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9).toSet() + (KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z) +
             setOf(KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_COMMA, KeyEvent.KEYCODE_PERIOD, KeyEvent.KEYCODE_GRAVE, KeyEvent.KEYCODE_MINUS,

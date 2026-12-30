@@ -119,7 +119,7 @@ test('original dsh: both protocols, streams, Android callback, built-in write, s
     else {assert.equal(request.reasoning_effort,'max');if(provider==='deepseek-max'){assert.equal(request.thinking.type,'enabled');assert.ok(request.max_tokens>=32768);}}
     assert.ok(request.max_tokens>=32768 || request.max_completion_tokens>=32768,'Max must retain a meaningful total thinking/answer budget');
   }
-  const withUsage=(await rpc('session/list',{})).items.find(row=>row.sessionId===sessionId).projections.values;
+  const withUsage=(await rpc('session/projections',{sessionId})).values;
   assert.ok(withUsage.contextPressure.pressureTokens>0);assert.ok(withUsage.contextBreakdown.toolsTokens>0);
   const mobile=async(operation,request={})=>{const response=await fetch(`${base}/mobile/control`,{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify({action:'m2',request:{operation,...request}})});assert.equal(response.status,200,await response.clone().text());return response.json();};
   const inspect=await mobile('state');assert.ok(inspect.modes.length>=9);

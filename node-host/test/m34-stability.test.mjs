@@ -211,14 +211,14 @@ test('llm/stream：纯文本模型（deepseek-chat）图片转占位；截断的
 });
 test('能力类 400 自动学习后只重试一次；配置类错误交给下游', async () => {
   const { handlers, notices } = await load();
-  const h = handlers['agent/request-error'][0];
+  const h = handlers['agent/request-finish'][0];
   const agent = { id: 's3', session: { requestHeader: () => ({ config: { provider: 'p', model: 'm' } }) } };
   const signal = new AbortController().signal;
-  const r1 = await h({ agent, turn: 1, provider: 'p', failure: { status: 400, message: 'image_url is not supported by this model' }, signal }, async () => 'down');
+  const r1 = await h({ agent, turn: 1, config:{provider:'p'}, reason:{kind:'error',failure:{ status: 400, message: 'image_url is not supported by this model' }}, signal }, async () => 'down');
   assert.deepEqual(r1, { kind: 'retry' }); assert.ok(notices.some(n => /不支持直接看图/.test(n.b.text)));
-  const r2 = await h({ agent, turn: 1, provider: 'p', failure: { status: 400, message: 'image_url is not supported by this model' }, signal }, async () => 'down');
+  const r2 = await h({ agent, turn: 1, config:{provider:'p'}, reason:{kind:'error',failure:{ status: 400, message: 'image_url is not supported by this model' }}, signal }, async () => 'down');
   assert.equal(r2, 'down');
-  assert.equal(await h({ agent, turn: 2, provider: 'p', failure: { status: 401, message: 'bad key' }, signal }, async () => 'down'), 'down');
+  assert.equal(await h({ agent, turn: 2, config:{provider:'p'}, reason:{kind:'error',failure:{ status: 401, message: 'bad key' }}, signal }, async () => 'down'), 'down');
 });
 test('看门狗：慢工具按规则硬超时，返回结构化错误而不是卡死', async () => {
   const { handlers } = await load({ watchdog: { rules: [{ pattern: '^slow$', ms: 1000 }] } });
@@ -248,7 +248,7 @@ test('大输出落盘 + 摘要回传（含行数与本机路径）', async () =>
 });
 test('stability 工具：AI 可查状态、调设置、导出脱敏诊断', async () => {
   const { tools, handlers } = await load();
-  await handlers['agent/request-error'][0]({ agent: { id: 's', session: {} }, turn: 1, failure: { status: 401, message: 'Invalid key sk-SECRETSECRET123456' }, signal: new AbortController().signal }, async () => undefined);
+  await handlers['agent/request-finish'][0]({ agent: { id: 's', session: {} }, turn: 1, config:{provider:'p'}, reason:{kind:'error',failure:{ status: 401, message: 'Invalid key sk-SECRETSECRET123456' }}, signal: new AbortController().signal }, async () => undefined);
   const s = JSON.parse(await tools.stability.execute({ action: 'set_settings', settings: { images: { keepRecent: 3 } } }, {}));
   assert.equal(s.settings.images.keepRecent, 3);
   const d = JSON.parse(await tools.stability.execute({ action: 'diagnose' }, {}));

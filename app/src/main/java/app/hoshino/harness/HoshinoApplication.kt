@@ -22,6 +22,11 @@ class HoshinoApplication : Application() {
         Hoshino.store
         (Hoshino.client as DshHarnessClient).restoreVisibleCache()
         (Hoshino.client as DshHarnessClient).restoreWaitingMessages()
+        Thread({
+            kotlinx.coroutines.runBlocking {
+                app.hoshino.harness.phone.ocr.OcrModels.download(applicationContext, allowNetwork = false)
+            }
+        }, "hoshino-ocr-install").start()
         app.hoshino.harness.phone.PhoneBoot.start(this)
         runCatching { app.hoshino.harness.workbench.LocalTriggers.install(this) }
         app.hoshino.harness.phone.AutoFreeze.of(this).install()

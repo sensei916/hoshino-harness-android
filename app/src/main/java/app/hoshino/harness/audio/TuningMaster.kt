@@ -18,22 +18,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal enum class TuningMode { Off, Own, Mix }
-internal data class TuningStatus(
-    val enabled: Boolean,
-    val safeMode: Boolean = false,
-    val aiAllowed: Boolean = false,
-    val mode: TuningMode = TuningMode.Off,
-    val attached: Boolean = false,
-    val bypass: Boolean = false,
-    val volume: Float = 0f,
-    val outputs: List<String> = emptyList(),
-    val notice: String = "尚未开始调音",
-    val restartNeeded: Boolean = false,
-    val profile: String = "通用",
-)
-internal data class TuningChange(val revision: Long, val curve: TuningCurve)
-
 /** Native session control. All entry points run on Main; there are no background processes or elevated APIs. */
 internal class TuningMaster private constructor(private val context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -189,7 +173,7 @@ internal class TuningMaster private constructor(private val context: Context) {
 
     fun ownedRouteChanged(session: Int, type: Int?) {
         if (ownSession != session || type == null) return
-        val next = outputType(type)
+        val next = tuningOutputType(type)
         if (ownRoute == next) return
         ownRoute = next
         if (state.value.mode == TuningMode.Own) {
@@ -238,35 +222,7 @@ internal class TuningMaster private constructor(private val context: Context) {
     /** Offline edits are saved; audio is changed only if the user's chosen audio route is active. */
     fun prepare(body: JSONObject): TuningChange {
         checkAvailable()
-        val values = body.optJSONArray("anchors")
-        val next = when (body.getString("action")) {
-            "set_curve" -> TuningCurve.read(requireNotNull(values))
-            "set_eq" -> {
-                val gains = body.getJSONArray("eq")
-                require(gains.length() == tuningFrequencies.size) { "需要 10 个频段" }
-                curveState.value.adjusted(anchor(body)) { point ->
-                    point.copy(eq = List(gains.length()) { TuningPoint.number(gains.get(it)) },
-                        preamp = if (body.has("preamp")) TuningPoint.number(body.get("preamp")) else point.preamp,
-                        balance = if (body.has("balance")) TuningPoint.number(body.get("balance")) else point.balance)
-                }
-            }
-            "set_dynamics" -> curveState.value.adjusted(anchor(body)) { point ->
-                point.copy(ratio = TuningPoint.number(body.get("ratio")),
-                    threshold = TuningPoint.number(body.get("threshold")), ceiling = TuningPoint.number(body.get("ceiling")))
-            }
-            "preset" -> TuningCurve.preset(body.getString("profile"))
-            "rollback" -> requireNotNull(load(key("previous"))) { "没有可恢复的方案" }
-            else -> error("不支持该调音操作")
-        }
-        return TuningChange(revision, next)
-    }
-
-    private fun anchor(body: JSONObject): Int {
-        val value = body.get("anchor")
-        require(value is Number && value.toDouble() in 0.0..7.0 && value.toDouble() == value.toInt().toDouble()) {
-            "锚点编号必须为 0 至 7 的整数"
-        }
-        return value.toInt()
+        return prepareTuningEdit(body, curveState.value, revision) { load(key("previous")) }
     }
 
     fun apply(change: TuningChange): JSONObject {
@@ -361,16 +317,8 @@ internal class TuningMaster private constructor(private val context: Context) {
 
     // Connected output types are not a claim about the OEM’s actually playing route; no device identifiers collected.
     private fun availableOutputs(): List<String> = runCatching {
-        audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).mapNotNull { outputType(it.type) }.distinct()
+        audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).mapNotNull { tuningOutputType(it.type) }.distinct()
     }.getOrDefault(emptyList())
-
-    private fun outputType(type: Int): String? = when (type) {
-        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "外放"
-        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "有线耳机"
-        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "USB 音频"
-        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER -> "蓝牙音频"
-        else -> null
-    }
 
     private fun setProcessing(dsp: DynamicsProcessing, desired: Boolean) {
         if (activatedByUs == desired) return
@@ -382,42 +330,8 @@ internal class TuningMaster private constructor(private val context: Context) {
         check(dsp.hasControl())
         val process = !state.value.bypass && point.shouldProcess(dsp.channelCount)
         if (!process) setProcessing(dsp, false)
-        write(dsp, point)
+        writeTuningBands(dsp, point)
         if (process) setProcessing(dsp, true)
-    }
-
-    private fun write(dsp: DynamicsProcessing, point: TuningPoint) {
-        check(dsp.hasControl())
-        for (channel in 0 until dsp.channelCount) {
-            val config = dsp.getChannelByChannelIndex(channel)
-            val eq = config.preEq.apply { setEnabled(point.eqActive) }
-            tuningFrequencies.forEachIndexed { band, hz -> eq.setBand(band, DynamicsProcessing.EqBand(true, hz, point.eq[band])) }
-            val compressor = config.mbc.apply { setEnabled(point.compressorActive) }
-            listOf(160f, 2500f, 18000f).forEachIndexed { band, hz ->
-                val current = compressor.getBand(band)
-                current.cutoffFrequency = hz
-                current.threshold = point.threshold
-                current.ratio = point.ratio
-                // The compressor can be on without expanding/gating quiet sound.
-                current.expanderRatio = TUNING_EXPANDER_RATIO
-                current.attackTime = 12f
-                current.releaseTime = 110f
-                current.preGain = 0f
-                current.postGain = 0f
-                compressor.setBand(band, current)
-            }
-            val limiter = config.limiter.apply {
-                setEnabled(point.limiterActive)
-                threshold = point.ceiling
-                ratio = 20f
-                postGain = 0f
-            }
-            config.inputGain = point.inputGain(channel, dsp.channelCount)
-            config.preEq = eq
-            config.mbc = compressor
-            config.limiter = limiter
-            dsp.setChannelTo(channel, config)
-        }
     }
 
     companion object {

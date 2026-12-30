@@ -101,3 +101,68 @@ test('artifact publication confines symlinks; concurrent resumed chunks are writ
   assert.equal((await drafts.publish(row.id,await artifactTarget(workspace,'page.html'))).meta.published.sha256.length,64);
   assert.equal(await drafts.content(row.id),'<html><body>fixture</body></html>');
 });
+
+test('290: adapter, profile and wire agree on a positive half-window output budget', () => {
+  for (const [contextLength, maxOutput, window, expected] of [
+    [128000, 393216, 128000, 64000], [128000, 128000, 128000, 64000],
+    [128001, 90000, 128001, 64000], [128000, 8192, 128000, 8192],
+    [undefined, 393216, 128000, 64000], [0, 393216, 128000, 64000],
+    [1, 393216, 128000, 64000], [NaN, -2, 128000, 16384],
+    [4096, 0, 4096, 2048], [1048576, 393216, 1048576, 393216],
+  ]) {
+    const id = 'deepseek-flash';
+    const entry = Object.freeze({ id, contextLength, maxOutput, webSearchMethod: 'responses:search' });
+    const provider = { ...relay, models: [id], metadata: { models: [entry] } };
+    const profile = modelProfile(provider, id, 'chat');
+    assert.equal(profile.contextWindow, window);
+    assert.equal(profile.maxOutput, expected);
+    assert.equal(outputBudget(profile, 'artifact', true, 393216), expected);
+    const { map } = buildProviderRoutes([provider]);
+    for (const route of [map.relay, map['relay--responses']]) {
+      assert.equal(route.models[0].contextWindow, window);
+      assert.equal(route.models[0].maxTokens, expected);
+    }
+  }
+});
+
+test('290: dsh switch prices mode overrides and small-window headroom before deciding to compact', async () => {
+  const { default: Engine } = await import('../dist/plugins/hoshino-context/compaction.js');
+  const hooks = []; let priceSwitch;
+  const profile = { contextWindow: 4096, maxOutput: 2048 };
+  const ctx = {
+    reflect: { provide() {} },
+    get: key => key === 'androidModelProfile' ? () => profile : undefined,
+    on: (key, fn, opts) => {
+      if (key === 'agent/pre-step') priceSwitch=fn;
+      if (key === 'agent/request') opts?.prepend ? hooks.unshift(fn) : hooks.push(fn);
+    },
+    sessionProjections:{register:()=>({read:()=>({}),get:()=>({})})},
+    tokenMeter: { measure: () => ({ totalTokens: 100 }) },
+    llm: { resolveModelInfo: async () => ({
+      context: { contextWindow: profile.contextWindow }, defaultMaxTokens: profile.maxOutput,
+    }) },
+  };
+  const engine = new Engine(ctx, { headroomTokens: 4096, maxTokens: 8192, retainRatio: 0.16 });
+  const agent = { session: { seq: 0, requestHeader: () => ({ config: { provider: 'relay', model: 'old' } }) } };
+  const payload = { agent, signal: new AbortController().signal };
+  const propose = maxTokens => hooks.reduceRight((next, fn) => () => fn(payload, next),
+    async () => Object.freeze({ provider: 'relay', model: 'new', maxTokens, reasoningEffort: 'high' }))();
+  for (const cap of [393216, 0, NaN, 256, undefined]) {
+    const result = await propose(cap);
+    assert.equal(result.maxTokens ?? profile.maxOutput, cap === 256 ? 256 : 2048);
+    assert.equal(result.reasoningEffort, 'high');
+    assert.equal(engine.config.modelPolicies[0].headroomTokens, 1024);
+  }
+  profile.contextWindow = 128000;
+  profile.maxOutput = 64000;
+  await propose(393216);
+  assert.equal(engine.config.modelPolicies[0].headroomTokens, 4096);
+  const restored = Object.freeze({ provider: 'relay', model: 'new', maxTokens: 393216 });
+  agent.session.requestHeader = () => ({ config: restored });
+  assert.equal(await engine.compactIfNeeded(agent, 'pressure', payload.signal), null);
+  assert.equal(restored.maxTokens, 393216);
+  agent.session.requestHeader = () => ({ config: { provider: 'relay', model: 'old' } });
+  ctx.tokenMeter.measure = () => ({ totalTokens: 128000, nodes: [] });
+  const nextRoute = await propose(393216);
+  await assert.rejects(priceSwitch({...payload,modelSelection:nextRoute},async()=>({kind:'enter',messages:[]})), /no safe compaction range/, 'real pressure still blocks unsafe switches');
+});

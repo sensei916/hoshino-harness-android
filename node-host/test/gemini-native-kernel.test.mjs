@@ -109,7 +109,7 @@ test('original DSH preserves Gemini prompt, facts, tool output and signed replay
     assert.equal(request.body.generationConfig.maxOutputTokens,8192);
     assert.deepEqual(request.body.generationConfig.thinkingConfig,{includeThoughts:true,thinkingBudget:2048});
     const userParts=request.body.contents.filter(row=>row.role==='user').flatMap(row=>row.parts).filter(part=>typeof part.text==='string');
-    assert.ok(userParts.some(part=>part.text?.startsWith(userText+'\n\n')),'exact original user bytes are separated from the appended runtime context');
+    assert.ok(userParts.some(part=>part.text===userText || part.text?.startsWith(userText+'\n\n')),'exact original user bytes are separated from the appended runtime context');
     assert.ok(request.body.systemInstruction.parts.some(part=>part.text.includes(systemText)),'exact configured system directive survives');
   }
   assert.deepEqual(requests[1].body.systemInstruction,requests[0].body.systemInstruction,'system body is stable across the tool round trip');

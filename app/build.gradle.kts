@@ -7,7 +7,7 @@ android {
     compileSdk { version = release(37) { minorApiLevel = 0 } }
     defaultConfig {
         applicationId = "dev.hoshino.app"; minSdk = 29; targetSdk = 37
-        versionCode = 289; versionName = "0.3.2-m3.6-visible.6"
+        versionCode = 299; versionName = "0.4.0-m4.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // 仪器测试默认针对 debug；真机手机基准（tools/phone-bench）要量不可调试的 fast 包：-Phoshino.testBuildType=fast。
@@ -15,12 +15,24 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     signingConfigs {
         getByName("debug") {
-            storeFile = file(System.getenv("HOSHINO_SIGNING_STORE") ?: "${System.getProperty("user.home")}/.android/debug.keystore")
-            storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android"
+            // A user-declared store must already exist. With no override, leave the
+            // Android plugin in control of creating its local debug identity.
+            System.getenv("HOSHINO_SIGNING_STORE")?.takeIf { it.isNotBlank() }?.let {
+                storeFile = file(it)
+            }
         }
     }
     buildTypes {
         // Fast 构建用原发行证书另行签名；关闭 debuggable 以支持正式安装时的编译优化。
+        create("preview") {
+            // Separate package and providers so a user can keep 296 and its private data.
+            initWith(getByName("debug"))
+            signingConfig = signingConfigs.getByName("debug")
+            applicationIdSuffix = ".m4"
+            isDebuggable = false
+            isJniDebuggable = false
+            matchingFallbacks += listOf("debug")
+        }
         create("fast") {
             initWith(getByName("debug"))
             isDebuggable = false
@@ -50,8 +62,20 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all { test ->
-            test.maxHeapSize = "2g"
-            (project.findProperty("hoshino.previewOut") as String?)?.let { test.systemProperty("hoshino.previewOut", it) }
+            test.maxHeapSize = providers.gradleProperty("hoshino.testHeap").orElse("1536m").get()
+            test.maxParallelForks = 1
+            test.forkEvery = 18L
+            test.jvmArgs("-XX:ActiveProcessorCount=3", "-XX:+UseSerialGC")
+            (project.findProperty("hoshino.previewOut") as String?)?.let { path ->
+                require(path.isNotBlank()) { "hoshino.previewOut 需要有效的输出目录" }
+                // Filtered tests must also work as the first run in a clean source export.
+                val output = rootProject.file(path)
+                test.systemProperty("hoshino.previewOut", output.absolutePath)
+                test.outputs.upToDateWhen { false }
+                test.doFirst {
+                    check(output.mkdirs() || output.isDirectory) { "无法创建截图目录 $output" }
+                }
+            }
             (project.findProperty("hoshino.previewStyle") as String?)?.let { test.systemProperty("hoshino.previewStyle", it) }
             // Robolectric 运行时下载 android-all 等大包的 Maven 仓库（Maven Central 对大文件有限流时可换镜像）。
             (project.findProperty("hoshino.robolectricRepo") as String?)?.let { test.systemProperty("robolectric.dependency.repo.url", it) }
@@ -75,7 +99,7 @@ dependencies {
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    // m2.8 phone OCR (PL1, open source, MIT): ONNX Runtime runs PaddleOCR PP-OCRv4 (Apache-2.0) models downloaded on demand.
+    // m2.8 phone OCR (PL1, open source, MIT): ONNX Runtime runs PaddleOCR PP-OCRv4 (Apache-2.0) models staged from the signed offline install.
     // APK cost: ~6.6 MB compressed / 18.3 MB installed for arm64 (see docs/m2.8-phone-acceptance.md). Never ML Kit / GMS.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     // m2.29 插件市场 App 侧下载（多源测速、断点续传、校验）；与 core-bridge 同一版本，不增加 APK 体积。
@@ -122,6 +146,8 @@ abstract class StageKernelAssets @Inject constructor(
             into(runtimeOutput)
             from(listOf(assets.file("kernel/$target.txz"), assets.file("kernel/manifest.json"))) { into("kernel") }
             from(listOf(assets.dir("licenses/$target"), root.dir("licenses"), root.file("THIRD_PARTY.md"))) { into("licenses") }
+            from(assets.dir("ocr")) { into("ocr") }
+            from(assets.dir("voice")) { into("voice") }
             from(assets.file("codex-models.json"), assets.file("mcp-directory.json"), assets.file("harness-source.zip"))
         }
         fs.sync {
@@ -142,6 +168,7 @@ val stagedByFlavor = flavorsToAbi.mapValues { (flavor, selectedAbi) ->
         runtimeOutput.set(layout.buildDirectory.dir("generated/runtimeAssets/$selectedAbi"))
         benchmarkOutput.set(layout.buildDirectory.dir("generated/benchmarkAssets/$selectedAbi"))
         seedInputs.from(
+            sourceAssets.dir("ocr"), sourceAssets.dir("voice"),
             sourceAssets.file("kernel/$selectedAbi.txz"), sourceAssets.file("kernel/manifest.json"),
             sourceAssets.dir("licenses/$selectedAbi"), sourceAssets.file("harness-source.zip"),
             sourceAssets.file("codex-models.json"), sourceAssets.file("mcp-directory.json"),
@@ -158,10 +185,15 @@ val compileOnlyWithoutRuntime = providers.gradleProperty("hoshino.compileOnlyWit
 if (compileOnlyWithoutRuntime) {
     val compileOnlyEntries = setOf(
         ":app:compileArm64DebugKotlin", ":app:testArm64DebugUnitTest",
-        ":app:compileArm64DebugAndroidTestKotlin", ":core-bridge:testDebugUnitTest",
+        ":app:compileArm64DebugAndroidTestKotlin", ":app:compileArm64DebugUnitTestKotlin", ":core-bridge:testDebugUnitTest",
     )
     val requested = gradle.startParameter.taskNames
-    require(requested.isNotEmpty() && requested.all { it in compileOnlyEntries }) {
+    val selectedTests = requested.firstOrNull()==":app:testArm64DebugUnitTest" &&
+        requested.drop(1).chunked(2).all { pair ->
+            pair.size==2 && pair[0]=="--tests" &&
+              pair[1].matches(Regex("""app[.]hoshino[.]harness[.][a-zA-Z0-9_.*]+"""))
+        }
+    require(requested.isNotEmpty() && (requested.all { it in compileOnlyEntries } || selectedTests)) {
         "hoshino.compileOnlyWithoutRuntime permits only exact Kotlin compile and JVM test tasks; " +
             "APK assembly, staging and installation always require a verified runtime."
     }
@@ -177,3 +209,22 @@ androidComponents.onVariants { variant ->
 
 // Explicit cross-ABI validation still stages both. A selected build uses only its generated source provider.
 tasks.register("stageRuntimeAssets") { dependsOn(stagedByFlavor.values) }
+
+// List resolved runtime artifacts separately from the DEX scan. The private, absolute file
+// list stays in build/. The distributable report contains artifact names and digests only.
+val runtimeClasspathForAudit=providers.provider { configurations.getByName("arm64DebugRuntimeClasspath") }
+tasks.register("reportArm64SdkInputs") {
+    // AGP exposes many local variants. Request the actual bridge AAR explicitly.
+    dependsOn(":core-bridge:bundleDebugAar")
+    doLast {
+        val external=runtimeClasspathForAudit.get().incoming.artifactView {
+            componentFilter { it !is org.gradle.api.artifacts.component.ProjectComponentIdentifier }
+        }.files.files
+        val bridge=project(":core-bridge").layout.buildDirectory.file("outputs/aar/core-bridge-debug.aar").get().asFile
+        check(bridge.isFile && external.isNotEmpty())
+        val paths=(external+bridge).map { it.absolutePath }.distinct().sorted()
+        val out=layout.buildDirectory.file("reports/m4/arm64-runtime-files.json").get().asFile
+        out.parentFile.mkdirs()
+        out.writeText(groovy.json.JsonOutput.toJson(paths))
+    }
+}

@@ -36,7 +36,7 @@ test('Studio owner card -> fresh DSH turn -> actual model request contains compi
  const post=async(path,b,auth=true)=>fetch(base+path,{method:'POST',headers:{...(auth?{Cookie:cookie}:{}),'Content-Type':'application/json'},body:JSON.stringify(b)});
  const control=async(op,q={})=>{const r=await post('/mobile/control',{action:'custom-ai',request:{op,...q}});assert.equal(r.status,200,await r.clone().text());return r.json();};
  const rpc=async(method,request)=>{const r=await post('/api/'+method,{type:'client-request',rpcId:randomUUID(),method,payload:{args:{request}}});assert.equal(r.status,200);const {result}=await r.json();assert.equal(result.ok,true,JSON.stringify(result));return result.value;};
- assert.equal((await post('/mobile/control',{action:'custom-ai',request:{op:'list'}},false)).status,403);
+ assert.equal((await post('/mobile/control',{action:'custom-ai',request:{op:'list'}},false)).status,401);
  const initial=await control('list');assert.equal(initial.templates.length,3);assert.deepEqual(initial.profiles,[]);
  const draft=structuredClone(initial.templates[1]);draft.name='回归审阅员';draft.layers[0].text='STUDIO_ROLE_MARKER';draft.memory='private';draft.capabilities={files:'off',network:'off',device:'off',mcp:'off',plugins:'off'};draft.outputCap=253;draft.reasoning='off';draft.primary={providerId:'fixture',modelId:'studio-local'};
  const {profile:p}=await control('save',{profile:draft,expected:0});await control('set_memory',{id:p.id,text:'PRIVATE_ROLE_MEM_486'});assert.equal(p.version,1);

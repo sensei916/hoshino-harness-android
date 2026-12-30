@@ -60,7 +60,7 @@ class ProviderStore(private val context: Context) {
         }
         writeConfig(list().filterNot { it.id==id })
     }
-    @Synchronized fun removeSecret(ref:String){encrypted.edit().remove(ref).commit()}
+    @Synchronized fun removeSecret(ref:String){check(encrypted.edit().remove(ref).commit())}
     /** Edit one model's metadata row in place (e.g. its detected hosted-search method); false when the provider/model is unknown. */
     @Synchronized fun updateModel(providerId: String, modelId: String, update: (JSONObject) -> Unit): Boolean {
         val all=list();val p=all.firstOrNull { it.id==providerId } ?: return false
@@ -109,7 +109,15 @@ class ProviderStore(private val context: Context) {
 fun credentialAnswer(store: ProviderStore, ref: String): JSONObject {
     val value = store.resolve(ref).orEmpty()
     val answer = JSONObject().put("value", value).put("source", "android-keystore")
-    if (value.isEmpty()) missingKeyReason(store.list().firstOrNull { it.credentialRef == ref })?.let { answer.put("error", it) }
+    if (value.isEmpty()) {
+        val provider = store.list().firstOrNull { it.credentialRef == ref }
+        if (provider != null && localOllama(provider)) {
+            // Both pi-ai and the OpenAI-compatible SDK require a non-empty string.
+            // Ollama ignores this public marker. It is never saved as a user secret.
+            return answer.put("value", "ollama").put("source", "local-ollama")
+        }
+        missingKeyReason(provider)?.let { answer.put("error", it) }
+    }
     return answer
 }
 

@@ -1,0 +1,3201 @@
+{
+  "format": 1,
+  "scope": "Selected npm manifests and pinned Alpine packages in the workstation overlay. Inherited filesystem, native programs and media licenses are documented separately in THIRD_PARTY.md.",
+  "versions": {
+    "codexVersion": "0.180.0",
+    "dshVersion": "0.4.0-rc.1",
+    "codexSha256": "d18547f82cd1c96d6610efd397cf313a64da3803bc2ee037fe20002ff65d624e"
+  },
+  "counts": {
+    "npm": 305,
+    "alpine": 105
+  },
+  "npmLicenseDeclarations": {
+    "0BSD": 1,
+    "Apache-2.0": 55,
+    "BSD-3-Clause": 16,
+    "ISC": 5,
+    "LGPL-3.0-or-later": 1,
+    "MIT": 226,
+    "Unlicense": 1
+  },
+  "npm": [
+    {
+      "location": "node_modules/@anthropic-ai/sdk",
+      "name": "@anthropic-ai/sdk",
+      "version": "0.129.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-MH7LB20kNpGLUpPTe2OG5XvL/KhX8HUO9XyBaFjgFk6TLS4Xjt0VPIuMKywe7POKKPslX+QxSlVok9e+8kG5Nw==",
+      "packageMetadataSha256": "3da3840a09a3bfeac32aed68cfd7fa9ac952f41a00cabe335f806caa2966f3f1"
+    },
+    {
+      "location": "node_modules/@aws-sdk/client-bedrock-runtime",
+      "name": "@aws-sdk/client-bedrock-runtime",
+      "version": "3.1127.0",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-IDl/lrPb90aH+pZFHGNDmgH9nAUQj5PlZH1sJ3w7RikctyjHSnY3oNjZhrLoaBoQn/rNK0zsP6OHEqEhj2tdLA==",
+      "packageMetadataSha256": "d38839f240b6f89020c1abf351691d9749f7d35e6680abd6a6fc4415823c10e0"
+    },
+    {
+      "location": "node_modules/@aws-sdk/core",
+      "name": "@aws-sdk/core",
+      "version": "3.982.3",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-tDGq5OBQOcVOsE+UkO1lCjgEe5x6iNtGPzm8xFG+QW8HuQ7Kz0uhtORkExqEG2descKWR7yiYExyun3nx5GJsg==",
+      "packageMetadataSha256": "2d6ba6787230e810c56ccf4f63c058e3f0b329b3ed8d24823b6e0cd342e1c3f0"
+    },
+    {
+      "location": "node_modules/@aws-sdk/credential-provider-env",
+      "name": "@aws-sdk/credential-provider-env",
+      "version": "3.972.92",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-VnpZgd5UeEeJzmbknaL0+kyBoBBiZr04eawaIUiYtFAF8Wz9BfNjS9u+sJ+Jrot2w/ONLUDVNRbztevKopm1GA==",
+      "packageMetadataSha256": "255fc8b33c94cd731b75732ba9cb8a0b839de3e7811638889feb5f030c5619b2"
+    },
+    {
+      "location": "node_modules/@aws-sdk/credential-provider-http",
+      "name": "@aws-sdk/credential-provider-http",
+      "version": "3.973.3",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-BurNmCQg39BjbOpg5KHAqBnhuYQf6STa+Q2eTqHpxmerlKH1OD2+XuZd/gLvy2BoYV5HBXyaZ9GmS1ieVFaeBg==",
+      "packageMetadataSha256": "32592fe36e70ab7c52a1df7e07abbf2b0f05cb5e0e6df1432a8df07c1766962f"
+    },
+    {
+      "location": "node_modules/@aws-sdk/credential-provider-http/node_modules/@smithy/node-http-handler",
+      "name": "@smithy/node-http-handler",
+      "version": "4.14.2",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-i1uORV1v3qBqP43ayRKzIdm1q5x14tf8N4Dd06/QUX1Szm6VxHMrTsu20X5E63UFsaNZCRjI4SXG0jDmqYa+3w==",
+      "packageMetadataSha256": "395aace10ec8ec73f9c7a71e7d3c0729901670f0663b29e1782b67b3916223c7"
+    },
+    {
+      "location": "node_modules/@aws-sdk/credential-provider-ini",
+      "name": "@aws-sdk/credential-provider-ini",
+      "version": "3.974.3",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-g4E7gHaai31Nzgl0C9PGf7PzZScmX9urNBTSY+vcYpYcoIOdgRxNdFdvACzgrOhxr9qKXToSy25aESaG51ZiqQ==",
+      "packageMetadataSha256": "4add33615454714af543a628208f6ec3815fa56ac6aeb5f7d7a43f13e3d58d5e"
+    },
+    {
+      "location": "node_modules/@aws-sdk/credential-provider-login",
+      "name": "@aws-sdk/credential-provider-login",
+      "version": "3.973.3",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-4AiDji/NjI3h0dNtzAbPbSAuCWa21FkcMJvxgrKqRTo1o2pG0zEngS1Mxr1vlCF9paeXJO1XawC1qXcL+FKLxQ==",
+      "packageMetadataSha256": "30ade336789d2202a3190e66607c4f4d9f33b61cf4723890e837d1e2406256af"
+    },
+    {
+      "location": "node_modules/@aws-sdk/credential-provider-node",
+      "name": "@aws-sdk/credential-provider-node",
+      "version": "3.972.82",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-znDkEOGXB8W3kG1LJUKP3foBZY/9qLM0eil/DxWXSp37XsdsRLQHE/d/OaCGGVgKpA6znR38h/+INk8do1FjiA==",
+      "packageMetadataSha256": "9c87b53f1b96c5d1ab0d88c4d27405c02d178bf9bf38554166a919d0411b4c47"
+    },
+    {
+      "location": "node_modules/@aws-sdk/credential-provider-process",
+      "name": "@aws-sdk/credential-provider-process",
+      "version": "3.972.92",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-YMTqKjbeUdT0k31OjHVv5ZUPMRmFJShK5HIz8LcGh9SSumnGL12hyql+2iuTriXm2AxuWpJ+SAchpJBLGuU2oA==",
+      "packageMetadataSha256": "bda62d4e0f841c3c9c0654a3d0cd3c632a2052a886ebf5052ec322ce815ec9c2"
+    },
+    {
+      "location": "node_modules/@aws-sdk/credential-provider-sso",
+      "name": "@aws-sdk/credential-provider-sso",
+      "version": "3.974.3",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-A04bMU3+Z9/fWwd/3wrrWrHc4QS6kEoCuvbFB1hLDM9KCQqyvKY5B7bCVuTvahMkBEx06GhpHNsEVX67wP257A==",
+      "packageMetadataSha256": "a1d82d5a978a107d2a57b4dbb4a83fe5a473475a711208d8dc586a64e6a4e4c8"
+    },
+    {
+      "location": "node_modules/@aws-sdk/credential-provider-sso/node_modules/@aws-sdk/token-providers",
+      "name": "@aws-sdk/token-providers",
+      "version": "3.1198.0",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-EUkntpbgxb83nQvKxQ/2/nmc5XAtzIqwrM/Z9ooEmvAE9L+f83ZnLMqj/EehGvB8WpMBzTnyGKFeEZW8sjMz3A==",
+      "packageMetadataSha256": "1e1c63a3ee18f63c5d199e93ba051fc414507af934d36d4801d4240b1893d13a"
+    },
+    {
+      "location": "node_modules/@aws-sdk/credential-provider-web-identity",
+      "name": "@aws-sdk/credential-provider-web-identity",
+      "version": "3.973.3",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-x8IGqTJy6TC7uwwWbXBJqPsTmjEp/eUeiazaFmyeJJL3DjjQiZCKc1y0fYdl99w8vFP3krllJ3Iu8d6DzNO66Q==",
+      "packageMetadataSha256": "ba6c8bff6c1655e3a7af76b22569e86d66a00b660d41f7e75b7747fb1b0579d7"
+    },
+    {
+      "location": "node_modules/@aws-sdk/eventstream-handler-node",
+      "name": "@aws-sdk/eventstream-handler-node",
+      "version": "3.972.47",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-NzjG698Z1d2REMIW6pAYFseu1vdT8Qqt0/GEVgMAIJ5jTacRqGYDOfyCn+Oagf/dfb9xZ8sBIm3ffEZwYYGQPA==",
+      "packageMetadataSha256": "17aac79b2d998e1562c6be95dccae3f278b336b4010aa08924e2ef0a211d7ff9"
+    },
+    {
+      "location": "node_modules/@aws-sdk/middleware-eventstream",
+      "name": "@aws-sdk/middleware-eventstream",
+      "version": "3.972.43",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-35RY/ZYB3ywBILwEY7kKXOPiST9rRfID68Rfz8kV7sDcKMcM0htf5hhdU9mxx4FfTxcmlEJfMZe5hW8DOVjZKA==",
+      "packageMetadataSha256": "47a37484d8eee6fa42b985ea17188b8ee06feb559ac5d24e2f28d49cfa4762c1"
+    },
+    {
+      "location": "node_modules/@aws-sdk/middleware-websocket",
+      "name": "@aws-sdk/middleware-websocket",
+      "version": "3.972.74",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-GzV47Zwn6NryHCtYqxzHq8BpnHPcLATmSC6f9DepH3XWOmbGS3bneT7Hx5e75wsQS2jxq18YLfbpayYrY8kt6w==",
+      "packageMetadataSha256": "6ba38bc387dec70acab43eb2aba4e1e624671adcd0526ee07c8da19b717d774b"
+    },
+    {
+      "location": "node_modules/@aws-sdk/nested-clients",
+      "name": "@aws-sdk/nested-clients",
+      "version": "3.998.11",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-7oFkggkgBTfPkK0/IZVm3shvnDSi3b9s6mC1JzbOC/FadtXPiMJIE7BmHtPxJM1gH9SGs9m/5Ij0tECElpO7fQ==",
+      "packageMetadataSha256": "4aff33725f8f1838417d38b4b0773b8a1c943c7bb7969f17696c51ee2919ccda"
+    },
+    {
+      "location": "node_modules/@aws-sdk/nested-clients/node_modules/@smithy/node-http-handler",
+      "name": "@smithy/node-http-handler",
+      "version": "4.14.2",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-i1uORV1v3qBqP43ayRKzIdm1q5x14tf8N4Dd06/QUX1Szm6VxHMrTsu20X5E63UFsaNZCRjI4SXG0jDmqYa+3w==",
+      "packageMetadataSha256": "395aace10ec8ec73f9c7a71e7d3c0729901670f0663b29e1782b67b3916223c7"
+    },
+    {
+      "location": "node_modules/@aws-sdk/signature-v4-multi-region",
+      "name": "@aws-sdk/signature-v4-multi-region",
+      "version": "3.996.54",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-kz7GWoz2mX2xqyPHXwOmoiMEPVELTGVcUFpskcaRXySsJU+K6sgvTwl+ccMOrX8tWLXmILJLWrWn4xC+gzODNA==",
+      "packageMetadataSha256": "89aeacfaf4852e51e797afe94ddef2c83fd69be99ee0ac14258e8eb572d65520"
+    },
+    {
+      "location": "node_modules/@aws-sdk/token-providers",
+      "name": "@aws-sdk/token-providers",
+      "version": "3.1127.0",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-Dv2TMWBshJ+tF6ahs2Sy5bh4Iabsd4GAQqVvE9XZmYmnoaVbpS2QKIKE/HRacc7bTtbjEEvP+laGzHvHlf1CiQ==",
+      "packageMetadataSha256": "fcb7e0ea77d0466b548fe3fc04efa0c13ced2dfbed14c62e7dc0995e1153dcd8"
+    },
+    {
+      "location": "node_modules/@aws-sdk/types",
+      "name": "@aws-sdk/types",
+      "version": "3.975.3",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-5VCYVVtc7P0MBVX9JAPB314YecMNIgX0nHvyJkHEgJxRyD5E++5IJC/l+712+IVwvttf7gNkYV75bTomHi1EQw==",
+      "packageMetadataSha256": "6756426bc08e02aa4a14a9a04dcda676d9badeefef48cbaff40151d54ef6062b"
+    },
+    {
+      "location": "node_modules/@aws-sdk/xml-builder",
+      "name": "@aws-sdk/xml-builder",
+      "version": "3.972.46",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-uAq1NuSWqA8kkSorsXqjr8wcknT75a/Vg3seBdQF3qB6OCdDuxbHNpS7juODNRCoVGAkjYrwBgxW5Y54ZcIRnQ==",
+      "packageMetadataSha256": "463140d8815179c3a7a2ee6edbcb7796c52735b0a3cadbc127ba82f2454c0361"
+    },
+    {
+      "location": "node_modules/@aws/lambda-invoke-store",
+      "name": "@aws/lambda-invoke-store",
+      "version": "0.3.0",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-sl4Bm6yiMNYrZKkqqDFWN0UfnWhlS8ivKxrYl+6t0gCLrqr8y3B2IqZZbFRkfaVVp7C/baApyh71P+LeE1A2sQ==",
+      "packageMetadataSha256": "67dd0cc15cb17df9e12654a78486e710e13a2e96623cb28c683056378fa973dc"
+    },
+    {
+      "location": "node_modules/@babel/code-frame",
+      "name": "@babel/code-frame",
+      "version": "7.29.20",
+      "license": "MIT",
+      "npmIntegrity": "sha512-ftjFDL2cqMzvvK/x59SijatQjZM4E3T3bPdE7SyLerjEKvoVwQ6KZHGNqadPM75GWCIWNf6oH5HhF+0zP1bVIA==",
+      "packageMetadataSha256": "84eb9cb0a71074b0e55df10e236ec21ad919cacaaa9528078c3cfdae580555ee"
+    },
+    {
+      "location": "node_modules/@babel/helper-validator-identifier",
+      "name": "@babel/helper-validator-identifier",
+      "version": "7.29.20",
+      "license": "MIT",
+      "npmIntegrity": "sha512-k1kpe/n+l8pQW3pgxjRZQbnesfk1DSQpVV7pQ98VEe0EtK4LD79cFg576z6epzA/5WsKv5Gm866TD2tkH2+kvA==",
+      "packageMetadataSha256": "f30da3b538d417af339be60bb745d2a22ad6e4e7c1b4d0a779ce394feadf91bb"
+    },
+    {
+      "location": "node_modules/@babel/runtime",
+      "name": "@babel/runtime",
+      "version": "7.29.20",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Q7uQeXR2XfuvErVZpkPQR71QDIuQ7jNCDgERD8JWLWyREcNj3MGHnt8DMstJPlCnwx5SwNcDsg7ZB/5GqcW+LQ==",
+      "packageMetadataSha256": "c5a4f6f1967416c6176ac798d4a9fefe46a735acd536b7f0911eff6f7fa1aa7f"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/cordis",
+      "name": "@deepseek-ai/cordis",
+      "version": "4.3.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-oVKaSWrYDQ3W/KBWOXI7cdr4fBOODBP1liIwLc7QsXP1iJ4otXBGinqWgq/dHy5FmaTqkiZ2XjNYNBzg/fivNw==",
+      "packageMetadataSha256": "4d2cb85673d0c0ca47a4935d381209e2faf8f102176db049da3114e071ee5aab"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/cordis-plugin-group",
+      "name": "@deepseek-ai/cordis-plugin-group",
+      "version": "1.3.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-m7t64Ty/NEHhR5bvcAKEmNKTCphElpFRrdGHMg2xvDFwYCO2ALqQl0eJYQ2w+OT0VfyDc1OIm8QhO2UzUnF53A==",
+      "packageMetadataSha256": "023ca65088d95f7cb5bb1242a80597e25dcbfb5d5103b525bdb16fae834d1495"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/cordis-plugin-include",
+      "name": "@deepseek-ai/cordis-plugin-include",
+      "version": "1.3.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-hDqpFKYACr4r6FOPUUCFUIBJiGlT3nohlwRap9tGg3R8NDqSF93oXmCLrgWo6HaF+LZu6upaiidjnLLZK72Lyg==",
+      "packageMetadataSha256": "e3aac7b4c2139f89faf3002de3bc0d8ab31626ad3f20257493a4ce86ec9d74d5"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/cordis-plugin-loader",
+      "name": "@deepseek-ai/cordis-plugin-loader",
+      "version": "1.3.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-nuzY3Td6Lx8zSKci2/M7/BTqux+M8PTP1zhVTFpkSTWHcdXsSwl2iaVRu+4UzqKITf8mDbu2Cmrq1rlwyOCoiA==",
+      "packageMetadataSha256": "3a9fa319e14b55d53cd97d861f6ed1886c144f066793f05cb9437fc4c8b34121"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/cordis-plugin-timer",
+      "name": "@deepseek-ai/cordis-plugin-timer",
+      "version": "1.4.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-jbjBDY1qt7w+pe5r0X02fTtF9XAZVaGo7LgCufcS3BBNdv3EiRrlwTaVJTjgm81myElnM1gCPuQSmnPkjz/tRQ==",
+      "packageMetadataSha256": "5dc43df89675b255524b0acf6997c647f6104d9e6340e165e80bf7daccd4a853"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/cosmokit",
+      "name": "@deepseek-ai/cosmokit",
+      "version": "1.11.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-rknJba2sYuNTcLDb3GPAXctgCLjxvvzFRyRzIZBWBCfIcOstcS6qBtoCUdK6/aCueosGb5OLQylggwvvyIwjSg==",
+      "packageMetadataSha256": "2900ae1197dcea6c75d64d2374f8587b2f954ab2c58b598bf9a9207251b26829"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh",
+      "name": "@deepseek-ai/dsh",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Z255EeeCHrUA7b/4Wp2nR0NvlpqN/rG2Yd3Axci4/7ddnvGd/gsjLcnGjVSIEDp07eav5ZRci3g16hSOmHbJfQ==",
+      "packageMetadataSha256": "fdcd0d4f848f3e881926104cfafecf4a818fdff482eb9a8ac1bcbfaef5d5c5e8"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-agent",
+      "name": "@deepseek-ai/dsh-agent",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-2pBBrY2a6cTjrAR5ya1V0JBRfaFwFN/jFDpqXxaCR9CH5SOLbImFFhX4HWkzCqjbTp4WBDlSP7ulaO1KlCCJtA==",
+      "packageMetadataSha256": "f5bcae96aebacaacc410ef68c46511359796d42cadb6bc40e519016e044cebc9"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-agent-default-model",
+      "name": "@deepseek-ai/dsh-agent-default-model",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-DXlN3H9YcaEWfKjMvP+beXacRRHdGAsh5R4k0p5Pzjd/gfYBsXIry9ddpbx0AqRBkLg6cfw5hJXeQaodDrspzw==",
+      "packageMetadataSha256": "8bd1100a434042f23f90545552f835a76c6371ccfb46cc6dacde653558cb948b"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-agent-loop",
+      "name": "@deepseek-ai/dsh-agent-loop",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-r7F9+dCxtEGEZiNxvBt5Pgm6245VB0VODei76golE74tB9YNGbniIK5LNpzkadur3AExt74OoVi4/l8Bkrqadw==",
+      "packageMetadataSha256": "fa038a2a6ab90c4e024a8c58ffd6aa16ea1999898f78643e555a80bd114a3f6c"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-agent-preset-registry",
+      "name": "@deepseek-ai/dsh-agent-preset-registry",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-euKyoE70KxBh+N5qzOFdbs7ESEXwxiKfPtR01daO2rCwr9IahTkYlJBWTchKomwYb0bYHd9Dc5+zDrs/0mIw6Q==",
+      "packageMetadataSha256": "5b79226256c8100524131f06922d2b50127b0dfd3abbc6f226ad8d53c00f25a1"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-agent-team",
+      "name": "@deepseek-ai/dsh-agent-team",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-y5jiL25Da1xCbyolmtytKS2Lorw9z2/cARqVNfbu2iiKxouc2HQzbpzz2ZW6ZxEkmTPXb7zD4l9L5YDOWaxCyQ==",
+      "packageMetadataSha256": "1d5158c2b6084feb5347bf78762183e11f5b4f0f1eb6aed757d8b9e2a4e27921"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-api-gateway",
+      "name": "@deepseek-ai/dsh-api-gateway",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-BBiDX9D7t20SLZBdKdUIMIAYXQ3s66AokTy+Y9e+N4TfqtqQbVLL4vSLTybPn13TY5JKDVCjwjNNF6y91JdLyw==",
+      "packageMetadataSha256": "3de69a2bdfb66ee7c32ad94a7039accc473f1cc4889d466c6b8bb517ec5ff3ea"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-api-remote-access",
+      "name": "@deepseek-ai/dsh-api-remote-access",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-OZwlayFe4/OfmIFW/BYTotu97JsKG8bqx6cnSSV8bU4dbX0FV9/zTF0Np14Th4gON3TeUlRtEhCeyUx43qf/PA==",
+      "packageMetadataSha256": "a3ad00dee531041de017f1a6e5d0f2621433154ba98e2d28769bcd86a68709b4"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-api-session-controller",
+      "name": "@deepseek-ai/dsh-api-session-controller",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-T3Zr9FUynD8PUK57qoZAMX5ka/gbP99e85TNBw20wv1zRYSQOHkBBNGsg8Xws/djg8jIt1JND8qvOUaBEq+wHQ==",
+      "packageMetadataSha256": "a8e8e656acbce116ae6407d52e61c5f4d21cc6e16c11cb14fc9927698b07952c"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-api-terminal-controller",
+      "name": "@deepseek-ai/dsh-api-terminal-controller",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-TGxn672X7DJ2nHDat/E7zZyNWp3jTuZlpRNuK85r9PaJ0xeenN79O8ALUAqoSiDV5IbrJTAxWq4EnHdrcAeRYw==",
+      "packageMetadataSha256": "a37672247e1ad5ef88e21d5cb1e40eef2f26eb068982f48aad699e8772faa4cd"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-api-workspace-controller",
+      "name": "@deepseek-ai/dsh-api-workspace-controller",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-BuET1vtJ8Jkz9VR1/ozoDZjtfm0IzhjhVME/vZgearo4B4F/0GfXEXtV/vfTmF/b5LstmEGg6BWsby3WZpGJhg==",
+      "packageMetadataSha256": "d76859cb0e769da762d0c8ce7db2c2b008cd716bbe95685fe622e72a01b32cdd"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-app-boot",
+      "name": "@deepseek-ai/dsh-app-boot",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-GE9BtYPCtDnS8He+lY53k+ncUOUT0buW6rU5b7vUKdKb1Dl0Nv68NW4/pcEWKEbES0gSO1x/9r9QI89EurOTCA==",
+      "packageMetadataSha256": "e4cbf6c351220c1d83a7b71c6955d0e8dc3242e57f36e5fac207552f5bfd0d9c"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-atomic-write",
+      "name": "@deepseek-ai/dsh-atomic-write",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-EYGg7d3B7KUuDuF5UCvgR6UnBp5r+V3JvJVkeZsH/YWKvzFDGulOX3Wc2abLir4l5sFcGbYAgWb+RPfCcy6lLA==",
+      "packageMetadataSha256": "e287b11c7950beecd46ae8417dbef3f8e03c748fa5d5ee259bf213ed51e5aeb6"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-attachment",
+      "name": "@deepseek-ai/dsh-attachment",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-BIdvKK9xJLVRwGPbQgrULfw9ZvAnZpdmMF2v2SW1hl+O6xZFX/Vn3tWqV0K3qvCisK/3NTnhKtzzPXZGsq/Wuw==",
+      "packageMetadataSha256": "110ae48f7c4b426a86da4888dbbe0c234ab5a8e81a547da4c37f405ca1dec177"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-attachment-local",
+      "name": "@deepseek-ai/dsh-attachment-local",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-vWMdz7atzVWor2sGA2zfeh59jvYbd+fhYP+St9zHmLN/r9XPDT4jxPAL5Bj0qAzG7znvLkBE4WLR3Gk2r6HRnw==",
+      "packageMetadataSha256": "72e4db3c29c180d8ac5e19ae9fc379a13491f8963477c5769d139f889099ce6e"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-authorization",
+      "name": "@deepseek-ai/dsh-authorization",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-QpDJ+d4XGkSyyfEOP+tTUNWmhy1yU+/z3Z+U5RNbpeQY4EcQ6OY5FeicsSNPCJ8nQToU6W+olsRhIV8o6uYLTg==",
+      "packageMetadataSha256": "96b8a35e9a5ec356b70c0a2b7cfbbdfdbb05af60af7a6d309883699cc57f94fc"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-auxiliary-model",
+      "name": "@deepseek-ai/dsh-auxiliary-model",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-mL/6mAuXsJDNQZsiweDNO1zVKLmlOCpAF44jOvWj41zW794asi4C8saMSA3zCWjKgSuZRc2xsVSJ2/9P4wd44w==",
+      "packageMetadataSha256": "cf7247b08cd2099efd7426f22c394371e21d29a7b4ce6e897e86be74116f05e9"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-bash-local",
+      "name": "@deepseek-ai/dsh-bash-local",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-kPTuTlplRqBTCGD/+xrH/Lz/S5jPMyBBtwiDDrjBaZLOK+YGYixuxJUIw14xBS43NhoRXlvYoU3OzgpasMCJ7w==",
+      "packageMetadataSha256": "b9b1dfd66c6bb9e620b56c7218492e73f6cd11de127c5fec2463497d53af4890"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-brand",
+      "name": "@deepseek-ai/dsh-brand",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-mkd5mJgCv+GMuiKL3hotfdi7N/Y0BHVhUYVbGafwFM5PqtKIAGIj/hIYvk+5LKta9Wx2vsM9QEa0YRXZMXZmFA==",
+      "packageMetadataSha256": "4bd21446b2188c8ce1b11053855bbac36225ac52a22cd19e12389bc272c3416a"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-chunked-list",
+      "name": "@deepseek-ai/dsh-chunked-list",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-/8StOIEAqwnFbAqDoRksapyzgBPNeABY2othbKgBDxJO/vKrKE9jPW/NW5HNhGnXSiEogEie2csfsuMHpJmz5A==",
+      "packageMetadataSha256": "449d5a3189d0fe98d936eef5f20a97cc3276ebed6864d4d13be6ad9bcb74d4fa"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-client-connection",
+      "name": "@deepseek-ai/dsh-client-connection",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-ky6yfXxSiNf2HUjS/tHPZ4a6EU6ulrNbJ35nhLSfWLaFI0DGOnag+65+Yv+Fku5k4PWVKhygeVzVC/3IUzLlbA==",
+      "packageMetadataSha256": "866cd5532e1030b97ad2b7f815782181ebb6c055594c4fa9f27d4730617a3ae9"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-client-file-upload",
+      "name": "@deepseek-ai/dsh-client-file-upload",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-8XQGRIpuquJRlYmJRWsMgLi7Whyy4RhahY3ALEJgg8/hpLtah3Xcz95aQsY+nd9A7uV2MDr+C6PZkCyD3LHVCA==",
+      "packageMetadataSha256": "8117569baa24a9f52142f856fab46375c4a01b932a41aaf663fc1afdcf6cd881"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-cmdline",
+      "name": "@deepseek-ai/dsh-cmdline",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-uSAK+ilwpTeLFGPkuVrKVIWZi7Uqj6syzIYAskm4kwxcc3izUv2NZ5mJY9xOE2iy3tLLz7WpV0ZD6EXhin0EoQ==",
+      "packageMetadataSha256": "da2941acd07b8ee510ff1650199047aeb266b78b475b7aa2aec94cd9cd19258a"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-command-compact",
+      "name": "@deepseek-ai/dsh-command-compact",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-g2nqKUMomj1CwBHoLVZn9eiN/M2Q7SGa1bzs5z4STzMbDkq7DERUX2++XLN8lktER/cmrLYP3ZZBIZcz0xncig==",
+      "packageMetadataSha256": "7391c75c56186ccc8518cdabe4eb5c4aa9ff0a65d14d68b800d3f5779f992e56"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-commands",
+      "name": "@deepseek-ai/dsh-commands",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Fp272TRtozxOHKbqi9XWNA39ocf8Hy3u1XlzTjuw+/Yz/skv6ZKkEFo3abNf1P0SShGsNe+1SXwmn63PSoV8Kg==",
+      "packageMetadataSha256": "d868442ce9c14ec60de32c23d1ada49ab4b5a285ac47c64fbf9ce3aa9bbc881c"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-compaction",
+      "name": "@deepseek-ai/dsh-compaction",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-7aTLK2sVXsmR9PecZTz4in/6iw6H08A/u2yUHdRokA1gGX8GCyc0DSUZd/wPK9H+fD0h1zTeLA4nh/o7FQn04w==",
+      "packageMetadataSha256": "ffb8187dcd106e9ccee0014dcc6ba25a331fb5360eb544a4dfdffcaa2f74c9a2"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-compaction-basic",
+      "name": "@deepseek-ai/dsh-compaction-basic",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Dbu56n3K1egsf1P5x0w4i/ct3TY+XjHcsS4iAK3g25xV/8eZRHXWNcU7ZipKO0wsKn999oekhtc94Vy0kOCwxg==",
+      "packageMetadataSha256": "646ff7e6b92d86287c08c7074ca6421e8332967b443a640a9bd96e9e806f75db"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-compaction-image-offload",
+      "name": "@deepseek-ai/dsh-compaction-image-offload",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Y02jwFg0NSEzT9utvekTQw4CKIr8WKbw8piZ7wfO2PyIXsb0RBjuw60l5NlJvFIVRA9fQmjbHF7ztf3oURWWzQ==",
+      "packageMetadataSha256": "ddda575d74797663158ff6f91efef2c819efcdfac2c1d968f6a9771008d526a3"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-compaction-tool-result-pruner",
+      "name": "@deepseek-ai/dsh-compaction-tool-result-pruner",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-IHzYbctqLM+8Y0qRjQaKywSIhMK9rJ2yjQnEpttoSWL6v6/rMw3IQen92spSfONGfNs18Tq44n7q6271ShpsSw==",
+      "packageMetadataSha256": "f01680247ac12b997dfa3dc44eb4f467c8a079e761586d3962ef0d4973df4713"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-config-editor",
+      "name": "@deepseek-ai/dsh-config-editor",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-vcb50v4Pk0jS2hfsZ0QuunWVFxQMLPc1I8Rh5zX4qHj2TQR1UYxylG3Ablhm49msTjgVSG7gS8p3HH2ORqLRJA==",
+      "packageMetadataSha256": "d40fcec50b79f6ecc92c51bb1139c259db7260d1563a8e431b233fbc2704ba4c"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-credentials",
+      "name": "@deepseek-ai/dsh-credentials",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-CeUAWGM66f44gekElBUhA1T+D0UvfYTUe+oQ6RPYBfsnh/iZTeBCnx0OZHscObZB9S7ekIENPAbtAU9/FEugKw==",
+      "packageMetadataSha256": "9e97ac41c64a37c5b94d658585de0175938d03986669d2deba27ae845ec969b3"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-deque",
+      "name": "@deepseek-ai/dsh-deque",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-CWQwacdKJN0c3kZFnP5F6vddyYVE5cmr2g75KKbONJmnWq2jyXlcp1J89rNqOEv9A54i7gC3OceK0ljx7CL9cA==",
+      "packageMetadataSha256": "bdeb2ed844614e46377e510c515b51545aafc3618485c79b67b5596529bb051d"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-error",
+      "name": "@deepseek-ai/dsh-error",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-hLUVo+ECG70d3XfaXm++ekJyDPlR871BCIH59xAvsp5Z7XvaCC2L7aUkynDqOxd1LraF4OdWakm8AmhhN2m+Mg==",
+      "packageMetadataSha256": "67e9934bb8c71888cb21d733803100cc26a2c323bfd202be5425dd792682874e"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-fs",
+      "name": "@deepseek-ai/dsh-fs",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-gjBolUyMSlZOqJ86YtP47tDXEZ2YGJDJxvKh9iD/UpntGseYKObv1hQFn5MjE857jRZySR4FvCJnGsACEL+83w==",
+      "packageMetadataSha256": "91b851d0fa49b751fccc29c8f861d161c2ee9edf77d999ce5f4fad7ae6ce0b98"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-fs-exec-host",
+      "name": "@deepseek-ai/dsh-fs-exec-host",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-cfzprBSV5CG89R1lADZMO3X7ckOWsq3vf+YnMvSOjAZTalm3B3Cy6dIr9IJLd94eEROkEXOYhBjFo3X/ZBeIsA==",
+      "packageMetadataSha256": "3ad64246a1afacfe79d05f1bc8d3df1ed9f50522cbd82f2fa5dc1840cc69820c"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-fs-local",
+      "name": "@deepseek-ai/dsh-fs-local",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-/nKLbPayHSpt8AlLL2RYS95sbYX2d7Ov6zhkwEhRTd8ms3xCT3qd6aQ0qM4ADgqdXWiSiBk7WrAbFjJrM6ETXA==",
+      "packageMetadataSha256": "8b43957e9c5cfbfa89e4974ff86e665d44180e438a9c1fd4e72a7787c68b8f6e"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-fs-patch",
+      "name": "@deepseek-ai/dsh-fs-patch",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-5EMIBHUvqBPAYblS5elJaR5Gdcw2xM/f+URcDLQGGrh1719fgP+MmQzC4TdJW8+XR6QwesGKsI2t8H4MSPXtJw==",
+      "packageMetadataSha256": "62901b4c8755237992edde53c7df15cd9e2fcab8fcb6a398a25e90e60b6ae783"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-goal",
+      "name": "@deepseek-ai/dsh-goal",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-vK2ddzdzmfiPvC+bTnqUnAlxMbrosV1xq6cus4ENn8cHSo0DIuGdebqzAMEMvjgbyeY9q6Kj7VfTTYLL0lC91w==",
+      "packageMetadataSha256": "e5136635ded78229d5a9766cdcd0e0ccc9a8470df89dfc3bc2234ef326b91382"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-goal-round-driver",
+      "name": "@deepseek-ai/dsh-goal-round-driver",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Dv2CohjRu7UjDMw+pm+fdVu91NZGaZEHNN9HynxoJJe7oBnwcLC/jB6X8ZND6/mCgFEO4wKZaNI7oEqn4SOhWw==",
+      "packageMetadataSha256": "53ff7bebfa00a790bc8045846d552bc72e58c30db8c17953baaa5ec3d5f108fa"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-hmr",
+      "name": "@deepseek-ai/dsh-hmr",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-RuBLG5IhQ5ktCjmCWUgRm9l+73Vd1Beik6D6HRZ2m3qwaMsxh2zHi3qxXA531grEoHdR8MU/6QZjVZqN/VGPVg==",
+      "packageMetadataSha256": "b65677541e06770594db4f6f3fb4100b407a59b6bfa74a359ccebe1bcb6ef459"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-home-paths",
+      "name": "@deepseek-ai/dsh-home-paths",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-kPZB5MKM5XbQhM4D4KHXxAEZDfpODgcY+w4TdZA6e27fZCcyC1EkdpwObHZbthWvo0ESpq4UKZn7d4a6DeoYMg==",
+      "packageMetadataSha256": "fb04b6c7e8c8c5ed3ec4f7cd46dbb02d3b67b05981864e681c30ac0e8cbe6369"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-host-directory-picker",
+      "name": "@deepseek-ai/dsh-host-directory-picker",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-LR2uyXZXNU1LlbkcVuC8OmwMfyr318kih868JdCv4nzxN60bwVJJhrYyzBjHNamRpSsXkQYu+IWfVxnFweiomg==",
+      "packageMetadataSha256": "53896ebfec7a76f5219b0ff9c9fbee8570331e4f3dfc181fa07a100f411a54da"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-host-webserver",
+      "name": "@deepseek-ai/dsh-host-webserver",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-G0oqK9d8L10UAt6ZsLd6IZxJSansUn7WKK/7CkMy6JEYSqfwuT4MD+1O1q6ZNu4D3AjFW6pYNv9ivyDL/8JPgA==",
+      "packageMetadataSha256": "234a6fec3c0b33d8bbbce80a932251e4bfcf5cd300834459fc3f16ad613d98f0"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-http-proxy",
+      "name": "@deepseek-ai/dsh-http-proxy",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-43GknojrueXMcJuYpvmhOai6ddhgDKjVdEt4ydseyZKia9usadRS4c2+8YtxITmk1WNxSWHCHYlipqPfRjFseA==",
+      "packageMetadataSha256": "bd95bd347a9d9dd7e3bf55e68315b805e41dcb0ecd501999e10fa433af25e054"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-jobs",
+      "name": "@deepseek-ai/dsh-jobs",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-sPUMGuTcEuoYEU1WgybRzQUAX/sluSNUE9qF1OvQYD24rUH1tG9UoFRGhHcpkffxpz23755UVyE4W84CmoemGA==",
+      "packageMetadataSha256": "400b20a33123408ab4655413a13a8e548ffcd3606c3c60d62a8052ee3e927f3b"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-jobs-local",
+      "name": "@deepseek-ai/dsh-jobs-local",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-GI6VAB2X/hmZa1rXwmU8O+xnwLruBKxAoaHJRDUJCUKuks5WvD8CurHnmB307UJsD2fFszj7LBbo0NQ047J13w==",
+      "packageMetadataSha256": "34b89112cd1a87577dfa818b4116b34466c5306311ee01a22de6bb1ff5157325"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-launch-environment",
+      "name": "@deepseek-ai/dsh-launch-environment",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-9ZNO9B6Z9iwoRgHf9dIs/pCqBvxo6Po015z8RqIfSS0i4loWEmsq4wWQ1Lrp2+jmpFSFd8jnaebbfxya2nMjtQ==",
+      "packageMetadataSha256": "02c6339f1fa6e6a2989fd3e029e7688a2e2316bfd0b62783d11586190b2eb5c7"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-lazy-require",
+      "name": "@deepseek-ai/dsh-lazy-require",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-rJNK3zy5AN89JIoS25+CWygGLUOsHf3qMp2UEKMxlhFcM6+bEO2GSQL4veNLqjDTg2kkpbp+MPXCLov7fi5iyQ==",
+      "packageMetadataSha256": "9bbe1e952d1acf5a4c6b70b15d6f77bc58cb41f3653bf715f5a1846131258fb6"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-llm",
+      "name": "@deepseek-ai/dsh-llm",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-I5AAPv5oRzpYMpblcLeGTTVA7euWI9aBDxc8qBUi2Iq7L+Y4rwTpP0HFPpA7GceW9fofZy+E1BVjjn/f+ODGCg==",
+      "packageMetadataSha256": "939e9d65090db63bdfc4a89fb3e2c389603f188191063d3c91769eb5b1b278ab"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-llm-pi-ai",
+      "name": "@deepseek-ai/dsh-llm-pi-ai",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-xzREcPfIJRrL5dKcRb5RZK/cQ/bOYGWYj+paWXIENo+km6f6CHNLad1Yr//QgimvZRxFk0GVgYSQ+elHsbSFUg==",
+      "packageMetadataSha256": "8cd380f5de37fb8549466f8836da95bc8eb82aabb11f3cc47fedfa40c550f834"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-llm-retry",
+      "name": "@deepseek-ai/dsh-llm-retry",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-itE1GdXEiwyturH8BFCE4ddKhCHqnLhQe139fgvtfxJDucsIRILOmlto4nffY3nngvqqhapwNy7i0gn2IxiqfQ==",
+      "packageMetadataSha256": "9e4024aa2a32a6b7ad24747ff22a920cacf02037afcb837f81855517b72e36a7"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-native-command",
+      "name": "@deepseek-ai/dsh-native-command",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-VD1jUdeNA+0+QNuYhmCc37nNGKLF3x7HnHQBPEKIkdsHHqKfIRVXbIW5QoHuy0Aebvkau16XBFMqSp3EIvFwvA==",
+      "packageMetadataSha256": "806916927af139518e3b09181b9f93cb4de5f1a333b272962715dbf1af89449c"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-official-bundles",
+      "name": "@deepseek-ai/dsh-official-bundles",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-VxViWoP1p53P4B+EMZWpEYv0TAhmKSNnWR8kv5DxQjAeT0k4urguDZ1lgYW4+452lA2eMqM1Esi3vDW1cfSH7w==",
+      "packageMetadataSha256": "e79c465f45730491155244848f2720ce44cfb3aaa5246ae94619d52c196cfa4c"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-package-manifest",
+      "name": "@deepseek-ai/dsh-package-manifest",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-XmPZMGE8gI+L4zesnfUNfJj9Kc06zhS0IxHu1TNVARf+rWkI3/KXsYc6zsrMdrx5YS5MYebKZigPckgVAJ/9VA==",
+      "packageMetadataSha256": "9b88379c1a218f43e409e3c86538847b9dff39ee1162282484221b4a8310b00f"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-permission-presets",
+      "name": "@deepseek-ai/dsh-permission-presets",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-ev48gBOM6vUqjAbWYZ2rh/KwlFAR3VUTlZfEMt42Dw0GNGFWD2+7+6QqobaiGeff5/1eEX7Kwgo7aTK2MbkZwQ==",
+      "packageMetadataSha256": "41483e193fc965a9c8cf555fdeeffe366c5a33030b0d2ec57684ad8681d812d4"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-pwsh-local",
+      "name": "@deepseek-ai/dsh-pwsh-local",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-BqMqWKESbq7Dk3nM4eH+/0REs5wwObYQVYdQRseUnJENaTQJE/AD0BwNSh5NL1yEX/ydhqJvZRbyXkwbp6LoqQ==",
+      "packageMetadataSha256": "3906fabeee890a2338306db74be4e2d5201e9dc8ac25964c18944c3ca8d50636"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-repeat-tool-reminder",
+      "name": "@deepseek-ai/dsh-repeat-tool-reminder",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-twKlOxrKJ3akhvM/pGtuAQtgrH07ud1vUJsNMIJyFEBVHUWwqixn14RrtsQUuKa8s+QWcwvBxTcD/4h00jOO9w==",
+      "packageMetadataSha256": "60b2ed44c943b9cd7dd8b4bc4d517487048929b1ec88c79a065a946009e4a169"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-sandbox",
+      "name": "@deepseek-ai/dsh-sandbox",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-vbiOFVorh3iBqXog8MjmoMiV/LjnZ0tHgIdiZU64rCKIYFyv0GNiZNINiWMgGN97r3ePaAyaKJz/Ervb+/6jNA==",
+      "packageMetadataSha256": "24f2f6ae56b8649518b18f9aac5393b3c155cca8a940b3dc7d68bb166974c5a6"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-sandbox-local",
+      "name": "@deepseek-ai/dsh-sandbox-local",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-BwMLlFtEejra8tohj/GyJAo1mRbEPFEjg0nSmy+NaEEE5TjULxqCH/9bk71YWF6FykOkVU/VlXTwqJq6UNhJOw==",
+      "packageMetadataSha256": "77eface6e1507c4c5d2241f5208e211f09563a1270adb4736facebe83758463b"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-sandbox-policy",
+      "name": "@deepseek-ai/dsh-sandbox-policy",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-9ZefiAkehBHSQ4mXj1eTtso8l2qmoVTnTT6uiJMxRs2VzvL1v8BPDr0hXfbv6+k0hubvkLC3xjZPs0s/OHA+jg==",
+      "packageMetadataSha256": "dbcb4939e71ffa94b71a1f45380d5770746ff64da2261712ba0dd08c9e221ce8"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-sandbox-windows-acl",
+      "name": "@deepseek-ai/dsh-sandbox-windows-acl",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-AH15SWrCESXz1IAzZuSPxjelpxYWRRxFBHmMF1iZDqzJAagYnPnjHdD1VeNTD5EZT2CmxIlsYiurTBQmUvNJbQ==",
+      "packageMetadataSha256": "a44caf938eb4c0959026dae51973cba069e49aa93382e1a7eafc903e9ee44477"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-schedule",
+      "name": "@deepseek-ai/dsh-schedule",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-ebz5ORVofyxepYqEnjAGEUP522fZF2+rl0DVRWcgoXXIM5Yk4ATZDlm0AffaCSaq4XQ5BsaBDtagiEFovOZYlg==",
+      "packageMetadataSha256": "f39f7cb2191ef7757ba201784c247fc70b2f9cdcf1e980b0d0e998ab20a5d4e4"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-scope",
+      "name": "@deepseek-ai/dsh-scope",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-WMZiFY5RIZAKHy4WBJTd4PELx6to5SJW7JOw+/61Mr85wn839ul/Tu9WXGkNPqND4gVim27vgzeTyWIqmYz/6g==",
+      "packageMetadataSha256": "cdb9382970b7f2b03d6a2b07d4af1c632979e856848faa5d8e00b709a2e19902"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session",
+      "name": "@deepseek-ai/dsh-session",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-ryuRF5Clivz/cAuu/m64hKikZQ7FjigvLtgdajV8D93sqanM23ZVUCmxK4wkvIaeapooDiRk18+pn1wOP44eDw==",
+      "packageMetadataSha256": "a68f6005a981357508d35da00a2632986b587d554eb1767fbd2f6368cf5f813e"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-checkpoint-policy",
+      "name": "@deepseek-ai/dsh-session-checkpoint-policy",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-NtY/PaNQulBPLSWntvas1jr/8x0lfg6dgnPbwH+HQ1yf3KLSSU17QbQkQg1AyG5JFwFs+jdUXOwjMxjwoEd4xQ==",
+      "packageMetadataSha256": "93dbcb2dd604d4158b78b7db9d7ff34b9709ffb3f496c660ed3b648215f596e0"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-data",
+      "name": "@deepseek-ai/dsh-session-data",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-+5olRNEFIdW0LMSl0JSWDlJ4jM1O95KY401YAuK14olYje/JeD1mtCMxDWb8U6w2mhxNnL0qBLV4MqJ5xo66Kg==",
+      "packageMetadataSha256": "6cb8dd83cb915f476367e60b6d50310582ec4c73015655c96847f422ba6d63d5"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-data-persisted",
+      "name": "@deepseek-ai/dsh-session-data-persisted",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-/cFeBRxyFHmj8l+JrpUliDS1jePQoDd8ooa5nxkQSLzrWqHvzI2AXgPRVrtoAP65ovqMndiGNsecHSTRyxLcmw==",
+      "packageMetadataSha256": "af1bd92c892d019b62a987972aa0792ec4e2cc844904b287d83e1af4aa0a19ad"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-format",
+      "name": "@deepseek-ai/dsh-session-format",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-xXqwqCc7o9NJaknZDJ5AuqXgScqU3iGJATdHq3rvtCbNtC0dNXwiY/MGcDNPRbMfZSei7TcYAoqB3obLITRRWQ==",
+      "packageMetadataSha256": "b5156650f67dd34f1baad0d1ec854c5d65d7b490b2ecca0e3f35c12fe058b150"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-format-catalog",
+      "name": "@deepseek-ai/dsh-session-format-catalog",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-SCHQOwG0ARbpJwpeuJSAwJG3BkDwIbli/wNocJiWBlhKML/EFesPViTCtYlvre7RnilspL1UFygzZDmnHBQhaQ==",
+      "packageMetadataSha256": "43ab334f33758a705262767351d6ef92d2edea55609d0a0bc8eaf486c51269b7"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-format-v0-to-v1",
+      "name": "@deepseek-ai/dsh-session-format-v0-to-v1",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-eZ+X3EH0u2gGoiBPu9FGke86QCR9p53cmAzKoWVA4ZIOys4oUQvjjLps7yQ4/bYGVkDxz548Eb6YSOUOuJllHg==",
+      "packageMetadataSha256": "6e92b73b2f46ce6fb603187941217b8ec90b8bd0f5abdf5ff626af66f1e72d2e"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-format-v1-to-v2",
+      "name": "@deepseek-ai/dsh-session-format-v1-to-v2",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-PJwzMoeFIyD22aUmVN2cAmEsAnFdvfTbRHb09wLx88DsNwai9jcIUF5q6Aybgi35SZChZe6ZA1o8tSRcG0wBxw==",
+      "packageMetadataSha256": "372268341823b9640884ffaaf7dc2e5abd041e547a084e7ab7546b9722c71bf0"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-format-v2-to-v3",
+      "name": "@deepseek-ai/dsh-session-format-v2-to-v3",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-LGJ/uLugWhXEVEZ0RouwoZbohLYwKVXP2kJ1e4ilZpmQ4I2E/4LicgBS7quAByiGiC8lDEfF+A9bxnih20AH3A==",
+      "packageMetadataSha256": "bd3f8bf91c90637ec4116a169a973949fce9f5b96fd3b5aa5249880eefe7ad01"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-format-v3-to-v4",
+      "name": "@deepseek-ai/dsh-session-format-v3-to-v4",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-QhHqhbZB0rVgs8uQT/CeFFmF926iCX7eJlljr+8oRs2Cp6ZZ9jtX0zhtoCPHaOI121nD9ZmVgqPJCjqGGarMHQ==",
+      "packageMetadataSha256": "373c958c6519bb0ab0559333d51c2780a6372cf86fa600e34dfd3db51e54459e"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-persistence",
+      "name": "@deepseek-ai/dsh-session-persistence",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-wYLeVH8+ehK1lAF5q8+F29qjr3hen4WnVGXfQC33FMw0CDEutK4G46Ulh9+YBVrZY3TC+gsNrthoHQGYWtelQQ==",
+      "packageMetadataSha256": "1bbf1bd88e9a3c8f69507959cdfef3edfd7e147dddb03af8e00a5bdd4e1fed6c"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-persistence-jsonl",
+      "name": "@deepseek-ai/dsh-session-persistence-jsonl",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-+AJb5SYFg8uqaXfvHE6oYoYTLbjCBl8bKNH++a4tuzZK30h/clFcnwQzNAX/+7+sVoMhDQtTn9hBCOlQX4hd2w==",
+      "packageMetadataSha256": "aff9fa6ce8334102b45855ab71af74d83233c575eefb91dc40af7e57a8af03db"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-projection",
+      "name": "@deepseek-ai/dsh-session-projection",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-0fdaBlrdYQbKLYD5yPWsw3Z9G12+jMVGHIx/PfVuiIMs8An2Lc8eSFUeZKsMTeLOnguJS46K2KKOA+tDrmQOIg==",
+      "packageMetadataSha256": "1324444e17fb48c09898242d583d6bb81038346e46c84507c3015da4bbfe6531"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-projection-cache",
+      "name": "@deepseek-ai/dsh-session-projection-cache",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-ID/8X0kI33PGCL+paB5vYe7QV67X0jgJO3DJr6IwVHm9ItcBEjL+RzTl3LLTHVYF75sgV/pw4iF2buUdo0RadA==",
+      "packageMetadataSha256": "254f3ec40630994f9522faa32bc803666f5dc4befef0d64eaf4f11fcf4e263b8"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-query",
+      "name": "@deepseek-ai/dsh-session-query",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-J1UhnVSAxlq2q4WKSOkhpGlpi9iXXg7EacrjDqg5jP8mUqaLt5dedhK829yxILFjfevifGXsx7wmL3WE94Mdhw==",
+      "packageMetadataSha256": "97e21de5ce7f03835d74ae63277df762e07bccc8b59d7bcea40a779bc2330b99"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-query-sqlite",
+      "name": "@deepseek-ai/dsh-session-query-sqlite",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-ZZHmJd1Sp+OczOxzUErtyyIn0rsryNSRuIzxDjtQIBgGKR9JakygIkSkLTK80trRhDQNA/Hp3FJXpqwZZ/d9+g==",
+      "packageMetadataSha256": "768c221b3a376ec46aec83da5536fb1cf8ff76f5ef19ba0ad8f535a3197e869b"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-search",
+      "name": "@deepseek-ai/dsh-session-search",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-DDpCY0Vmsl8LEaid7uiJy3rUHQGddQ7ls+a5iNMk/SyG2ddILge7HiMrAqi+UrB8vqN0dtTLpTxzOjS+vzCdDA==",
+      "packageMetadataSha256": "85470ad97e27ee10e640199326eab9dc09946184d07fc482fffea2fe2bbb617b"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-search-sqlite",
+      "name": "@deepseek-ai/dsh-session-search-sqlite",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-HiNUysjr/hSMIPN8mHxKqpSTz0U74MeS1Oh94kBOFDGyVZr2RWRTHby9p9JZmam/Q9+wEWAy8yT/5UBXVYJn9A==",
+      "packageMetadataSha256": "877ecdf381af19b44e6f69953abdcddb720f3363a4fc41c4141c9f280cacbb0f"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-store",
+      "name": "@deepseek-ai/dsh-session-store",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-oAgBpH9N7a4Mku9BLI0gaWCW1UqrHSgQ42JDMoaKEcrRBniP+LV329V5oDm46q+YpvgSHWyfHIGzzBo/7U4JyA==",
+      "packageMetadataSha256": "e5fa542c0ec50af033de405afc38f56a60aa0607b23eda409a2cf8811d988348"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-session-title",
+      "name": "@deepseek-ai/dsh-session-title",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-vxaw1keJLDE8XFL26EeNtygaQeaVYtA4ujJ6HTdvi5aUlVJOAcyuA2wQR11LtqqzNkSUWh8y0PvXVOEVjyAYhw==",
+      "packageMetadataSha256": "59b4d9bbf3f277372eb7c4bd1ee9b711295f15bb81fe1a6f2ced1d62456cdfd7"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-settings",
+      "name": "@deepseek-ai/dsh-settings",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Z7VlCSFa3ZrCbvmP/VHZuA61ogDCPiUsmVxcW5fIjM/Bqw9hg4m3i7SksagqR8V8xBKm6z/uE1La4Nf9YZlWpw==",
+      "packageMetadataSha256": "e9d681ba12120858cfa524beee0a36136932f4de3b84f7303b9a80ba823cf2d9"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-shell",
+      "name": "@deepseek-ai/dsh-shell",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-k9Y6KLxhtaawSRZt0Sh+tja5uTVRnZbMCyDShbiwLSryYLStXWVZsL/VPTnlvVczlgRZv2b0F0IRYe9w7XEmwg==",
+      "packageMetadataSha256": "b399a644e98bbc6df12132cab4086374238c08c6375151bb14d89505144c37c3"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-shell-env",
+      "name": "@deepseek-ai/dsh-shell-env",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-fv0RUeMlnHP9tWi1X4oP4Sp/X4YVxwChGB6atkrJ8R6YvsvkMoMSiEjsi3gfWQfcKzrgCUUqzQGXhU44zK7o9g==",
+      "packageMetadataSha256": "22e835b083420c051055c8c9bf4d79e5b982f2532c06110b245b3888c782e7c9"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-skill",
+      "name": "@deepseek-ai/dsh-skill",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-SxL+SsoW8IzNKdHjvjnuqz1InBQqU8DcdEYYPMhPYE4z9cHtshYM+3UszIDOoONK64nXcCRJMyk+PEoCN7T2dw==",
+      "packageMetadataSha256": "ccbf70a0f1f9f77e76715ea1a14935512851b0bd909abc1f4f5817a81576388b"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-skill-filesystem",
+      "name": "@deepseek-ai/dsh-skill-filesystem",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-ZtUqnDHppMKn1nDR8FiyHN3ubBc7Qh/G4Zk2ENUL3ID0gZ2Kn1+gJVFiIQ3rCAJPOBjp0uIeIN66nshOwBmGrQ==",
+      "packageMetadataSha256": "ca46cadae5147fbc2f056991f353e77954169f13cd964e2a686a34e6c6366344"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-storage",
+      "name": "@deepseek-ai/dsh-storage",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-WXKf9Z25JYlaraOoeNjWMbo7W9W3pMyP526jIWE5EGOc5nuaZURkEQ63RddFuC/9wE4gb3Tj/ujMrYwHvjBt6g==",
+      "packageMetadataSha256": "95009e18193d4593086805895a18c3098e380c0bc42dba82824fe5c3cbe18780"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-storage-domain",
+      "name": "@deepseek-ai/dsh-storage-domain",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-J5Wqni3iOMdl+L+/rTpt15Tjy5YTbWyOE5AXwnEQGC0FSCCpAKl10lX9cojUx+MbttC2LLOcpyxC7BCp3ZWmug==",
+      "packageMetadataSha256": "0abe2c04975898d264bf903e59dc5d07493f3b0326e8fc197911583ca08af36c"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-storage-json",
+      "name": "@deepseek-ai/dsh-storage-json",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-kvXF4zmEmBenl90DAXYNPpK69sX1yRbj17qzUcobro1yZHD6TdYNgUEv4Gr/2bTwmSM5wmKDFiJUyevsomw/KQ==",
+      "packageMetadataSha256": "4d1b6f364cd25a3e133b8b9ac68f1f7ac877ce39e8b24df9c9c37612a04d396e"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-subagent",
+      "name": "@deepseek-ai/dsh-subagent",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-u++GuqH0h6Q0ChmBpQf0iaRhYh/R5+0SxkDW8+8OAxRdklzILj6qLSPky+xW1xK8Vg8TBj/qo8sXynMayr+f6w==",
+      "packageMetadataSha256": "fde9358e5ab43616b17cb4ecf1dc6046b5233e95b744df98230f52c26740b3bf"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-subagent-fork-in-process",
+      "name": "@deepseek-ai/dsh-subagent-fork-in-process",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-TOfRT6hmCEKjGgcKW35//9G7Cbfn+LDYN99HwMcrCYDZQ2yy/mrxa0wFcq+j1XOkIg4XZZnHQGHIjCakVWkQPA==",
+      "packageMetadataSha256": "33d1f83da05342b9457f3efcf9d33e61faad654cae5d0f4fbab091888460d8da"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-subagent-spawn-in-process",
+      "name": "@deepseek-ai/dsh-subagent-spawn-in-process",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-37G1udcCLqaBiCK1jRS7oyoWDo3gUxsXdY+glSaAxZQIAFTjE2JliS7VsyC1ozbu37XmCnJxMTEEu2xWnjVTVw==",
+      "packageMetadataSha256": "74d5a9c8409a9de1fc2aa0a7da53739494c36266b84f0e713a3c634b8ef6abc0"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-subprocess",
+      "name": "@deepseek-ai/dsh-subprocess",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-f5NSc5WbVlgb8cGosRuMExVlKMlJgrnFJXtx4VKTX3bax46wBRCTTegMwfO1ODyy88UvoBfneXEa/ghUnsOAKg==",
+      "packageMetadataSha256": "e153d8758d5acef3b485f843545c06c96b6b3873dcf34992ee4ed700cf37e089"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-subprocess-local",
+      "name": "@deepseek-ai/dsh-subprocess-local",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Cg1t9+Le0QvHGkraBBsZ+hbD+PNyN1Xw3IZ/5hMnd0n9co3yZEol6w1yhP/yIakFi2wD82AtC6qqbgRa0odV5w==",
+      "packageMetadataSha256": "dc03f93c0ed2547c9a7a984a55532754518d7b9ddda8d4d3c7b7c31a117c55cc"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-system-prompt",
+      "name": "@deepseek-ai/dsh-system-prompt",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-NzF+s1kkTYaCNW50Pl/IowQehuwGNAC7ZTtAScj5YygxMsuvKE8fJAxpah4hezvpFaBSOU/V9EAHDTEhPcRjeQ==",
+      "packageMetadataSha256": "fce23a9ba8d8f7340c4442751f4d34252a8b6f049b2b1d31b990cc4fdaf17aa7"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-terminal",
+      "name": "@deepseek-ai/dsh-terminal",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-BVIk48Mwv9m5K4t9XGuFDpenukpfYnaN2IzANt+tq094iDWEyoloRxN+lonfFN/YdzRYqvk6mWUbs4E6GkaT2Q==",
+      "packageMetadataSha256": "7b47d4ce31966a664544b0b15662366297903bf8a176d47ea8c4d67a412545ea"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-terminal-bash",
+      "name": "@deepseek-ai/dsh-terminal-bash",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-0QYJZp7g1QDnk6x1Z8GJUVmQ4bS+14PJ4dTwmoxLQ3/m6QTLFZgHRuM0/ig7ebBl6T/99BhUa7VY6dtlfr8bOA==",
+      "packageMetadataSha256": "dfa21698535c7c0b3e4c28aa57fa9f238f50ef8e8dc87abee8af8118eeb7fe36"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-time-context",
+      "name": "@deepseek-ai/dsh-time-context",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-8XY9f0bDZva3/yGriMeY0L6d5IVnYkKZu/JvMdp2i+52Y3/Dmjtyd0oTw1kjWYMKXhEr0HS+Hzw3NDNYXVzpxg==",
+      "packageMetadataSha256": "993d4e341095cb1aec333baad3a8984fea879cc718a83e0c700715f1968039af"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-timeout",
+      "name": "@deepseek-ai/dsh-timeout",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-GzqF59v7C+Dfl0xNb/vZxwag0mZLDO8AjN7ramCGTI42CLcGxj0zPvax/2+N3epDMm5YG0NCWrxNUMlzQopDPA==",
+      "packageMetadataSha256": "186438dd1282ab4eddb7e6d3b6ee3134495596a5f309b8843e854bf7dff2e1c0"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-token-meter",
+      "name": "@deepseek-ai/dsh-token-meter",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-7hLBnfvrw39llYAuhMxALDjxIzIJuH1HxOclHXRf3j21liGj6Ia3y3jPZzNnD30Duem4wc/mJ9zQgwHtG7B4BQ==",
+      "packageMetadataSha256": "2b8bb501897d684534ec655fdec8af81aa5a7e64ee285caaed304385febed2f2"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-tool-bash",
+      "name": "@deepseek-ai/dsh-tool-bash",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-huPH1C7llMpns+udtUR9rF0e6MefLox62ySCC4WvgA9aAN/AKYtjuGSBkIcC5rT/eLyJP4mQLBmSZIa5V00kAA==",
+      "packageMetadataSha256": "99b26b63976630d3d2a7d6cfe594e175f3eb157b9b1b03d4414cc1717703418f"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-tool-call-timeout-policy",
+      "name": "@deepseek-ai/dsh-tool-call-timeout-policy",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-hB9w2au1TwdNgXZVvjrYOt5px8qFucj4HIXZxmgUUVjuBGNxBxwAwwFcb4PG2v4GgEkZTbXIA3B3SJSy143V8A==",
+      "packageMetadataSha256": "112a7c60146341a51b955c1b80b92af231b550043c2f433ed5456bbdd2eb7cd1"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-tool-fs",
+      "name": "@deepseek-ai/dsh-tool-fs",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-qdWdt/+ZACkcttaY6Wz163CeoMNc6ybaO6tplj5AIfkemiXorXT6dMBLYk4Y1MyhcXabohJEoEKmMrDL20ASZQ==",
+      "packageMetadataSha256": "0ea317b92863039a31716011c56913f4ff60cc250f798ac29204c908036f7050"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-tool-goal",
+      "name": "@deepseek-ai/dsh-tool-goal",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-95FhPArJYyhdtlPmFwFjonvveik9VtdqRptjpr5MXUPibQx6bbymsmxwT1Ug9K6rBWn4y7i95CLrvW2ia6GpdQ==",
+      "packageMetadataSha256": "867c4a094be0554d093772f12df9438486f0c1a7d46a5522d3bcb7c741f60800"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-tool-registry-native",
+      "name": "@deepseek-ai/dsh-tool-registry-native",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-vUAMyhxnC/CaGDIp3tmzHnm4ThqFxCWnukcAJcZCxtc3TC4lQf/T3A2/VUO08YMJc5yW3mtgNg7ZrwzDTdkp4Q==",
+      "packageMetadataSha256": "2eef56768d126e58ab65731c414a6c8d4338fcd3b0d13ac113a2365638d82d0e"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-tool-schedule",
+      "name": "@deepseek-ai/dsh-tool-schedule",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-/3TwMdS70S7d3XFyH3Nq1JlC/fbsbHs0LY0RyfOGhKU3qUPEM2iufBSvuAbIhNy8Xypu7yJY04GdHdTxEwlOIQ==",
+      "packageMetadataSha256": "df4fcef2c9e85c5797b2525b83d1f598128f39f7f16c753e354d2a9c09983646"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-tool-skill",
+      "name": "@deepseek-ai/dsh-tool-skill",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-tN63hXMm9L/iFWKFltg7MaJdKV/NThaJmJH3UNFgQbW7Ey/kPZ5hBn1cWD3HbgERkzOtliP+CICzgPOr0VZmmA==",
+      "packageMetadataSha256": "69d785781176b64009e64d42137917b6241f1bbef2d0a5565a1d910aae40722e"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-tool-subagent",
+      "name": "@deepseek-ai/dsh-tool-subagent",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-AsIIKrM2yU9r8xsjhxDekepeblkTjHhEn91kl3K/ZpDwAMModOZJltvbm6PVRMqkFWYmIh6bUEbbBRI5hd8ltw==",
+      "packageMetadataSha256": "1ea1a3b60fdbe87c3bd3c703c45e0c5c1c6f0454458d761ea1df89661328cbde"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-tool-subagent-control",
+      "name": "@deepseek-ai/dsh-tool-subagent-control",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-pheKM36Cp3Eq/r1Q1uapW/UMvIZILUbtP9Vox/D3BJTQUV00heYSFUw7Md6z4lSZ0Fs9eTA1fKt9rwL4Q0ubKQ==",
+      "packageMetadataSha256": "e5aa71fcbc23fc7d3b58e89169437d7b19c5933326689486b613b1ba7f97c82c"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-tool-todo",
+      "name": "@deepseek-ai/dsh-tool-todo",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-hGat3DWrjd+T+xmOcidlUZR0wAWzl/K6hS9A3lVDzsQZ6mZn6XrHCgJhir+ME6zGIoeju3wAP/QKGwVd05spJg==",
+      "packageMetadataSha256": "02207982585cb49d26d01f8773fa51b70fe35747becf10489b5a1472a16b0178"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-tools",
+      "name": "@deepseek-ai/dsh-tools",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Puuk4sr6BdxwtiC3eA24rRt2cDex1OPP16SQY4+WztAZc7yW9d1IlklLZVF1bkLMjrbK72YZeQUKT2XM2Hc2ow==",
+      "packageMetadataSha256": "67a87fa449860c638a19b7c25fee5038d47b0a9c1767a8147d13cb576ea5d5c5"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-typert-loader",
+      "name": "@deepseek-ai/dsh-typert-loader",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-P5MAjuVQXll92PeOoGjqxBLDECljz8DJqI7cNZgig6x7g2PddbcJS3iU6u2e5UWyBerOTqjJfWuRscWYap+WnA==",
+      "packageMetadataSha256": "162f386610ccf7e91f67c968b961f9b7eebc4c4d52d8f2a6df4948637e73e1cb"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-typert-protocol",
+      "name": "@deepseek-ai/dsh-typert-protocol",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-ax4zsNt/wctnVQ/MylJizDbiz7S+Fw+9ouMpeQSxsyCH2oX8Mmqv6iYzhI6zoH5PwKvbiJgtFw80tfS2+tAXuA==",
+      "packageMetadataSha256": "c9008987e8d41528591e41da3aeefdd43619556d7b1bd6c31e3fce488b6de483"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-typert-registry",
+      "name": "@deepseek-ai/dsh-typert-registry",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-+RvJGQj6c06RTBPrjuY21acwKB2qVXW2aAykw7kFQwlZg6N85ch5YnFnm1JOu1TVSBvhaMYECKWVm+X4KYcuzQ==",
+      "packageMetadataSha256": "736b0c71ef7fff800e2ca68084a6b7aed3d47e08284c545a4174a2ea565b6ea5"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-user-approval",
+      "name": "@deepseek-ai/dsh-user-approval",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-BDbg+Uko6gwHnnb4+RNkG0cD87fyE6N/6Or7bbpL6Ol73p9fXm7tkicoC/92hVwSGCbGRD2jCIlDOdtS8sDgSQ==",
+      "packageMetadataSha256": "72a4452ac58a477c9b1eae89f10a01de67a6f7979d7de581154920b2d4927905"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-util-bwrap",
+      "name": "@deepseek-ai/dsh-util-bwrap",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Ir/ysrgn9MIoA9lrPoVEW9MrnabfOkD0LVmWnavMsuHvrD+Fjn8ujbiIhLuH6iOdVMsBjirpKemrSTc/2cMXNQ==",
+      "packageMetadataSha256": "fd822fbf4c235ebecdc8b2f4bb03ac7bc52b00b02aaf07c0b8a1a62f680602ec"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-util-code-language",
+      "name": "@deepseek-ai/dsh-util-code-language",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-8uyWcYuvaH1uWeq+PqtQ2SYx+TH2xood7kDK6T+dMMgdtmqyTajGCNQIKSQtKI45tgue7bPk/tbbsW3uZLsbYg==",
+      "packageMetadataSha256": "c3d3cb1f62e40ecf1081a578d06b706d3e5c0abad9fea26267a65031fa99966a"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-util-crypto",
+      "name": "@deepseek-ai/dsh-util-crypto",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-USS3DZDPnuaAEkw5j6bByvu/KDVhxAQoXz/x8OwuHNKnCRy/eFZUjoehvXR9dVjn9B7TzAiNRJHAVE7iZNMyrw==",
+      "packageMetadataSha256": "690fd37484f61f1088d17ccaacec6fecfa265fd71817974afda300eeaefd1630"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-util-file-operations",
+      "name": "@deepseek-ai/dsh-util-file-operations",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-/IeN7VWm43JOfgEGKUctRHT0umtzawZrFC/nP2eYJs6+bsqzAe5uIdlyqXd5ZAJoMT9Uz0T6FyAOtnZANrVhfA==",
+      "packageMetadataSha256": "da2f1f71b2e8e86b8501ff4a7cf2e568406c95ef4e1eb9496a60e0a3fa454116"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-util-time",
+      "name": "@deepseek-ai/dsh-util-time",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-qnTRF5A9F7QxwvsPBsXHl8XVQCG4SagZzW4nB59t7ZMKjIf3ec63HSsKe5D/DbufSHqwn8xGJ7tawiJlP4cUKQ==",
+      "packageMetadataSha256": "831108158b84a5828163c6c8793d405c5e95818e85ac850797531ee168447c9d"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-util-values",
+      "name": "@deepseek-ai/dsh-util-values",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-AmfLGAYWV5J0RtfqfByZKjlSVYktrDxvF00W8FjjlJW7aELrmGmBWxSSlXZpN3D1h/ba2y5D3bbCjhV1mZMbaA==",
+      "packageMetadataSha256": "aef69fc9da4f9611017c1b4ce34e4fd0b795715402b3b212470549f64a8a9064"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-util-workspace-path",
+      "name": "@deepseek-ai/dsh-util-workspace-path",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-ZDRp6/3ak7H+0UoZI2pBQMQRJhiR6XSUwWSLMGq1kL3CHZF3vVRe3oU/onRNhcH68RLa17aRTeqyOr72bLBEXg==",
+      "packageMetadataSha256": "58d11fbc2b770174ac28bfc05ae51862b5ac24d5bceacd4c8d46ef99f3381e02"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-win32-process",
+      "name": "@deepseek-ai/dsh-win32-process",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-ZBt6GXSOFXQ/sRgqrw1MJrR7Wki02e+Sl8glGmmO8kMcBATx0mRPGn7LcgVGGRUTNk/OV277iBt8w1FbNhi4gQ==",
+      "packageMetadataSha256": "cbf0477a775462ed6c8671f944814869eea21d0b2ff1552230bd5031f3c181bd"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-working-directory",
+      "name": "@deepseek-ai/dsh-working-directory",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-HLu/jgwE4/P7ik0/BQDjq36uNqldd3TU2oCk9YnwL23oxyW0ODvO4J7afqwWFyjS3iinYFWbJynYKEQEJRb9AA==",
+      "packageMetadataSha256": "388431783a041adadd8c52eb71169d08a00c01d97d7f961a26ef180c91ad8994"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/dsh-workspace",
+      "name": "@deepseek-ai/dsh-workspace",
+      "version": "0.4.0-rc.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Up9hBsoVY+hwCYzslNrOZNLJlOVcPodrAUt1eqLrgkqAteLYBJftQbHBa7fI8hkHb4GGnEmhTajCY0M364iEog==",
+      "packageMetadataSha256": "74c18dc8f5f5ffd5aa941dea6607e22498aa64d3d2ff738177c683f6bc16f6cc"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/node-addon-system",
+      "name": "@deepseek-ai/node-addon-system",
+      "version": "0.1.2",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-EFn8K+mXIXiw6s3rxX+cgp2hZTEAQdVIsURhrXnBxycSXvtQ1EQpsSVzoNKtKAQI0I0VqkEcVEjHzS/PeaGsvw==",
+      "packageMetadataSha256": "e8aebe0548e3fd3e733b03476a0a6531076ba40678137421ecd7fb191792d50a"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/node-addon-system-linux-arm64",
+      "name": "@deepseek-ai/node-addon-system-linux-arm64",
+      "version": "0.1.2",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-Z/DQtqgEYzjBzb2ocHGjMzx51W7xDILkJKKj89nyErr8gZMNiLs+JNL1uKzJqc3VLZB+vYCPaHGyQ3oX6EzEmA==",
+      "packageMetadataSha256": "211ae790bf68141c1bb2f3741e29d7712b77412a91a3c0eed0a9a2cb316288b0"
+    },
+    {
+      "location": "node_modules/@deepseek-ai/schemastery",
+      "name": "@deepseek-ai/schemastery",
+      "version": "3.21.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-m0oiKPmVIQG/m4a7Q3sN4vkTkaznsJXpFivkQP6OISwXJeXwmgM8iKXSytjVkcll3Z0jotawav6ipnoKbzaLog==",
+      "packageMetadataSha256": "084f0a8d5bfd5bea41b93bc1c50010b06691cce19d28945e1238e96e4f74bff4"
+    },
+    {
+      "location": "node_modules/@earendil-works/pi-ai",
+      "name": "@earendil-works/pi-ai",
+      "version": "1.11.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-6quCF6jSNXafeD/zgE7rZR8dahTE31w+UQ4WRCzCxqi3Yuzv3dZrtDbmuwV/QfgCWxUJktvwAGWCRYfvbClyjQ==",
+      "packageMetadataSha256": "170c53f3687a100cf4be50ae465b0dacfb2a58e4c9a70cea6b433a71b26d5474"
+    },
+    {
+      "location": "node_modules/@earendil-works/pi-schema",
+      "name": "@earendil-works/pi-schema",
+      "version": "1.11.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-x2wQrUxVFrieosCDYMOIgZ7OABBbVVTjnpA4nl68yqAiiYE8vY6MwHEzP4kDwBBirbui1EijceexZCqbrit6XA==",
+      "packageMetadataSha256": "be13529addc67aa0cc637bd3c42789ed8ce3cb715f5485c1c46c37c8ecab025d"
+    },
+    {
+      "location": "node_modules/@earendil-works/pi-telemetry",
+      "name": "@earendil-works/pi-telemetry",
+      "version": "1.11.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-vMX/Y+T+M55ei6l8P5VSteFDLsUHCiAV9CuBob3+H9vTXfDNbABao8qZxTtc+hPMqT+i90A/BuwH5B/DEfqDfg==",
+      "packageMetadataSha256": "6b15da5693af749dd8b44378227fa2c94004b23d4fb7b8504f1a8f0f60c8901d"
+    },
+    {
+      "location": "node_modules/@eslint-community/regexpp",
+      "name": "@eslint-community/regexpp",
+      "version": "4.12.4",
+      "license": "MIT",
+      "npmIntegrity": "sha512-1qH3WeISXHFS8P3QI0lntHlMrlfTh1OarxlRbPNDEkSCqoyXC3apBE7MDyRKOL8HpuW48aQtff30wvEFww/4ww==",
+      "packageMetadataSha256": "d6f67e60d318961b4243e4b0a91b807f89fa356415952c4b180be0cf629b03ae"
+    },
+    {
+      "location": "node_modules/@google/genai",
+      "name": "@google/genai",
+      "version": "3.6.1",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg==",
+      "packageMetadataSha256": "ee2478a1c4d900c023e62aaba8cb3570a907a20a36dab8a9f4ce93900d34a8b3"
+    },
+    {
+      "location": "node_modules/@img/colour",
+      "name": "@img/colour",
+      "version": "1.1.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==",
+      "packageMetadataSha256": "bc38c5097693ed53b91c32f35fb0a52569736c7854ba2eb6d080f3252071f75c"
+    },
+    {
+      "location": "node_modules/@img/sharp-libvips-linuxmusl-arm64",
+      "name": "@img/sharp-libvips-linuxmusl-arm64",
+      "version": "1.3.4",
+      "license": "LGPL-3.0-or-later",
+      "npmIntegrity": "sha512-hvulFwtjUcagsis6BBxHwGFwWoNZjgYmULGVrZcyfNbjA8hKILbRxGg15/7w5HDyXHXUos/j6baAWqnCyQ2DWA==",
+      "packageMetadataSha256": "becf49c2f03f2a35b342a8bada9f5da9a3938cb1a25268b889314117b95886ff"
+    },
+    {
+      "location": "node_modules/@img/sharp-linuxmusl-arm64",
+      "name": "@img/sharp-linuxmusl-arm64",
+      "version": "0.35.5",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-9HbMclmI1zlNkFRs3z9/eBtDjfD0sGlrX1z6b1qwmiFY5ElDLh4BC0LPBdVp7z1DXFiKlIcznf+ZlsuZzLxQqg==",
+      "packageMetadataSha256": "e6009c2ccc8de0566e83f3287ef076de4c069b21820c1e79c49b319a307496ad"
+    },
+    {
+      "location": "node_modules/@js-temporal/polyfill",
+      "name": "@js-temporal/polyfill",
+      "version": "0.5.1",
+      "license": "ISC",
+      "npmIntegrity": "sha512-hloP58zRVCRSpgDxmqCWJNlizAlUgJFqG2ypq79DCvyv9tHjRYMDOcPFjzfl/A1/YxDvRCZz8wvZvmapQnKwFQ==",
+      "packageMetadataSha256": "8406de0f5b7642ee1518c01c40ee6b797da7bc97575fea406e1f17876493e9cc"
+    },
+    {
+      "location": "node_modules/@koromix/koffi-linux-arm64",
+      "name": "@koromix/koffi-linux-arm64",
+      "version": "3.1.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-HA9xINK7G4dRAkpfnBWD9VfuyIBgW1SuK+KPHjksUwRMOnhgqP8J/JqgrAzdzcDiefGBkqEacIP776OUwz7knQ==",
+      "packageMetadataSha256": "800d58e99fbc229c7f67aab3c1f63799288343fb5c9024c53e2818ac4c68446d"
+    },
+    {
+      "location": "node_modules/@protobufjs/aspromise",
+      "name": "@protobufjs/aspromise",
+      "version": "1.1.2",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-j+gKExEuLmKwvz3OgROXtrJ2UG2x8Ch2YZUxahh+s1F2HZ+wAceUNLkvy6zKCPVRkU++ZWQrdxsUeQXmcg4uoQ==",
+      "packageMetadataSha256": "4a39ee1c94f6ee038d2944196aa6167785d3429a91727f828a1274262919e2d8"
+    },
+    {
+      "location": "node_modules/@protobufjs/base64",
+      "name": "@protobufjs/base64",
+      "version": "1.1.2",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-AZkcAA5vnN/v4PDqKyMR5lx7hZttPDgClv83E//FMNhR2TMcLUhfRUBHCmSl0oi9zMgDDqRUJkSxO3wm85+XLg==",
+      "packageMetadataSha256": "7ff6a89f566b95c0f21a5a9cb12df5718f0b06ef96d4186a92d650c0849fa2c5"
+    },
+    {
+      "location": "node_modules/@protobufjs/codegen",
+      "name": "@protobufjs/codegen",
+      "version": "2.0.5",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-zgXFLzW3Ap33e6d0Wlj4MGIm6Ce8O89n/apUaGNB/jx+hw+ruWEp7EwGUshdLKVRCxZW12fp9r40E1mQrf/34g==",
+      "packageMetadataSha256": "818bf10387c19ab09b3814004ec672ab8d975302cdaf2dd65466bdb604764d65"
+    },
+    {
+      "location": "node_modules/@protobufjs/eventemitter",
+      "name": "@protobufjs/eventemitter",
+      "version": "1.1.1",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-vW1GmwMZNnL+gMRaovlh9yZX74kc+TTU3FObkkurpMaRtBfLP3ldjS9KQWlwZgraRE0+dheEEoAxdzcJQ8eXZg==",
+      "packageMetadataSha256": "d157d364fe4aee21cfd517abff35bca312ff51e6e6e90abdbec16225057e5914"
+    },
+    {
+      "location": "node_modules/@protobufjs/fetch",
+      "name": "@protobufjs/fetch",
+      "version": "1.1.1",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-GpptLrs57adMSuHi3VNj0mAF8dwh36LMaYF6XyJ6JMWlVsc+t42tm1HSEDmOs3A8fC9yyeisgLhsTVQokOZ0zw==",
+      "packageMetadataSha256": "52f997898a745acce5d68751883aad6296bcc2f152468ced0ed30e3c3c5a1c72"
+    },
+    {
+      "location": "node_modules/@protobufjs/float",
+      "name": "@protobufjs/float",
+      "version": "1.0.2",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-Ddb+kVXlXst9d+R9PfTIxh1EdNkgoRe5tOX6t01f1lYWOvJnSPDBlG241QLzcyPdoNTsblLUdujGSE4RzrTZGQ==",
+      "packageMetadataSha256": "1cae4ded1bc97375a67fe4608f87ee59990734ea738fabb98e9061ab23669cdf"
+    },
+    {
+      "location": "node_modules/@protobufjs/path",
+      "name": "@protobufjs/path",
+      "version": "1.1.2",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-6JOcJ5Tm08dOHAbdR3GrvP+yUUfkjG5ePsHYczMFLq3ZmMkAD98cDgcT2iA1lJ9NVwFd4tH/iSSoe44YWkltEA==",
+      "packageMetadataSha256": "b19802dd696ceb8a4aa4839f35ab1c8312e97693d93485ff3c3e4f19cca183c4"
+    },
+    {
+      "location": "node_modules/@protobufjs/pool",
+      "name": "@protobufjs/pool",
+      "version": "1.1.0",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-0kELaGSIDBKvcgS4zkjz1PeddatrjYcmMWOlAuAPwAeccUrPHdUqo/J6LiymHHEiJT5NrF1UVwxY14f+fy4WQw==",
+      "packageMetadataSha256": "7a33b609e770020fe1e09690cfebc23bbdd6e1306e3f0dd98ba5048966cb7fec"
+    },
+    {
+      "location": "node_modules/@protobufjs/utf8",
+      "name": "@protobufjs/utf8",
+      "version": "1.1.2",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==",
+      "packageMetadataSha256": "80fdb6b9f633023846b6cdf352ea795523abcf27affd4d54afd4b50a90a87411"
+    },
+    {
+      "location": "node_modules/@smithy/core",
+      "name": "@smithy/core",
+      "version": "3.44.0",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-rBz3OHHN1i3rJhfAcYBszUwypKCyMOaSjlssV8ZnIusjsM8qUk4/kqcIejrArQWImLPC3+b4Axi+e0qZYJEzyQ==",
+      "packageMetadataSha256": "9394e86c64a979300a4cfb1072c9f56612e7adb7291a77b3cfa752fcbf68473e"
+    },
+    {
+      "location": "node_modules/@smithy/credential-provider-imds",
+      "name": "@smithy/credential-provider-imds",
+      "version": "4.6.0",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-cqIzl6UkKl2O/KvGhO0Ebgq72POAsYp6n65n5Zh2CtCCcCaMsaG0D8f58j0uI/M7YlYn9Lplc6e/jtQzCc/bOA==",
+      "packageMetadataSha256": "b1b4249b33f401f838e80d326f2861aec4b24e0bb8434d467d362d83eb28085d"
+    },
+    {
+      "location": "node_modules/@smithy/fetch-http-handler",
+      "name": "@smithy/fetch-http-handler",
+      "version": "5.8.1",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-h8BdMUrUBhMhMaeK7QqAdINRZezCGuYOCpcOZZ1ewxbHST9rdTd09xwNpvLTYfzDRehxQiReK4SKbdYZxBA+ew==",
+      "packageMetadataSha256": "6473f5ec29d6e21ae38824265465ba1b95cb7d9d5dc6c6f485c6145879f8cbee"
+    },
+    {
+      "location": "node_modules/@smithy/node-http-handler",
+      "name": "@smithy/node-http-handler",
+      "version": "4.12.1",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-ThMkboGeONWXAelq9FvGsuJC4rOi+qyC4/zhUF58xYpxUg5sQKx2VXZYJmtNjr4dSuBJ1HeJXETQILCz3wOHvw==",
+      "packageMetadataSha256": "e685e00a1e28371390ffab5711e5300b81743b7a7d5f5bf1a994e40197467221"
+    },
+    {
+      "location": "node_modules/@smithy/signature-v4",
+      "name": "@smithy/signature-v4",
+      "version": "5.8.0",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-J4N6YJnf2Au5/AHrJOmICsDAXGyJ7iJbyIoypzefjaQwJ2/RPdl5kNEuv/+KsUSd71XnirRQZUcU1/qPaq1jfw==",
+      "packageMetadataSha256": "9fa359ab0066af407fcb142f7d25e4154fc919cf02315ee74336e2e17c3127c8"
+    },
+    {
+      "location": "node_modules/@smithy/types",
+      "name": "@smithy/types",
+      "version": "4.22.0",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-ZIa7cVLJjL65a9B7n8iQiDTWdFb9vFduXBb+Q4P7qc5JVoyuH2p1JcG2ajR88kbcdsHv3SUFsa0xZymIS5hjcg==",
+      "packageMetadataSha256": "e3864612f01de897bbf00b9a3441b7d50c9ef8cd177cf553a8cbc7b34e28f449"
+    },
+    {
+      "location": "node_modules/@standard-schema/spec",
+      "name": "@standard-schema/spec",
+      "version": "1.1.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==",
+      "packageMetadataSha256": "58e5bd75ddd0684c88b07cd799585cc72a37fd6efb8ab0c936d49e230d5164fb"
+    },
+    {
+      "location": "node_modules/@types/node",
+      "name": "@types/node",
+      "version": "24.10.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-qzQZRBqkFsYyaSWXuEHc2WR9c0a0CXwiE5FWUvn7ZM+vdy1uZLfCunD38UzhuB7YN/J11ndbDBcTmOdxJo9Q7A==",
+      "packageMetadataSha256": "07efe6bdff877993edeead84bd83717ac3e3b4f8764b4befde7894e70c15fb52"
+    },
+    {
+      "location": "node_modules/@types/retry",
+      "name": "@types/retry",
+      "version": "0.12.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-wWKOClTTiizcZhXnPY4wikVAwmdYHp8q6DmC+EJUzAMsycb7HB32Kh9RN4+0gExjmPmZSAQjgURXIGATPegAvA==",
+      "packageMetadataSha256": "5d07cffb225eba4439977949ad9e8729620e51d1acc04f60fc8bad712183e063"
+    },
+    {
+      "location": "node_modules/@xterm/addon-serialize",
+      "name": "@xterm/addon-serialize",
+      "version": "0.14.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-uteyTU1EkrQa2Ux6P/uFl2fzmXI46jy5uoQMKEOM0fKTyiW7cSn0WrFenHm5vO5uEXX/GpwW/FgILvv3r0WbkA==",
+      "packageMetadataSha256": "48b1c275c67f141828765fbf188457c430827c333dba069fe4520cbedb729763"
+    },
+    {
+      "location": "node_modules/@xterm/headless",
+      "name": "@xterm/headless",
+      "version": "6.0.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==",
+      "packageMetadataSha256": "6c39530ee759998113bd8bcc306d1b725c0b1d5b0cdc04e071f6945a5f5edf1a"
+    },
+    {
+      "location": "node_modules/agent-base",
+      "name": "agent-base",
+      "version": "9.0.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-TQf59BsZnytt8GdJKLPfUZ54g/iaUL2OWDSFCCvMOhsHduDQxO8xC4PNeyIkVcA5KwL2phPSv0douC0fgWzmnA==",
+      "packageMetadataSha256": "13df46dd018fcf2e4231a0f47a1a007dd7d5441d9f8efb108f50f9fb64a17138"
+    },
+    {
+      "location": "node_modules/ajv",
+      "name": "ajv",
+      "version": "8.21.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Eyl0v5TPG03C86vR1zCZ0FWzVkgnLBKhjRcw9UgatB4nKgQtjdyJkfz2ZZtELcr8Mi/8hYgaHs8dDN5vRkwgTA==",
+      "packageMetadataSha256": "dd208eb96bba68d66fcbe13ad1e1b721c241f6b2a271bf6d3f7c115c1d15c980"
+    },
+    {
+      "location": "node_modules/b4a",
+      "name": "b4a",
+      "version": "1.9.1",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-wQ4kgHP47WD4hWCOU8O5F+uqRpalCJLHxWmuY8KSjg2TttSIe7UP/MRvXHQi7jiV5B6N0aVWnMEZed0rDYtGdg==",
+      "packageMetadataSha256": "05b18e66a5077b92a1093e5b72bd1b0a100e1a8e25b95c8bea22c2eaa547c807"
+    },
+    {
+      "location": "node_modules/bare-addon-resolve",
+      "name": "bare-addon-resolve",
+      "version": "1.12.0",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-MJHQVQXD2QI0O6Lq6kkRFARfJ2/vlS9NSHdK/aXtKn+0+ysbvFjjOIaKKvNXCBs3PBxX67rny81zo7ne/mceHg==",
+      "packageMetadataSha256": "5b7f5c1c061800161fc1342b25bcdbe13eb7f9a0e43a1bcce2d50349201fa19d"
+    },
+    {
+      "location": "node_modules/bare-ansi-escapes",
+      "name": "bare-ansi-escapes",
+      "version": "2.2.4",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-IGL3L16Sp+8kPOv4+8UCav6FCQtsT7kYEqaB1A1uBesGPMEhc2fe5Je+TZ/+Sekly8ZwxvNbnlNi30X1+fqwFA==",
+      "packageMetadataSha256": "86103c06d8eb9fe2fcc7532c328645474ba9381c3a39b5c34ba48bd47c80274f"
+    },
+    {
+      "location": "node_modules/bare-assert",
+      "name": "bare-assert",
+      "version": "1.3.0",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-tF3A1xa5WHzOwn2Y6Pm+mV1NGOztWUKyUQycmtMCnIcEx/0xv5MMgv2qerXQVvhkv6IZJNaEbiGBJNFD6RmunA==",
+      "packageMetadataSha256": "50dec64df3ca81aa6355a9ab3dbc5a41550f331e492227bb115506f0587a38c4"
+    },
+    {
+      "location": "node_modules/bare-events",
+      "name": "bare-events",
+      "version": "2.10.3",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-FA6flBh37AHHzhKco3xneGIfGYaMiPw1D5mn7SlWkqV/QLLqi46ZOSzULnaiATntxshiB1OAdte+B1bHnIw38Q==",
+      "packageMetadataSha256": "a7d9e94dc6e3e653a04d23ed4a84ac18a4e26a6f636a8effde84460386169f64"
+    },
+    {
+      "location": "node_modules/bare-host-parser",
+      "name": "bare-host-parser",
+      "version": "1.0.0",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-Tzb/ty4aliZzZmMETMzQQUYhVs8s8cLSIweoJEA03xkrDfpLUvEyOkaGWunAxRaDBXMskP0HFvjpxMPCuNh7Nw==",
+      "packageMetadataSha256": "ea6b2059b3ba8b42bdd44d4028e41ff7588c0d24848deacbc5047171fd21360c"
+    },
+    {
+      "location": "node_modules/bare-inspect",
+      "name": "bare-inspect",
+      "version": "3.1.11",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-/PIv+imyeQolmrK/HuLyFQhT0Y+w1Fjn/+12HndQdJuFtbQGta/Dc+m4fn/gVC1HILA5GG4daru/GMTN5Roo7g==",
+      "packageMetadataSha256": "4a73a57029ad1b3aaa7894270341ebdd44721a233b1d5c050360739e532816af"
+    },
+    {
+      "location": "node_modules/bare-module-resolve",
+      "name": "bare-module-resolve",
+      "version": "1.12.6",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-tsoOqHmtF6VmNX4LYDBZwvQVkSmEagnbykNjK31LMxz/amyKfjCs4K976n7uJd1bvWfxbpLQ3Fy7qq8an6jR6Q==",
+      "packageMetadataSha256": "3efba0290e10d08356f76e9dd0e2668c30d05be6b01c3855530f9801824f57d5"
+    },
+    {
+      "location": "node_modules/bare-semver",
+      "name": "bare-semver",
+      "version": "1.1.0",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-1Hw5qJ7hXdVt3uPUqjeFTuxyvBUJauvz5A1I2jk8gzjZMHp04n//6nV9MDbG9CMw78JHY2lGV0w6s//LrASm2w==",
+      "packageMetadataSha256": "bf5bc14deaa6aeff17ffc9295a3590af77fb6c1342226e42f36a0046074d872f"
+    },
+    {
+      "location": "node_modules/bare-stream",
+      "name": "bare-stream",
+      "version": "2.13.4",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-PcrQ8lVLbiJscNm1Kez+Yp4Gy4AHGcN1lzwjvf5NybWen7VvEgUfyfnXYJ2zNqWnzOfCb1Abq6lH8ti0syQszA==",
+      "packageMetadataSha256": "be6d9ae85669929bedb1f5fb52d6948519452e226041b39f8eb832ee1935fa14"
+    },
+    {
+      "location": "node_modules/bare-type",
+      "name": "bare-type",
+      "version": "1.6.0",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-MxcXJP14DYFVQVmsKuROEuFsevwbf80kyWnai3cd8nio2OIjSkoYq+60KK31OE6LyIrXq190ER1MNcmUpVEmYA==",
+      "packageMetadataSha256": "3c219044599d1e3be3bba9fcd9761b1291ebc2c7fd9346a47c5403daccfd86f9"
+    },
+    {
+      "location": "node_modules/base64-js",
+      "name": "base64-js",
+      "version": "1.5.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-AKpaYlHn8t4SVbOHCy+b5+KKgvR4vrsD8vbvrbiQJps7fKDTkjkDry6ji0rUJjC0kzbNePLwzxq8iypo41qeWA==",
+      "packageMetadataSha256": "9758f3ab8c45e07bb9a368e32f9a8b3729623bbf47cbbb205b32d674ab2a91f0"
+    },
+    {
+      "location": "node_modules/bignumber.js",
+      "name": "bignumber.js",
+      "version": "9.3.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Ko0uX15oIUS7wJ3Rb30Fs6SkVbLmPBAKdlm7q9+ak9bbIeFf0MwuBsQV6z7+X768/cHsfg+WlysDWJcmthjsjQ==",
+      "packageMetadataSha256": "192208575108629a3272453526258511a5911a8127ab955371fb1f25ac79e99d"
+    },
+    {
+      "location": "node_modules/bowser",
+      "name": "bowser",
+      "version": "2.15.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-ma47ABeUiTsmG4McKDtGCgQSiTCatM97Mlbn13K42N1kPSFE14oN3WFMjtyL4KubhGvQTqYheKl4Qx2bJtMXLQ==",
+      "packageMetadataSha256": "35fabe50cee48c4e42a38425750c7f93c19210491910740c366f8602a080d6ff"
+    },
+    {
+      "location": "node_modules/buffer-equal-constant-time",
+      "name": "buffer-equal-constant-time",
+      "version": "1.0.1",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-zRpUiDwd/xk6ADqPMATG8vc9VPrkck7T07OIx0gnjmJAnHnTVXNQG3vfvWNuiZIkwu9KrKdA1iJKfsfTVxE6NA==",
+      "packageMetadataSha256": "2d3df7ecb57811cf6fc43be180d9801c7c70928e5388391a6f258d889449ef4e"
+    },
+    {
+      "location": "node_modules/bytes",
+      "name": "bytes",
+      "version": "3.1.2",
+      "license": "MIT",
+      "npmIntegrity": "sha512-/Nf7TyzTx6S3yRJObOAV7956r8cr2+Oj8AC5dt8wSP3BQAoeX58NoHyCU8P8zGkNXStjTSi6fzO6F0pBdcYbEg==",
+      "packageMetadataSha256": "99b21c09ce812dc76a06cd87c4753247cb9615c6a8501c5a5a9d9caa22ea2d12"
+    },
+    {
+      "location": "node_modules/chokidar",
+      "name": "chokidar",
+      "version": "5.0.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-TQMmc3w+5AxjpL8iIiwebF73dRDF4fBIieAqGn9RGCWaEVwQ6Fb2cGe31Yns0RRIzii5goJ1Y7xbMwo1TxMplw==",
+      "packageMetadataSha256": "cb75ae8c3a8ac02e09efc5886a75a87256474ac8349ceea731ec389c03a70d96"
+    },
+    {
+      "location": "node_modules/compressible",
+      "name": "compressible",
+      "version": "2.0.18",
+      "license": "MIT",
+      "npmIntegrity": "sha512-AF3r7P5dWxL8MxyITRMlORQNaOA2IkAFaTr4k7BUumjPtRpGDTZpl0Pb1XCO6JeDCBdp126Cgs9sMxqSjgYyRg==",
+      "packageMetadataSha256": "78af3f89054f6ef1bc4ba56724a5edb55babf7fc6a4e88b8bb5ae631afcf9219"
+    },
+    {
+      "location": "node_modules/compression",
+      "name": "compression",
+      "version": "1.8.2",
+      "license": "MIT",
+      "npmIntegrity": "sha512-o8vI5RE5A6EVVOd9o41jKp41aJom+QTEO/Bx8MYNjexMo/Bv2WOjUfZr+aL0WnYSgymUy6zeguqLTsIhV0gMvQ==",
+      "packageMetadataSha256": "0b7fae36342883daa0f2ffeb91de83d702e8e02e7186feb2d6f62e0b25d37f0a"
+    },
+    {
+      "location": "node_modules/compression/node_modules/negotiator",
+      "name": "negotiator",
+      "version": "0.6.5",
+      "license": "MIT",
+      "npmIntegrity": "sha512-vW9jHoEh5h9LhFq1ty5UHkTKj41A4KXFxNhGt9NjLgftg+90zM0JztED16gRa9p+b/8R36ACwBTomlsQVgXnFQ==",
+      "packageMetadataSha256": "d399072117cf7a7b8bc61e00cb4d4fb764eb65c80dfe3e0ba5c1d2d671aeb067"
+    },
+    {
+      "location": "node_modules/content-type",
+      "name": "content-type",
+      "version": "2.1.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-mj7UPXE0jaqaOsukNZRUEfEi2AcL7C/vwmwcHV0O97eO1E1pxBZuyjlZrx5seTaNBg1U6+o35wpa35Qfcc+7ag==",
+      "packageMetadataSha256": "33102772db7c8375395bdcc11e7004c597b4cdbe457d8dd0ae2e56f5a2d28637"
+    },
+    {
+      "location": "node_modules/data-uri-to-buffer",
+      "name": "data-uri-to-buffer",
+      "version": "4.0.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-0R9ikRb668HB7QDxT1vkpuUBtqc53YyAwMwGeUFKRojY/NWKvdZ+9UYtRfGmhqNbRkTSVpMbmyhXipFFv2cb/A==",
+      "packageMetadataSha256": "ad4f90a737ab5d8af4dad265e9218456e3779ca5beb70df38dd5feecf80121dd"
+    },
+    {
+      "location": "node_modules/debug",
+      "name": "debug",
+      "version": "2.6.9",
+      "license": "MIT",
+      "npmIntegrity": "sha512-bC7ElrdJaJnPbAP+1EotYvqZsb3ecl5wi6Bfi6BJTUcNowp6cvspg0jXznRTKDjm/E7AdgFBVeAPVMNcKGsHMA==",
+      "packageMetadataSha256": "6c3d2c892db282317913ce7c340dd2edccd326bcafd18b644b8738144967d6ee"
+    },
+    {
+      "location": "node_modules/destroy",
+      "name": "destroy",
+      "version": "1.2.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-2sJGJTaXIIaR1w4iJSNoN0hnMY7Gpc/n8D4qSCJw8QqFWXf7cuAgnEHxBpweaVcPevC2l3KpjYCx3NypQQgaJg==",
+      "packageMetadataSha256": "f865b50652dc062f43142e01f55db2760cc10d255bd05afd232e738999c58188"
+    },
+    {
+      "location": "node_modules/detect-libc",
+      "name": "detect-libc",
+      "version": "2.1.2",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==",
+      "packageMetadataSha256": "ee88e5b954fdf3a8480b1d01ef767d68d8ca2c6da269f58c5cf1c5550e9aa2a7"
+    },
+    {
+      "location": "node_modules/diff",
+      "name": "diff",
+      "version": "9.0.0",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw==",
+      "packageMetadataSha256": "1c625fe9bba43722c8d8fbd8c2b70edcab5473d75f8d66a862f9800b415aa014"
+    },
+    {
+      "location": "node_modules/ecdsa-sig-formatter",
+      "name": "ecdsa-sig-formatter",
+      "version": "1.0.11",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-nagl3RYrbNv6kQkeJIpt6NJZy8twLB/2vtz6yN9Z4vRKHN4/QZJIEbqohALSgwKdnksuY3k5Addp5lg8sVoVcQ==",
+      "packageMetadataSha256": "f8c0805a13487310192db6ae04452c4315f5538ae87d7bc20de2904902c34027"
+    },
+    {
+      "location": "node_modules/events-universal",
+      "name": "events-universal",
+      "version": "1.0.1",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-LUd5euvbMLpwOF8m6ivPCbhQeSiYVNb8Vs0fQ8QjXo0JTkEHpz8pxdQf0gStltaPpw0Cca8b39KxvK9cfKRiAw==",
+      "packageMetadataSha256": "8f495538444b4876e5d075b0b7c4156832bf55042ec620dd12bfdc402b7ba11c"
+    },
+    {
+      "location": "node_modules/extend",
+      "name": "extend",
+      "version": "3.0.2",
+      "license": "MIT",
+      "npmIntegrity": "sha512-fjquC59cD7CyW6urNXK0FBufkZcoiGG80wTuPujX590cB5Ttln20E2UB4S/WARVqhXffZl2LNgS+gQdPIIim/g==",
+      "packageMetadataSha256": "8d891b3f00bead114c4741d8a594e7aaa59114f53782ec9a9319a619709dc14f"
+    },
+    {
+      "location": "node_modules/fast-deep-equal",
+      "name": "fast-deep-equal",
+      "version": "3.1.5",
+      "license": "MIT",
+      "npmIntegrity": "sha512-FtbypQDYF6ec2oKHa0VSv9i/6OLyorn5YhL0q72e4VVu8Inec6UaCbRBhvEVluXXr6JO3Y/612ajh9VnS1N2wQ==",
+      "packageMetadataSha256": "86ff71c1defc57175578ed7536705ad9a317d8d8a86c2fd5036abb826ddaedd4"
+    },
+    {
+      "location": "node_modules/fast-fifo",
+      "name": "fast-fifo",
+      "version": "1.3.2",
+      "license": "MIT",
+      "npmIntegrity": "sha512-/d9sfos4yxzpwkDkuN7k2SqFKtYNmCTzgfEpz82x34IM9/zc8KGxQoXg1liNC/izpRM/MBdt44Nmx41ZWqk+FQ==",
+      "packageMetadataSha256": "06832be0af1f0e41e83328da56c26db94b95eddc4aee5c4789cfd6ab99296a7e"
+    },
+    {
+      "location": "node_modules/fast-uri",
+      "name": "fast-uri",
+      "version": "3.1.9",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==",
+      "packageMetadataSha256": "06728ad83c4df979c6895d089452622441e34afe9b1c24584e2acac8d94a2876"
+    },
+    {
+      "location": "node_modules/fetch-blob",
+      "name": "fetch-blob",
+      "version": "3.2.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-7yAQpD2UMJzLi1Dqv7qFYnPbaPx7ZfFK6PiIxQ4PfkGPyNyl2Ugx+a/umUonmKqjhM4DnfbMvdX6otXq83soQQ==",
+      "packageMetadataSha256": "ee47bb73168049962586a09317017c44b1b10b2a90fc74e5c4561efdb361411b"
+    },
+    {
+      "location": "node_modules/fflate",
+      "name": "fflate",
+      "version": "0.8.4",
+      "license": "MIT",
+      "npmIntegrity": "sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==",
+      "packageMetadataSha256": "e38e2e581697140b17793a46caadec93cee7d0a75fb848cf9b8eda3f4c942e4b"
+    },
+    {
+      "location": "node_modules/formdata-polyfill",
+      "name": "formdata-polyfill",
+      "version": "4.0.10",
+      "license": "MIT",
+      "npmIntegrity": "sha512-buewHzMvYL29jdeQTVILecSaZKnt/RJWjoZCF5OW60Z67/GmSLBkOFM7qh1PI3zFNtJbaZL5eQu1vLfazOwj4g==",
+      "packageMetadataSha256": "09767e86a596171ef17e8ec4977eb11f530654740fa3105dbbd7cd545753421e"
+    },
+    {
+      "location": "node_modules/gaxios",
+      "name": "gaxios",
+      "version": "7.3.1",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-kB3rzJV7d9juLZh8/56QTXCwQfxyhdOMdyYk1HdQKFtF8TJTDTZQJtixWIwXdE9Jji91mC41DUNpjleo4L4eAQ==",
+      "packageMetadataSha256": "6d8ac1fadd9a3e890a0407f04f49dd8b919e418e46d10e65df9cba295ce319ad"
+    },
+    {
+      "location": "node_modules/gaxios/node_modules/agent-base",
+      "name": "agent-base",
+      "version": "7.1.4",
+      "license": "MIT",
+      "npmIntegrity": "sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ==",
+      "packageMetadataSha256": "7a08cb2fe1d2b788e0a7bf6a9b7597dbeeeae804698c2fbd15de786d284d327c"
+    },
+    {
+      "location": "node_modules/gaxios/node_modules/debug",
+      "name": "debug",
+      "version": "4.4.3",
+      "license": "MIT",
+      "npmIntegrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
+      "packageMetadataSha256": "ea8e33d63fe5f3a4c36609b6c3df8e2ef1f8b8ba2fc3a2e1e53cb27291f384af"
+    },
+    {
+      "location": "node_modules/gaxios/node_modules/https-proxy-agent",
+      "name": "https-proxy-agent",
+      "version": "7.0.7",
+      "license": "MIT",
+      "npmIntegrity": "sha512-4dSsCwudKOIIbrSiIobseg/r+lweE7/fM6i7pfyi3XfWfESIDDy2J2hPD8WkrYpQdMSUVXoneLItp6yU0+9pLQ==",
+      "packageMetadataSha256": "6459f284a8f4b131db4a7282da03f0b60812df15148769961b4cf36174d192fc"
+    },
+    {
+      "location": "node_modules/gaxios/node_modules/ms",
+      "name": "ms",
+      "version": "2.1.3",
+      "license": "MIT",
+      "npmIntegrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
+      "packageMetadataSha256": "1a6b4d9739790c0b94ab96c8cc0507e281c164c311ff4fbf5e57fb8d26290b40"
+    },
+    {
+      "location": "node_modules/gcp-metadata",
+      "name": "gcp-metadata",
+      "version": "8.1.2",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-zV/5HKTfCeKWnxG0Dmrw51hEWFGfcF2xiXqcA3+J90WDuP0SvoiSO5ORvcBsifmx/FoIjgQN3oNOGaQ5PhLFkg==",
+      "packageMetadataSha256": "1d50f7d982a12c539356257f1b26631ec06f569b804a596dc926ec8773224fa4"
+    },
+    {
+      "location": "node_modules/google-auth-library",
+      "name": "google-auth-library",
+      "version": "10.9.1",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-i1ydyHrqcIxXkWh/uBmVkzCvIuq5yiK2ATndIe5XxKholrG/MTYP9xGYka4sQhrbIAgGjL2B6NOE7rFaiF3fXw==",
+      "packageMetadataSha256": "d502e0b8f9b83f97f5f78aaee9ba5e7cd7067a81d2f8f0215c47b2877814a9c9"
+    },
+    {
+      "location": "node_modules/google-logging-utils",
+      "name": "google-logging-utils",
+      "version": "1.1.3",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-eAmLkjDjAFCVXg7A1unxHsLf961m6y17QFqXqAXGj/gVkKFrEICfStRfwUlGNfeCEjNRa32JEWOUTlYXPyyKvA==",
+      "packageMetadataSha256": "74980e1fd2db59c71a20ddf6accf42704c67da3b905fc5d2134ee39807dad42f"
+    },
+    {
+      "location": "node_modules/http-proxy-agent",
+      "name": "http-proxy-agent",
+      "version": "9.1.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-2NxoveTT58mjYT4n3RPTEfCZGLMbidoO8XEieXfpSYxu+PQJ1qpx4ypwH6N+uF9twBPIvRRgvkvW5HUTYWENig==",
+      "packageMetadataSha256": "03703c6c566b00d8fd85ba57cd6460b14d0b762f694e26f0efbfe4e5384e3081"
+    },
+    {
+      "location": "node_modules/http-proxy-agent/node_modules/debug",
+      "name": "debug",
+      "version": "4.4.3",
+      "license": "MIT",
+      "npmIntegrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
+      "packageMetadataSha256": "ea8e33d63fe5f3a4c36609b6c3df8e2ef1f8b8ba2fc3a2e1e53cb27291f384af"
+    },
+    {
+      "location": "node_modules/http-proxy-agent/node_modules/ms",
+      "name": "ms",
+      "version": "2.1.3",
+      "license": "MIT",
+      "npmIntegrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
+      "packageMetadataSha256": "1a6b4d9739790c0b94ab96c8cc0507e281c164c311ff4fbf5e57fb8d26290b40"
+    },
+    {
+      "location": "node_modules/https-proxy-agent",
+      "name": "https-proxy-agent",
+      "version": "9.1.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-ag87y7cJJ9/3+GxFr8Oy4O5faDsGRGnBGsJj/YjOSsSx/5eadKLYTMPlzuR6obgoCDDm0abAAZitXXQkMOPSpA==",
+      "packageMetadataSha256": "50d17385a8c63c0ed0e138069617d4d9236ce92bddbe6f52cfec0e3a834c97a0"
+    },
+    {
+      "location": "node_modules/https-proxy-agent/node_modules/debug",
+      "name": "debug",
+      "version": "4.4.3",
+      "license": "MIT",
+      "npmIntegrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
+      "packageMetadataSha256": "ea8e33d63fe5f3a4c36609b6c3df8e2ef1f8b8ba2fc3a2e1e53cb27291f384af"
+    },
+    {
+      "location": "node_modules/https-proxy-agent/node_modules/ms",
+      "name": "ms",
+      "version": "2.1.3",
+      "license": "MIT",
+      "npmIntegrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
+      "packageMetadataSha256": "1a6b4d9739790c0b94ab96c8cc0507e281c164c311ff4fbf5e57fb8d26290b40"
+    },
+    {
+      "location": "node_modules/ipaddr.js",
+      "name": "ipaddr.js",
+      "version": "2.5.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-aq+t5NAc+cS6rZQQVWC2x98CPqGtKKTMDd4Gaodv0wShnItdKg/51djkGJ1hqH+Oy0ivDftCbSLCQob8zso01w==",
+      "packageMetadataSha256": "a124e0548d4c1f9e2c694807947ef527fa7f7f3012474d54c1df3cc21a5ddb9c"
+    },
+    {
+      "location": "node_modules/js-tiktoken",
+      "name": "js-tiktoken",
+      "version": "1.0.21",
+      "license": "MIT",
+      "npmIntegrity": "sha512-biOj/6M5qdgx5TKjDnFT1ymSpM5tbd3ylwDtrQvFQSu0Z7bBYko2dF+W/aUkXUPuk6IVpRxk/3Q2sHOzGlS36g==",
+      "packageMetadataSha256": "5040ae37366971233fd53ef33360bc8d94159fa55c0c541f5663980b53b6b3b3"
+    },
+    {
+      "location": "node_modules/js-tokens",
+      "name": "js-tokens",
+      "version": "4.0.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==",
+      "packageMetadataSha256": "47345931827b3e26db9fe690abb81f856a0d040cbca8af1e69711a64cd58ce0d"
+    },
+    {
+      "location": "node_modules/jsbi",
+      "name": "jsbi",
+      "version": "4.3.2",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-9fqMSQbhJykSeii05nxKl4m6Eqn2P6rOlYiS+C5Dr/HPIU/7yZxu5qzbs40tgaFORiw2Amd0mirjxatXYMkIew==",
+      "packageMetadataSha256": "756c2c1b6e80e9e8488fe7ad66403a8307b115a0dc141966e69adf41eb39efc6"
+    },
+    {
+      "location": "node_modules/json-bigint",
+      "name": "json-bigint",
+      "version": "1.0.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-SiPv/8VpZuWbvLSMtTDU8hEfrZWg/mH/nV/b4o0CYbSxu1UIQPLdwKOCIyLQX+VIPO5vrLX3i8qtqFyhdPSUSQ==",
+      "packageMetadataSha256": "1c3b07ce46552112606922f0782b316383529b3da935d637c0606cb38a8caa5a"
+    },
+    {
+      "location": "node_modules/json-schema-to-ts",
+      "name": "json-schema-to-ts",
+      "version": "3.1.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-+DWg8jCJG2TEnpy7kOm/7/AxaYoaRbjVB4LFZLySZlWn8exGs3A4OLJR966cVvU26N7X9TWxl+Jsw7dzAqKT6g==",
+      "packageMetadataSha256": "9439fa620a0f7a930950239ec4445d902c7d29590cddf0985a83bea531b2e81e"
+    },
+    {
+      "location": "node_modules/json-schema-traverse",
+      "name": "json-schema-traverse",
+      "version": "1.0.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==",
+      "packageMetadataSha256": "156fb24af02845c190701360d06dfda35ef04282e34a734289ea9535ad9819ae"
+    },
+    {
+      "location": "node_modules/jwa",
+      "name": "jwa",
+      "version": "2.0.2",
+      "license": "MIT",
+      "npmIntegrity": "sha512-mDU7wIfQ2BLa8FpQfK96Kj+yzTGklqQSVMv8lE4xxffUPtPU/IDPIAgvl+x8alQ0+/mqKmQYaQOHSB7WQO3HMg==",
+      "packageMetadataSha256": "5c0466d54f0e1164dff6736c2cbb4861d61a78650176a37058bb96c7ebc31c5d"
+    },
+    {
+      "location": "node_modules/jws",
+      "name": "jws",
+      "version": "4.0.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-EKI/M/yqPncGUUh44xz0PxSidXFr/+r0pA70+gIYhjv+et7yxM+s29Y+VGDkovRofQem0fs7Uvf4+YmAdyRduA==",
+      "packageMetadataSha256": "a934389f53e2ac8909d5399410c1ede3e35397be9e9f521bde25b61e1fee0b2f"
+    },
+    {
+      "location": "node_modules/koffi",
+      "name": "koffi",
+      "version": "3.1.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-mRX6AMeeKCxSOeOopqAcLAl5jcNvge7NAG8l7rF/8gGJATI0tdHFYjteIdE0mGOtWdsrJOij+PjnP8Q9c1gwgA==",
+      "packageMetadataSha256": "c0473aeaf572a612e643489f49ac8e6d1fe26092cf69802567332dc57fdca4c1"
+    },
+    {
+      "location": "node_modules/long",
+      "name": "long",
+      "version": "5.3.2",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA==",
+      "packageMetadataSha256": "982e554a35d140981c7962fbba77855563e5890de200f8dc0a249135e4d9acb8"
+    },
+    {
+      "location": "node_modules/mime-db",
+      "name": "mime-db",
+      "version": "1.54.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-aU5EJuIN2WDemCcAp2vFBfp/m4EAhWJnUNSSw0ixs7/kXbd6Pg64EmwJkNdFhB8aWt1sH2CTXrLxo/iAGV3oPQ==",
+      "packageMetadataSha256": "33bdbb99915697ac01df12490b9d479a55529123842e67975e6d76d0010aa142"
+    },
+    {
+      "location": "node_modules/mime-types",
+      "name": "mime-types",
+      "version": "3.0.2",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Lbgzdk0h4juoQ9fCKXW4by0UJqj+nOOrI9MJ1sSj4nI8aI2eo1qmvQEie4VD1glsS250n15LsWsYtCugiStS5A==",
+      "packageMetadataSha256": "644fc05ded7d8a20c069a07c7c61373593d4859c91b1386f544cbf247e39820c"
+    },
+    {
+      "location": "node_modules/ms",
+      "name": "ms",
+      "version": "2.0.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Tpp60P6IUJDTuOq/5Z8cdskzJujfwqfOTkrwIwj7IRISpnkJnT6SyJ4PCPnGMoFjC9ddhal5KVIYtAt97ix05A==",
+      "packageMetadataSha256": "30fbfaa3840b2f63978ad4bcd7ed8dc24d277b818e4755fe93eda8cb1bc8b74c"
+    },
+    {
+      "location": "node_modules/nanoassert",
+      "name": "nanoassert",
+      "version": "2.0.0",
+      "license": "ISC",
+      "npmIntegrity": "sha512-7vO7n28+aYO4J+8w96AzhmU8G+Y/xpPDJz/se19ICsqj/momRbb9mh9ZUtkoJ5X3nTnPdhEJyc0qnM6yAsHBaA==",
+      "packageMetadataSha256": "2152421c559e2aeb7c002ecfeac306340d23cf3783446cea607a284658df30bd"
+    },
+    {
+      "location": "node_modules/negotiator",
+      "name": "negotiator",
+      "version": "1.1.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-NMPBRMJgiQHjbd8phG3Vebdx4kZ1H121rbl5IkMqeOsahptB9BKo/d7oJ3zTXqTgagn2bWlNSXkh0QUGM31RYg==",
+      "packageMetadataSha256": "2bc164db19aca1e7af967b7211f7d728940f48ff22d56aa75be587f3bb13ee56"
+    },
+    {
+      "location": "node_modules/node-addon-api",
+      "name": "node-addon-api",
+      "version": "7.1.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-5m3bsyrjFWE1xf7nz7YXdN4udnVtXK6/Yfgn5qnahL6bCkf2yKt4k3nuTKAtT4r3IG8JNR2ncsIMdZuAzJjHQQ==",
+      "packageMetadataSha256": "e4947cf10e432c42459e60a00947ccd1ad2501e16cf1a530b3d39f0c2de5c83f"
+    },
+    {
+      "location": "node_modules/node-addon-native-custom-loader",
+      "name": "node-addon-native-custom-loader",
+      "version": "0.1.10",
+      "license": "MIT",
+      "npmIntegrity": "sha512-azSNOM5duU5c1ZiwHRr18a5i9dPMUaRbTiYnQB/kUn19uz6JjyLoKHG2gIcbzoHcE+X7gM9W+/V4bzH4jYzTMA==",
+      "packageMetadataSha256": "ae1be7dc86edbb112ba626b524f3236b4afcbebbf0d6b90dc9bf6664602890af"
+    },
+    {
+      "location": "node_modules/node-addon-require-builtin",
+      "name": "node-addon-require-builtin",
+      "version": "0.1.10",
+      "license": "MIT",
+      "npmIntegrity": "sha512-oSie9nna4k7/4GVGaLdHeHjZZ16KB5OQa0VnQ8vfIl83c0x6swZrmAqMih6RWq/9/7AdYnuuMXriQndymDEyyA==",
+      "packageMetadataSha256": "f025c2bae34c66af244c7ec8bb4aa424b164d93b4fe2eb357aaf18875636268d"
+    },
+    {
+      "location": "node_modules/node-addon-require-builtin-linux-arm64-musl",
+      "name": "node-addon-require-builtin-linux-arm64-musl",
+      "version": "0.1.10",
+      "license": "MIT",
+      "npmIntegrity": "sha512-wGNyRGhIptURcL51eMtwdm3c5qHkahD/gLiPd9iJzcR5BP0krmZz19ayNqKjSAWz0pqvtURItV1fGytsxLiIhg==",
+      "packageMetadataSha256": "c110a57e4b9960c80f09acb05b0a3b905e4f42b659fb0a6902d9ca55a8a7292e"
+    },
+    {
+      "location": "node_modules/node-domexception",
+      "name": "node-domexception",
+      "version": "1.0.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-/jKZoMpw0F8GRwl4/eLROPA3cfcXtLApP0QzLmUT/HuPCZWyB7IY9ZrMeKw2O/nFIqPQB3PVM9aYm0F312AXDQ==",
+      "packageMetadataSha256": "1ff59c11ab7aef2b2f7fa393e8b871362e21b8a2defbd4922a8f8a5082fbfa06"
+    },
+    {
+      "location": "node_modules/node-fetch",
+      "name": "node-fetch",
+      "version": "3.3.2",
+      "license": "MIT",
+      "npmIntegrity": "sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA==",
+      "packageMetadataSha256": "058acbc2474901ffa0b95c3f9d0903111426b118b55f928300e448d7252fc27d"
+    },
+    {
+      "location": "node_modules/node-pty",
+      "name": "node-pty",
+      "version": "1.2.0-beta.15",
+      "license": "MIT",
+      "npmIntegrity": "sha512-vORSzHXi4Ofl7HemVWpuudLqCPdaQb4LfpRCUpE5HPxhp4JYscl8zZwxh11p26v2wvW24WMwnMfLjhRLixrfxA==",
+      "packageMetadataSha256": "f4a19bbc7cf4c2e35c081e6a18a3d11d21c54c2f3cc25bfe48142742a781b71d"
+    },
+    {
+      "location": "node_modules/noise-handshake",
+      "name": "noise-handshake",
+      "version": "4.2.1",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-ssGgMHbTm+CjvK4yDxLsU1dXUCWeBAjD7g4M6rgvQJC7OeO6IH5CeNVaySn3k0V5w01OpFTXbudQV9eRIiXdhQ==",
+      "packageMetadataSha256": "b045e05845d05d37717f74e66ee5c9fa72e8e3bbde965990ac269e63da8f621e"
+    },
+    {
+      "location": "node_modules/on-headers",
+      "name": "on-headers",
+      "version": "1.1.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-737ZY3yNnXy37FHkQxPzt4UZ2UWPWiCZWLvFZ4fu5cueciegX0zGPnrlY6bwRg4FdQOe9YU8MkmJwGhoMybl8A==",
+      "packageMetadataSha256": "86ef65dd0d349960bfc6a01292c1d40f49b064fffca48bd209a0e693c534a246"
+    },
+    {
+      "location": "node_modules/openai",
+      "name": "openai",
+      "version": "7.59.0",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-wPYKJkLPFEdNJ2tThSg4jE1Ptsv4X3u8g8LIvu0Qz/UIhsKeCzl73rl48PtQsDVrJL/ku0liXOsbyd2TsRsPJw==",
+      "packageMetadataSha256": "b57c23bbc8294d710cda751609938f2a202f9b2641c1bbe9abfa6743ff1a4cfc"
+    },
+    {
+      "location": "node_modules/p-limit",
+      "name": "p-limit",
+      "version": "7.3.3",
+      "license": "MIT",
+      "npmIntegrity": "sha512-SKgVvDU5TNIxQ4r30U75BNLC6a+6GOEjngrk/ysM5+Zu3oJuk1SC5ApzIzY/7PjCEjoVPMWJ0zho/4QUiEB7TQ==",
+      "packageMetadataSha256": "daa6b0d168d7197eccbfef1c678e8f00b79d063129bf48f4ee2db38dc605ca7f"
+    },
+    {
+      "location": "node_modules/p-retry",
+      "name": "p-retry",
+      "version": "4.6.2",
+      "license": "MIT",
+      "npmIntegrity": "sha512-312Id396EbJdvRONlngUx0NydfrIQ5lsYu0znKVUzVvArzEIt08V1qhtyESbGVd1FGX7UKtiFp5uwKZdM8wIuQ==",
+      "packageMetadataSha256": "ee4376966f4f8db899019ec955b3dc25fd972e12587a0da10d8313dc7b617b3f"
+    },
+    {
+      "location": "node_modules/partial-json",
+      "name": "partial-json",
+      "version": "0.1.7",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Njv/59hHaokb/hRUjce3Hdv12wd60MtM9Z5Olmn+nehe0QDAsRtRbJPvJ0Z91TusF0SuZRIvnM+S4l6EIP8leA==",
+      "packageMetadataSha256": "42b3ae6c99ec959249f8eb4d3da7fdb44ec1f96ec627fa7f9ca5487a4e80963f"
+    },
+    {
+      "location": "node_modules/picocolors",
+      "name": "picocolors",
+      "version": "1.1.1",
+      "license": "ISC",
+      "npmIntegrity": "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==",
+      "packageMetadataSha256": "ef2ac226c4811d312e12c64214c453878653e834482125ae475f27cea60de737"
+    },
+    {
+      "location": "node_modules/picomatch",
+      "name": "picomatch",
+      "version": "4.0.7",
+      "license": "MIT",
+      "npmIntegrity": "sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==",
+      "packageMetadataSha256": "479b70b87aa7b44344d62c8a459ae7e53dd2bca6c61f1396bd55e63e9de73fc6"
+    },
+    {
+      "location": "node_modules/protobufjs",
+      "name": "protobufjs",
+      "version": "7.6.6",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==",
+      "packageMetadataSha256": "0e56b70de03bffc143e74311b42ae22b557370a4a1f4b5066568fbc77857639a"
+    },
+    {
+      "location": "node_modules/proxy-agent-negotiate",
+      "name": "proxy-agent-negotiate",
+      "version": "1.1.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-N8IBcM3UgCVzz2L2Lqv8DVntDnnC8/hiV4nEDUPkqq72TPUgYWjQc+bdZlBPZK9LzPAvOY//gAt0S0DApoOXWQ==",
+      "packageMetadataSha256": "7b7c2579ea138d20d4f7699ca78ef16c526f35168dbf694f1d47cc861b0954d4"
+    },
+    {
+      "location": "node_modules/readdirp",
+      "name": "readdirp",
+      "version": "5.1.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Kko+Y5XQ6fM+Ce3dq3m9YGxnacYZYl9cA1wZjaF3Vbry2L3i1qVg8+CAgNPsXRArPMUMCaOR7oa9Nqntc43JKA==",
+      "packageMetadataSha256": "e4243493fb09c5a7b68b2128892b6e2fa3bbc1422030a2a777975fba3a1784f6"
+    },
+    {
+      "location": "node_modules/require-addon",
+      "name": "require-addon",
+      "version": "1.3.0",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-j8pifaPNZI7ShKY3ihXZwF0qaEjua8zmlqPvDil0a8SBnyRvjCbAiEQuzO0UcoXH1sqU5U/ilXSjYd1W5NYwAA==",
+      "packageMetadataSha256": "c0538d0e146100780251fd6c086458c3b85e529a2a45157341870f5b7e361811"
+    },
+    {
+      "location": "node_modules/require-from-string",
+      "name": "require-from-string",
+      "version": "2.0.2",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw==",
+      "packageMetadataSha256": "c0002f7d4c7d7e2a885cf0f97226344902417c3a0980f2beca41962d2bc1f6d8"
+    },
+    {
+      "location": "node_modules/resolve.exports",
+      "name": "resolve.exports",
+      "version": "2.0.4",
+      "license": "MIT",
+      "npmIntegrity": "sha512-zepuGL0ulf+nt+XaFrlKeaiTJeyPFPLLY62+ncq1/VTHBdt3HsfXOH60priZ6tnXQozdGcDeIF5JVTanvIcYWQ==",
+      "packageMetadataSha256": "90a772fe11d5589297e248b26cf9f0908547c7cbcd765bbbdc465b8c9da92642"
+    },
+    {
+      "location": "node_modules/retry",
+      "name": "retry",
+      "version": "0.13.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-XQBQ3I8W1Cge0Seh+6gjj03LbmRFWuoszgK9ooCpwYIrhhoO80pfq4cUkU5DkknwfOfFteRwlZ56PYOGYyFWdg==",
+      "packageMetadataSha256": "7ae366b6b8133485abf27abe657c0ffa2d32600611ecf2c4fe5246165bed73d5"
+    },
+    {
+      "location": "node_modules/rrule",
+      "name": "rrule",
+      "version": "2.8.1",
+      "license": "BSD-3-Clause",
+      "npmIntegrity": "sha512-hM3dHSBMeaJ0Ktp7W38BJZ7O1zOgaFEsn41PDk+yHoEtfLV+PoJt9E9xAlZiWgf/iqEqionN0ebHFZIDAp+iGw==",
+      "packageMetadataSha256": "9797906102172cc43e96aa490868e67532e3e7d9b412bf9f27db57e0ce36a529"
+    },
+    {
+      "location": "node_modules/safe-buffer",
+      "name": "safe-buffer",
+      "version": "5.2.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-rp3So07KcdmmKbGvgaNxQSJr7bGVSVk5S9Eq1F+ppbRo70+YeaDxkw5Dd8NPN+GD6bjnYm2VuPuCXmpuYvmCXQ==",
+      "packageMetadataSha256": "e4018fdbfe625433371f48274fee26f520bbe865e0d8c85bf3aa07424134b90c"
+    },
+    {
+      "location": "node_modules/sculta-3d",
+      "name": "sculta-3d",
+      "version": "0.6.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-PJIgDyjYaMhuuAn9WW5cUXvZ83RAOTLLk0c9W88zGkMyB+ipQj9sEEqhN/FPD2b3C9EBwFRl1BRCloy11ES+yw==",
+      "packageMetadataSha256": "c8b1099d029cbdd0fbe9f7bad25aff73ef89b6148956fde4f6dbc069903513f8"
+    },
+    {
+      "location": "node_modules/semver",
+      "name": "semver",
+      "version": "7.8.6",
+      "license": "ISC",
+      "npmIntegrity": "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==",
+      "packageMetadataSha256": "0a3f93689bb0be4e2fcdabc585da62ae24695f1abefc6974d68968c8918af381"
+    },
+    {
+      "location": "node_modules/sharp",
+      "name": "sharp",
+      "version": "0.35.5",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-Ywn4OnzGukp7CDMrp08RQ50YKmuwG47brZgIVPTvBaaAfQlRlygrRqSrxdCiL9M+LlzLBiJ68IR1QqvzHyjC7g==",
+      "packageMetadataSha256": "ad4a2535d72eb638053a38867b1abf43c328cd1c1dbae5cf4172d498365a8b97"
+    },
+    {
+      "location": "node_modules/sodium-native",
+      "name": "sodium-native",
+      "version": "5.3.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-wPrz4Y5IBiAAE2w6bfdpY+3sBxDGgSjFaJkbHPgPcmH3Kvcz1pYIL9z5I+lCHWDoRIQEPqyPhYoRis/H0V0Gwg==",
+      "packageMetadataSha256": "2b3ce70afb40a897fbcf430c6602c5bdfcde0611ea250e384518c5a7c90a01eb"
+    },
+    {
+      "location": "node_modules/sodium-universal",
+      "name": "sodium-universal",
+      "version": "5.0.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-rv+aH+tnKB5H0MAc2UadHShLMslpJsc4wjdnHRtiSIEYpOetCgu8MS4ExQRia+GL/MK3uuCyZPeEsi+J3h+Q+Q==",
+      "packageMetadataSha256": "ca0852fe314c4736d6c0ebf880e637436ac477388ab31e5c942552381ba5b725"
+    },
+    {
+      "location": "node_modules/standardwebhooks",
+      "name": "standardwebhooks",
+      "version": "1.4.2",
+      "license": "MIT",
+      "npmIntegrity": "sha512-o+vfJtMhDfyEYh9d8qdPcr4OWN7uhru7CARM+sGaGtvc4c8+Sc/tCCFIsixuZK+lGFexM1TRXY4rAKUe7QUHbA==",
+      "packageMetadataSha256": "cfb343581687ce2e1ee4013b42521610b28a30aae990335533c04d96253feb82"
+    },
+    {
+      "location": "node_modules/streamx",
+      "name": "streamx",
+      "version": "2.28.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-zEzXb0s5Cds7tqMH6rhZ05lcJydCWiQPEwiNngVqzsxCc962vLY4Uw+mW7od8kDH258k2Uz/JrOkdIAAhSh9VA==",
+      "packageMetadataSha256": "59851cb46943a4eb8ac8bce1c30bff55aad5a178ab5619be1ad625c97c4e0172"
+    },
+    {
+      "location": "node_modules/teex",
+      "name": "teex",
+      "version": "1.0.1",
+      "license": "MIT",
+      "npmIntegrity": "sha512-eYE6iEI62Ni1H8oIa7KlDU6uQBtqr4Eajni3wX7rpfXD8ysFx8z0+dri+KWEPWpBsxXfxu58x/0jvTVT1ekOSg==",
+      "packageMetadataSha256": "b37a78b9a1e3339c1267a738131066b71125866823df6cc704fdb5fbaa923337"
+    },
+    {
+      "location": "node_modules/text-decoder",
+      "name": "text-decoder",
+      "version": "1.2.7",
+      "license": "Apache-2.0",
+      "npmIntegrity": "sha512-vlLytXkeP4xvEq2otHeJfSQIRyWxo/oZGEbXrtEEF9Hnmrdly59sUbzZ/QgyWuLYHctCHxFF4tRQZNQ9k60ExQ==",
+      "packageMetadataSha256": "a5ceb9918cdaad08ce57e7dcd9424525b6923b785b4167ecf04a62b9fa308155"
+    },
+    {
+      "location": "node_modules/tree-sitter-wasms",
+      "name": "tree-sitter-wasms",
+      "version": "0.1.13",
+      "license": "Unlicense",
+      "npmIntegrity": "sha512-wT+cR6DwaIz80/vho3AvSF0N4txuNx/5bcRKoXouOfClpxh/qqrF4URNLQXbbt8MaAxeksZcZd1j8gcGjc+QxQ==",
+      "packageMetadataSha256": "d08bdba4e2f2d9c90d9bcaa65df6fee733cfa280edcf6762ca60516c32bf96f5"
+    },
+    {
+      "location": "node_modules/ts-algebra",
+      "name": "ts-algebra",
+      "version": "2.0.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-FPAhNPFMrkwz76P7cdjdmiShwMynZYN6SgOujD1urY4oNm80Ou9oMdmbR45LotcKOXoy7wSmHkRFE6Mxbrhefw==",
+      "packageMetadataSha256": "6c6f692e1a3ad9943c77b5fa4eb04b0f63cb708353c67dcc5d86b35b2f7e5c30"
+    },
+    {
+      "location": "node_modules/tslib",
+      "name": "tslib",
+      "version": "2.9.1",
+      "license": "0BSD",
+      "npmIntegrity": "sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==",
+      "packageMetadataSha256": "7e9ccc6977540dd94f86f98d0ab9ac405cd3507ac5a2c34752498b250718366b"
+    },
+    {
+      "location": "node_modules/undici",
+      "name": "undici",
+      "version": "8.12.4",
+      "license": "MIT",
+      "npmIntegrity": "sha512-8Mx+uNKKER2bA4AdtedkqRbwUCIJFr2nJckXRe5yrDqzePqwLP7VNcctN8/XdmDSbF7mS+jJKIszlL+vbam1VA==",
+      "packageMetadataSha256": "1c0aa5632e07578a71cd3c31fe7a75c85e7d0071ec5238a302d4b5a11aeed5b7"
+    },
+    {
+      "location": "node_modules/undici-types",
+      "name": "undici-types",
+      "version": "7.16.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-Zz+aZWSj8LE6zoxD+xrjh4VfkIG8Ya6LvYkZqtUQGJPZjYl53ypCaUwWqo7eI0x66KBGeRo+mlBEkMSeSZ38Nw==",
+      "packageMetadataSha256": "d0a2370e39c3ed282411698fddd38dc8fb0c8d09e648cf502b5575e1df17ba00"
+    },
+    {
+      "location": "node_modules/unicode-case-folding",
+      "name": "unicode-case-folding",
+      "version": "2.1.0",
+      "license": "MIT",
+      "npmIntegrity": "sha512-2eASTy6/kWvKIQbh4QSbfDN7yoT9QhV083XaOg1Yn7jFCX81R1OnuAr13G2nNYC/BOzeIDCfjj0uC39P/R5Sxw==",
+      "packageMetadataSha256": "17302273f3c94ee62233dec7922f08867c6efad5037df8759e66048d5bbc118a"
+    },
+    {
+      "location": "node_modules/vary",
+      "name": "vary",
+      "version": "1.1.2",
+      "license": "MIT",
+      "npmIntegrity": "sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==",
+      "packageMetadataSha256": "73edaee964d527117a9f69d6360fbe6cec534abd9127794be01a6af58a139daa"
+    },
+    {
+      "location": "node_modules/web-streams-polyfill",
+      "name": "web-streams-polyfill",
+      "version": "3.3.3",
+      "license": "MIT",
+      "npmIntegrity": "sha512-d2JWLCivmZYTSIoge9MsgFCZrt571BikcWGYkjC1khllbTeDlGqZ2D8vD8E/lJa8WGWbb7Plm8/XJYV7IJHZZw==",
+      "packageMetadataSha256": "13e22b076747f7673afc2afad4b932843844b1ffb2e5bd613442937eacdaf7d7"
+    },
+    {
+      "location": "node_modules/web-tree-sitter",
+      "name": "web-tree-sitter",
+      "version": "0.24.7",
+      "license": "MIT",
+      "npmIntegrity": "sha512-CdC/TqVFbXqR+C51v38hv6wOPatKEUGxa39scAeFSm98wIhZxAYonhRQPSMmfZ2w7JDI0zQDdzdmgtNk06/krQ==",
+      "packageMetadataSha256": "7d3f85fe49a28c14af755b4ad19916215916914b68b7d0c88e59aee53cc8cf8c"
+    },
+    {
+      "location": "node_modules/ws",
+      "name": "ws",
+      "version": "8.23.4",
+      "license": "MIT",
+      "npmIntegrity": "sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==",
+      "packageMetadataSha256": "70fb17fd7402375eae4abad2807c0fde68f00f63b94b73597d5cb41b23cca9cf"
+    },
+    {
+      "location": "node_modules/yaml",
+      "name": "yaml",
+      "version": "2.9.1",
+      "license": "ISC",
+      "npmIntegrity": "sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==",
+      "packageMetadataSha256": "1c6441703d8204a23ded0d37ddf57c3b69d821dc392f20852d1f605bb9b8861c"
+    },
+    {
+      "location": "node_modules/yocto-queue",
+      "name": "yocto-queue",
+      "version": "1.2.2",
+      "license": "MIT",
+      "npmIntegrity": "sha512-4LCcse/U2MHZ63HAJVE+v71o7yOdIe4cZ70Wpf8D/IyjDKYQLV5GD46B+hSTjJsvV5PztjvHoU580EftxjDZFQ==",
+      "packageMetadataSha256": "d5de75fe154851539d0adeac9731773ac5b93281ec4019c355cb330d20b176a7"
+    },
+    {
+      "location": "node_modules/zod",
+      "name": "zod",
+      "version": "4.6.6",
+      "license": "MIT",
+      "npmIntegrity": "sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==",
+      "packageMetadataSha256": "cff7e142055a9dd9bc2947a71ca3fb5e3aacdfda966d7728993ff3656245b94a"
+    }
+  ],
+  "alpine": [
+    {
+      "package": "nodejs",
+      "version": "24.24.0-r0",
+      "license": "MIT",
+      "sha256": "0ece66751795f6be4646dab49eafe8ed8ef95cb9b579bd794f348d775d8db6ea",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/nodejs-24.24.0-r0.apk"
+    },
+    {
+      "package": "ca-certificates",
+      "version": "20261020-r0",
+      "license": "MPL-2.0 AND MIT",
+      "sha256": "dff46a0de98dff0f3c865752da06ab4524ce40b67c260b4807dc7ed1b1611374",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/ca-certificates-20261020-r0.apk"
+    },
+    {
+      "package": "busybox-binsh",
+      "version": "1.37.0-r34",
+      "license": "GPL-2.0-only",
+      "sha256": "ecc2e1a7b5f84718d6dd61f15d67f10cf01ab744d97372500dc74931e88f07b8",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/busybox-binsh-1.37.0-r34.apk"
+    },
+    {
+      "package": "busybox",
+      "version": "1.37.0-r34",
+      "license": "GPL-2.0-only",
+      "sha256": "1bb067732f47015db667dea7150e42e2162d8310151331e45d2f869ed56b8752",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/busybox-1.37.0-r34.apk"
+    },
+    {
+      "package": "musl",
+      "version": "1.2.5-r24",
+      "license": "MIT",
+      "sha256": "d7043c549029c98d438e9bc94213b006e5c88540eb58d1f5b0f0d1d56dbf9c98",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/musl-1.2.5-r24.apk"
+    },
+    {
+      "package": "libcrypto3",
+      "version": "3.5.10-r0",
+      "license": "Apache-2.0",
+      "sha256": "233e91c5384879545d29a74188591e6e8022936715703ca5bbb39035ef821650",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libcrypto3-3.5.10-r0.apk"
+    },
+    {
+      "package": "ada-libs",
+      "version": "3.3.0-r0",
+      "license": "( Apache-2.0 OR MIT ) AND MPL-2.0",
+      "sha256": "a15395e2a63e0845bd7c45055ec34c71a9b2f5c551d4af71c213262bb64334c7",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/ada-libs-3.3.0-r0.apk"
+    },
+    {
+      "package": "libgcc",
+      "version": "15.2.0-r2",
+      "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+      "sha256": "eaaafda78fde1c904e1741680ddea91649f051e29a343152c8a4327605704b0f",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libgcc-15.2.0-r2.apk"
+    },
+    {
+      "package": "libstdc++",
+      "version": "15.2.0-r2",
+      "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+      "sha256": "10d72e25f6fcc0f3d9fdd801c9bdaed81d6e836aa2b65b63f25d2d97f860a7d1",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libstdc++-15.2.0-r2.apk"
+    },
+    {
+      "package": "brotli-libs",
+      "version": "1.2.1-r0",
+      "license": "MIT",
+      "sha256": "bec9ee522095e9fd01113d8732119847944e3152f228034246a33e2ab82e4195",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/brotli-libs-1.2.1-r0.apk"
+    },
+    {
+      "package": "c-ares",
+      "version": "1.34.9-r0",
+      "license": "MIT",
+      "sha256": "2af302c4a232fff2abeb56ec9f16edabdb06f0e5f8d040d6e466e91f1c473d00",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/c-ares-1.34.9-r0.apk"
+    },
+    {
+      "package": "icu-libs",
+      "version": "76.1-r1",
+      "license": "ICU",
+      "sha256": "652915ddcaa46370bc5e0cade07b80497feddd85a4ac5631d9d0f82e1227e897",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/icu-libs-76.1-r1.apk"
+    },
+    {
+      "package": "icu-data-en",
+      "version": "76.1-r1",
+      "license": "ICU",
+      "sha256": "1a072bb4a9a036a7fc239a94f9e691df059cecfbd92f2058bf4f261cc6636e00",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/icu-data-en-76.1-r1.apk"
+    },
+    {
+      "package": "nghttp2-libs",
+      "version": "1.69.0-r0",
+      "license": "MIT",
+      "sha256": "2e17aa1d7d4a37b2d029210d239b8b2e4ac40748d9a8c8912a6b607011034fd1",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/nghttp2-libs-1.69.0-r0.apk"
+    },
+    {
+      "package": "simdjson",
+      "version": "3.12.0-r0",
+      "license": "Apache-2.0 OR MIT",
+      "sha256": "104c57c009c5ea1bb5bad752d7bac4fe66a874cb4ebacf69f0c96c37dfae833f",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/simdjson-3.12.0-r0.apk"
+    },
+    {
+      "package": "simdutf",
+      "version": "7.5.0-r1",
+      "license": "Apache-2.0 OR MIT",
+      "sha256": "8378961d2da9cc5043ea9545d9e20fbef931a445ef1564ac78f0f79feebab91b",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/simdutf-7.5.0-r1.apk"
+    },
+    {
+      "package": "sqlite-libs",
+      "version": "3.54.1-r1",
+      "license": "blessing",
+      "sha256": "217638b6da77881b75870a2358d49d0ec1f328989e8577416861a8309b84c06f",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/sqlite-libs-3.54.1-r1.apk"
+    },
+    {
+      "package": "libssl3",
+      "version": "3.5.10-r0",
+      "license": "Apache-2.0",
+      "sha256": "ff7acc47c314b825b88f64b9dcbb79fa59d679bca04a27bb311412adb9b0863b",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libssl3-3.5.10-r0.apk"
+    },
+    {
+      "package": "zlib",
+      "version": "1.4-r0",
+      "license": "Zlib",
+      "sha256": "c9bc3c75104ffba5785277b38eb83bf90ea83539e3bb26c617864fb78dcb4462",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/zlib-1.4-r0.apk"
+    },
+    {
+      "package": "zstd-libs",
+      "version": "1.6.0-r1",
+      "license": "BSD-3-Clause OR GPL-2.0-or-later",
+      "sha256": "621c9247644e398fd3d32bba10fbf68c18f05b7941f1d055c4d48311fbfa9673",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/zstd-libs-1.6.0-r1.apk"
+    },
+    {
+      "package": "ripgrep",
+      "version": "15.1.0-r0",
+      "license": "MIT OR Unlicense",
+      "sha256": "f162a28ef9e46b3ee55e238edb43b4e649bb52e1fddac52d3222f66717f1b7c6",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/ripgrep-15.1.0-r0.apk"
+    },
+    {
+      "package": "pcre2",
+      "version": "10.49-r0",
+      "license": "BSD-3-Clause",
+      "sha256": "a0af38fe98cb22c358aca1e1e504141c6673efef7635c539a914b83fb5c13b58",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/pcre2-10.49-r0.apk"
+    },
+    {
+      "package": "python3",
+      "version": "3.12.16-r0",
+      "license": "PSF-2.0",
+      "sha256": "a4ea335bd189fca31e002e63cb2b9a11679b302934d4c326aa0433948fb65af9",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/python3-3.12.16-r0.apk"
+    },
+    {
+      "package": "libexpat",
+      "version": "2.11.0-r0",
+      "license": "MIT",
+      "sha256": "9fedb90b0b9c206b0263fe3faa53860d02f2089d2edf5511406e281344d6780d",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libexpat-2.11.0-r0.apk"
+    },
+    {
+      "package": "libbz2",
+      "version": "1.0.8-r6",
+      "license": "bzip2-1.0.6",
+      "sha256": "ccd478f4d5346a25911d4ee977690e2695e0ca3acf3e6b1a8c1300b2f4311e2f",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libbz2-1.0.8-r6.apk"
+    },
+    {
+      "package": "libffi",
+      "version": "3.8.3-r0",
+      "license": "MIT",
+      "sha256": "989abaa6f097726b6165949a7ee40828bb55d01bf4a701f72bcc7c0d2a356a53",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libffi-3.8.3-r0.apk"
+    },
+    {
+      "package": "gdbm",
+      "version": "1.26-r0",
+      "license": "GPL-3.0-or-later",
+      "sha256": "d8981e56b4c16722424ef642313bb710e42cc7181f204e14856a1f21887adf17",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/gdbm-1.26-r0.apk"
+    },
+    {
+      "package": "xz-libs",
+      "version": "5.8.5-r0",
+      "license": "GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later",
+      "sha256": "4a14c05e188a22dc9c0c38159109504db1d5bf25155b81741832b411d9d1cfde",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/xz-libs-5.8.5-r0.apk"
+    },
+    {
+      "package": "mpdecimal",
+      "version": "4.0.1-r0",
+      "license": "BSD-2-Clause",
+      "sha256": "65f85194314576a50e0d3755ed42726c0ce37c846d2f22f558ea81a5ceb8278f",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/mpdecimal-4.0.1-r0.apk"
+    },
+    {
+      "package": "libncursesw",
+      "version": "6.5_p20251123-r0",
+      "license": "X11",
+      "sha256": "7fe332c8af8b97579e89df56466f83f4abda5040a18e1842c07d684320bbef4b",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libncursesw-6.5_p20251123-r0.apk"
+    },
+    {
+      "package": "ncurses-terminfo-base",
+      "version": "6.5_p20251123-r0",
+      "license": "X11",
+      "sha256": "6952a6b39abaf7bbc498cb085f0f59bf23619b53b3f7328b08fe50c0198a2bd4",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/ncurses-terminfo-base-6.5_p20251123-r0.apk"
+    },
+    {
+      "package": "libpanelw",
+      "version": "6.5_p20251123-r0",
+      "license": "X11",
+      "sha256": "d2d6c6eaf1ef0894ae777adb36e063c9fe1f08eba8d318163073557d901cdcd3",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libpanelw-6.5_p20251123-r0.apk"
+    },
+    {
+      "package": "readline",
+      "version": "8.3.1-r0",
+      "license": "GPL-3.0-or-later",
+      "sha256": "70d288a6c3d8daf19b10fb220120d2ebd6f154011c96ca5bc84923b658cb21f7",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/readline-8.3.1-r0.apk"
+    },
+    {
+      "package": "py3-numpy",
+      "version": "2.3.5-r0",
+      "license": "BSD-3-Clause",
+      "sha256": "53ac9ffa4d8aba76095b58de27f4cc2adce1b2ff8d33fc92b1f5431a45419a4c",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-numpy-2.3.5-r0.apk"
+    },
+    {
+      "package": "openblas",
+      "version": "0.3.30-r2",
+      "license": "BSD-3-Clause",
+      "sha256": "20a163535522ac49e8afe50508e68af07ca1a1bab52d57d6ab2d11f01d09ddbd",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/openblas-0.3.30-r2.apk"
+    },
+    {
+      "package": "libgfortran",
+      "version": "15.2.0-r2",
+      "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+      "sha256": "7e213df9747f0cbe837e6f4cc6f15f21afc9c17f42a86cc984e7bf0f8505abcf",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libgfortran-15.2.0-r2.apk"
+    },
+    {
+      "package": "py3-scipy",
+      "version": "1.16.3-r0",
+      "license": "BSD-3-Clause",
+      "sha256": "dadca6ba95ae5015251cc621201f03c36ded072910dc5bae6a717e8003d775ab",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-scipy-1.16.3-r0.apk"
+    },
+    {
+      "package": "py3-pooch",
+      "version": "1.8.2-r1",
+      "license": "BSD-3-Clause",
+      "sha256": "4164dbf91954f01d193d1d6aa1e4a37b948b7ffc838d9cf096872b2e03aa8b6e",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-pooch-1.8.2-r1.apk"
+    },
+    {
+      "package": "py3-packaging",
+      "version": "25.0-r0",
+      "license": "Apache-2.0 AND BSD-2-Clause",
+      "sha256": "dea7c6052602de7009be8e04bbe6bd0900e009b751270b899f68129c5b4f8b38",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-packaging-25.0-r0.apk"
+    },
+    {
+      "package": "py3-parsing",
+      "version": "3.2.5-r0",
+      "license": "MIT",
+      "sha256": "251c01b115d0c81385651950851d598e8eeddbc8aa758243c33b0f1ac68897b1",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-parsing-3.2.5-r0.apk"
+    },
+    {
+      "package": "py3-platformdirs",
+      "version": "4.5.0-r0",
+      "license": "MIT",
+      "sha256": "3ed0f23a8d612408181885a76882f2ca2721dd7501a2f512f5b7231334423fde",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-platformdirs-4.5.0-r0.apk"
+    },
+    {
+      "package": "py3-requests",
+      "version": "2.33.1-r0",
+      "license": "Apache-2.0",
+      "sha256": "759913d07806c99ce14224cda3ec9ce3baf3604398d9b05cbeb3071d3062714c",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-requests-2.33.1-r0.apk"
+    },
+    {
+      "package": "py3-certifi",
+      "version": "2026.10.23-r0",
+      "license": "MPL-2.0",
+      "sha256": "976e8c6bd8ed5807ea676d7531483410812db39d027fd4dbae4b2d4f7b8b1e7e",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-certifi-2026.10.23-r0.apk"
+    },
+    {
+      "package": "ca-certificates-bundle",
+      "version": "20261020-r0",
+      "license": "MPL-2.0 AND MIT",
+      "sha256": "bdf6033710a251d8239f63236eacf40c84afdf8f7b25bb58d69a2c75202350e7",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/ca-certificates-bundle-20261020-r0.apk"
+    },
+    {
+      "package": "py3-charset-normalizer",
+      "version": "3.4.4-r0",
+      "license": "MIT",
+      "sha256": "3a4ac6288c1bdfb9c5e21d057244db7efd4e6ba98606d2dd9eeaded38dbafe8d",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-charset-normalizer-3.4.4-r0.apk"
+    },
+    {
+      "package": "py3-idna",
+      "version": "3.11-r0",
+      "license": "BSD-3-Clause",
+      "sha256": "e93cf8adf63f14366810bf226a6a0b6b265c01968d7749e88f5f0b966db1937e",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-idna-3.11-r0.apk"
+    },
+    {
+      "package": "py3-urllib3",
+      "version": "2.6.3-r0",
+      "license": "MIT",
+      "sha256": "fc772dd0d9d560526c3bd7a67f469eb450e0aca1a21a0025ddd492bc2df0ad3f",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-urllib3-2.6.3-r0.apk"
+    },
+    {
+      "package": "py3-pillow",
+      "version": "11.3.0-r2",
+      "license": "custom:PIL",
+      "sha256": "85b01ca077ba51974efcb399febd03949a681bcd9854b6facf0b6b9db17625fe",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-pillow-11.3.0-r2.apk"
+    },
+    {
+      "package": "freetype",
+      "version": "2.14.3-r0",
+      "license": "FTL OR GPL-2.0-or-later",
+      "sha256": "b1012afa50bdebe872fab255b1c6db8c2c05b0dc4fc274c48d714e1887401b4e",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/freetype-2.14.3-r0.apk"
+    },
+    {
+      "package": "libpng",
+      "version": "1.6.59-r0",
+      "license": "Libpng",
+      "sha256": "087102199da459dd8985c118a67d6d6c463de6798f243424feb239d1087b1064",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libpng-1.6.59-r0.apk"
+    },
+    {
+      "package": "libimagequant",
+      "version": "4.2.2-r0",
+      "license": "GPL-3.0-or-later",
+      "sha256": "5d528fcae2100ba0013f68359bf253ecd1702c2586ebfd933d63d4b0b24e7767",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/libimagequant-4.2.2-r0.apk"
+    },
+    {
+      "package": "libjpeg-turbo",
+      "version": "3.1.2-r0",
+      "license": "BSD-3-Clause AND IJG AND Zlib",
+      "sha256": "9c6856085cc9a61f737fc821170bc04976d0a0b7958a1b76fbc5c6cc8f85d430",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libjpeg-turbo-3.1.2-r0.apk"
+    },
+    {
+      "package": "lcms2",
+      "version": "2.19-r0",
+      "license": "MIT",
+      "sha256": "28c36142aec7fab7fe05ba548183f935a68882c89e536fe43ba3973913cb09f6",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/lcms2-2.19-r0.apk"
+    },
+    {
+      "package": "openjpeg",
+      "version": "2.5.4-r2",
+      "license": "BSD-2-Clause",
+      "sha256": "044f77fe441e02ec3bb14e208c70fdb09094a47d03733094b94ca8c107fc77d0",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/openjpeg-2.5.4-r2.apk"
+    },
+    {
+      "package": "tiff",
+      "version": "4.7.2-r0",
+      "license": "libtiff",
+      "sha256": "e034c81b17144ebbc4f8ec50e2b73ac60eb8ffbf16ee25d07f7ea8cd2180d20e",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/tiff-4.7.2-r0.apk"
+    },
+    {
+      "package": "libwebp",
+      "version": "1.6.0-r0",
+      "license": "BSD-3-Clause",
+      "sha256": "808eac0eba50a5a7de86e280f4337281eace15a6b10301ee04de3d39f212cfb9",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libwebp-1.6.0-r0.apk"
+    },
+    {
+      "package": "libsharpyuv",
+      "version": "1.6.0-r0",
+      "license": "BSD-3-Clause",
+      "sha256": "5b5009c66c47bd7a49a1b0eb236b526a14b2ed6c0802cb82d41eb6f9ea852a59",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libsharpyuv-1.6.0-r0.apk"
+    },
+    {
+      "package": "libwebpdemux",
+      "version": "1.6.0-r0",
+      "license": "BSD-3-Clause",
+      "sha256": "e68762992d4c4d90bcf20e70c614f740a15997accbcb241a61185a080dd20a89",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libwebpdemux-1.6.0-r0.apk"
+    },
+    {
+      "package": "libwebpmux",
+      "version": "1.6.0-r0",
+      "license": "BSD-3-Clause",
+      "sha256": "e9a504ac218c00fa5c1fc83c7d5b94a3d26e2c2314404b3d101b22710bf752ec",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libwebpmux-1.6.0-r0.apk"
+    },
+    {
+      "package": "libxcb",
+      "version": "1.17.0-r1",
+      "license": "MIT",
+      "sha256": "8609cadcd7af03c1aade3663fdf3bbe27e4180fe0edbe98d3f12f0ae6e95aedc",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libxcb-1.17.0-r1.apk"
+    },
+    {
+      "package": "libxau",
+      "version": "1.0.12-r0",
+      "license": "MIT",
+      "sha256": "ddfad479041b53e5f57a2fdfac12454993ae3937f6f893d67cd98cbd63abfcf0",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libxau-1.0.12-r0.apk"
+    },
+    {
+      "package": "libxdmcp",
+      "version": "1.1.5-r1",
+      "license": "MIT",
+      "sha256": "f95a668a5b8888aadbee24e8ffb30f60e4d40cdf8ef61b35383e7ecf49182c66",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libxdmcp-1.1.5-r1.apk"
+    },
+    {
+      "package": "libbsd",
+      "version": "0.12.2-r0",
+      "license": "BSD-3-Clause",
+      "sha256": "358715f27bfe492dcb11f3589c8f106c37071780f55adafc52b2c5cfd3771e4d",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libbsd-0.12.2-r0.apk"
+    },
+    {
+      "package": "libmd",
+      "version": "1.1.0-r0",
+      "license": "BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain",
+      "sha256": "8818536cdc38dd3c252d6c6915f65ddd49390aa209cc7f70b87c446adedf820c",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libmd-1.1.0-r0.apk"
+    },
+    {
+      "package": "py3-networkx",
+      "version": "3.6-r0",
+      "license": "BSD-3-Clause",
+      "sha256": "1d1702e0b1d263dff6da7e9c40462a3c618b7e2e288061b60be222351702d695",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-networkx-3.6-r0.apk"
+    },
+    {
+      "package": "py3-matplotlib",
+      "version": "3.10.6-r0",
+      "license": "PSF-2.0",
+      "sha256": "8e7fc922b9588ddb9d0458f18ae3149b27485b4f95d0e7073293177872a208d5",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-matplotlib-3.10.6-r0.apk"
+    },
+    {
+      "package": "py3-contourpy",
+      "version": "1.3.2-r0",
+      "license": "BSD-3-Clause",
+      "sha256": "9cdec73958b0acae852ea203a0abf038bcd51f432f68c0d7eedd0dea8171a9d2",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-contourpy-1.3.2-r0.apk"
+    },
+    {
+      "package": "py3-cycler",
+      "version": "0.12.1-r1",
+      "license": "BSD-3-Clause",
+      "sha256": "04a3ccfdc3d9fbf9967d91ad1114b1260e04fdf57f0e7baad3eabe2f5c38b831",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-cycler-0.12.1-r1.apk"
+    },
+    {
+      "package": "py3-dateutil",
+      "version": "2.9.0-r2",
+      "license": "Apache-2.0 AND BSD-3-Clause",
+      "sha256": "a680c25b650665e1a276008b5843051bb3891c4cfdfc0f5679e0842fd335a584",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-dateutil-2.9.0-r2.apk"
+    },
+    {
+      "package": "py3-six",
+      "version": "1.17.0-r0",
+      "license": "MIT",
+      "sha256": "8cdf8b302ddfef8a54493316fae70922a6f38a2cab0c18d0478e682458f32622",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-six-1.17.0-r0.apk"
+    },
+    {
+      "package": "py3-fonttools",
+      "version": "4.60.1-r0",
+      "license": "MIT AND OFL-1.1",
+      "sha256": "df2a9358db2f6c3d20df56e8858062d265cd70a263b0ffb0e70f758ce0dc0c29",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-fonttools-4.60.1-r0.apk"
+    },
+    {
+      "package": "py3-kiwisolver",
+      "version": "1.4.8-r0",
+      "license": "BSD-3-Clause-Attribution",
+      "sha256": "771cf88286f1616b355d326db4310922f21fe5f87f7eeb8f3013fd6990b8d104",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-kiwisolver-1.4.8-r0.apk"
+    },
+    {
+      "package": "py3-matplotlib-data",
+      "version": "3.10.6-r0",
+      "license": "PSF-2.0",
+      "sha256": "f6367736450497447bca7b6f69295c6cbdb0e4f87234d3d786fd8c60c3d0c6dd",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-matplotlib-data-3.10.6-r0.apk"
+    },
+    {
+      "package": "py3-matplotlib-fonts",
+      "version": "3.10.6-r0",
+      "license": "OFL-1.0 AND Bitstream-Vera AND Public-Domain",
+      "sha256": "93f323aad54f5fe7535ed8b7e3bfcd4c451fd7d46a16a48b77ee911c3e27119f",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-matplotlib-fonts-3.10.6-r0.apk"
+    },
+    {
+      "package": "qhull",
+      "version": "2020.2-r3",
+      "license": "custom",
+      "sha256": "444e4da832fb437edcbe24c2d1e5f60e2db691acd12522e41b43b396a739001f",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/qhull-2020.2-r3.apk"
+    },
+    {
+      "package": "py3-pandas",
+      "version": "2.3.3-r0",
+      "license": "BSD-3-Clause",
+      "sha256": "d885a73984e44cc2893a1e2e6dae17113ca7e48f937d815fa92b0c55ec7a5f00",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-pandas-2.3.3-r0.apk"
+    },
+    {
+      "package": "py3-tz",
+      "version": "2026.6-r0",
+      "license": "MIT",
+      "sha256": "0049b7df7ed54456476798edc99c4f4380e518e0dc850576f7b1ea777402183f",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-tz-2026.6-r0.apk"
+    },
+    {
+      "package": "py3-tzdata",
+      "version": "2025.2-r0",
+      "license": "Apache-2.0",
+      "sha256": "18efd13d26cb85ad8d16960723d98c58a4e19fef782c2746d051aeeae04398b7",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-tzdata-2025.2-r0.apk"
+    },
+    {
+      "package": "py3-attrs",
+      "version": "25.3.0-r0",
+      "license": "MIT",
+      "sha256": "cd73791d3b956b655e2f32494c61e831e1485eb44a63986ff9e4b89e87ee5356",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-attrs-25.3.0-r0.apk"
+    },
+    {
+      "package": "py3-typing-extensions",
+      "version": "4.15.0-r0",
+      "license": "Python-2.0",
+      "sha256": "470e86010abfcd9ca32caf150e7908b16fa20498adb13fd92bfc23fc718e952c",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-typing-extensions-4.15.0-r0.apk"
+    },
+    {
+      "package": "git",
+      "version": "2.52.1-r0",
+      "license": "GPL-2.0-only",
+      "sha256": "b7f80755f78ab9b52f62e5bd3c9d75986e13fced5917ce5348eb9ecb2cad2ab2",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/git-2.52.1-r0.apk"
+    },
+    {
+      "package": "libcurl",
+      "version": "8.23.0-r0",
+      "license": "curl",
+      "sha256": "a7cf7d0813d3a96f2cb65fbf873e8a8661866a843f2b7769b629024d9e5809bc",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libcurl-8.23.0-r0.apk"
+    },
+    {
+      "package": "libidn2",
+      "version": "2.3.8-r0",
+      "license": "GPL-2.0-or-later OR LGPL-3.0-or-later",
+      "sha256": "71db3591a2cb251aae463b966f9731c9ecae3bff4dccea552e0033002b92fd75",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libidn2-2.3.8-r0.apk"
+    },
+    {
+      "package": "libunistring",
+      "version": "1.4.1-r0",
+      "license": "GPL-2.0-or-later OR LGPL-3.0-or-later",
+      "sha256": "03f26b1c897ad74af51b475d5f6cebad50efe90e4d42a0c38ffcb37859077481",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libunistring-1.4.1-r0.apk"
+    },
+    {
+      "package": "libpsl",
+      "version": "0.21.5-r3",
+      "license": "MIT",
+      "sha256": "3078398181f0955da453826965a9e184494e4d9dfd22391e28d72f7561a0ca2b",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libpsl-0.21.5-r3.apk"
+    },
+    {
+      "package": "curl",
+      "version": "8.23.0-r0",
+      "license": "curl",
+      "sha256": "0cfccc09e110f49c6008f1969e0d203023934157ca62282fdb8752ea16eb2a66",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/curl-8.23.0-r0.apk"
+    },
+    {
+      "package": "jq",
+      "version": "1.8.2-r0",
+      "license": "MIT",
+      "sha256": "09ef43b27c0fdda6f863b680713c78964a12e61be18beaaea7eba14d1dc07941",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/jq-1.8.2-r0.apk"
+    },
+    {
+      "package": "oniguruma",
+      "version": "6.9.10-r0",
+      "license": "BSD-2-Clause",
+      "sha256": "7d3a4db63c59aaa2dc6d2d9ac197085c5a5ae224cc2f2c3775aadfc751de623b",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/oniguruma-6.9.10-r0.apk"
+    },
+    {
+      "package": "sqlite",
+      "version": "3.54.1-r1",
+      "license": "blessing",
+      "sha256": "6538bee98717bad8fbae0b204fef6cf72a8c6597fc8540ad338447433c76d60c",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/sqlite-3.54.1-r1.apk"
+    },
+    {
+      "package": "openssh-client-default",
+      "version": "10.2_p1-r2",
+      "license": "SSH-OpenSSH",
+      "sha256": "2ab3ee9e088518da1ba6830420340f4d43d6e19cbb4e1b4fa4bf6db212fdfa7e",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/openssh-client-default-10.2_p1-r2.apk"
+    },
+    {
+      "package": "openssh-keygen",
+      "version": "10.2_p1-r2",
+      "license": "SSH-OpenSSH",
+      "sha256": "fabfd15df36b8c6383f84a06a96fd25f3d5f3cb168eec1062408498ae74d53e1",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/openssh-keygen-10.2_p1-r2.apk"
+    },
+    {
+      "package": "openssh-client-common",
+      "version": "10.2_p1-r2",
+      "license": "SSH-OpenSSH",
+      "sha256": "fa7517b0a6846b9800cf17b85adf37cfd4490a8be23e7657698568b4c96a87bc",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/openssh-client-common-10.2_p1-r2.apk"
+    },
+    {
+      "package": "libedit",
+      "version": "20251016.3.1-r0",
+      "license": "BSD-3-Clause",
+      "sha256": "7881a1e7b24fb36f66450493744b3809ad734c3c78b7a43a8c9e694e850a2f9e",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libedit-20251016.3.1-r0.apk"
+    },
+    {
+      "package": "zip",
+      "version": "3.0-r13",
+      "license": "Info-ZIP",
+      "sha256": "7444a01c4db359f432e1a08e908ebb043a402aa9e461be832b254d408489927b",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/zip-3.0-r13.apk"
+    },
+    {
+      "package": "unzip",
+      "version": "6.0-r16",
+      "license": "custom",
+      "sha256": "74ad234c9438f631bb9cbcea5e1027ba4b1f67d0ed34db8edc77079abb3b94d7",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/unzip-6.0-r16.apk"
+    },
+    {
+      "package": "tree-sitter",
+      "version": "0.25.10-r0",
+      "license": "MIT",
+      "sha256": "7bc0370d901d5e3c225e8e09ca87518efbee1731f794b16ea26c436bd18aeb0a",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/tree-sitter-0.25.10-r0.apk"
+    },
+    {
+      "package": "bash",
+      "version": "5.3.3-r1",
+      "license": "GPL-3.0-or-later",
+      "sha256": "5557dc5d3dbf3bb3e64f7aad4cfe535a6bffe4c2c13b81d527ef25dd6c438652",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/bash-5.3.3-r1.apk"
+    },
+    {
+      "package": "coreutils",
+      "version": "9.8-r1",
+      "license": "GPL-3.0-or-later",
+      "sha256": "c62cee029f61df485f8b37eb0d53082b5f3523c8e1f3fe3b87aee184a6e79516",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/coreutils-9.8-r1.apk"
+    },
+    {
+      "package": "coreutils-env",
+      "version": "9.8-r1",
+      "license": "GPL-3.0-or-later",
+      "sha256": "dbb91b2c44ef80905b32c7cb987e949bfcd78a01946f5ad93cd0a763343835de",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/coreutils-env-9.8-r1.apk"
+    },
+    {
+      "package": "coreutils-fmt",
+      "version": "9.8-r1",
+      "license": "GPL-3.0-or-later",
+      "sha256": "504f4118bee40a8c51d9120df0cffbd908c29cdef4b8ce00a33c69936ed5b13c",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/coreutils-fmt-9.8-r1.apk"
+    },
+    {
+      "package": "coreutils-sha512sum",
+      "version": "9.8-r1",
+      "license": "GPL-3.0-or-later",
+      "sha256": "d91ac4e3fe749bec043a4eda40b754e2cb92957342d720f01648fc604e52022f",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/coreutils-sha512sum-9.8-r1.apk"
+    },
+    {
+      "package": "acl-libs",
+      "version": "2.3.2-r1",
+      "license": "LGPL-2.1-or-later AND GPL-2.0-or-later",
+      "sha256": "6b056aaabe34eac2f86e4f4e86a47e6580b8e521e56e39c9ff0e69e44906c9ca",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/acl-libs-2.3.2-r1.apk"
+    },
+    {
+      "package": "libattr",
+      "version": "2.5.2-r2",
+      "license": "LGPL-2.1-or-later",
+      "sha256": "4063382ebe248feb1b1389c07963c253f2b3f668715ee9c3901ab71603617025",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libattr-2.5.2-r2.apk"
+    },
+    {
+      "package": "utmps-libs",
+      "version": "0.1.3.1-r0",
+      "license": "ISC",
+      "sha256": "dbaa260e4328738d51b2ec77fdda9037cdbd67047465de5b2a30dce9a66f8fff",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/utmps-libs-0.1.3.1-r0.apk"
+    },
+    {
+      "package": "skalibs-libs",
+      "version": "2.14.4.0-r0",
+      "license": "ISC",
+      "sha256": "f1c33c73d842c98d99033833eaf681819b0f5b51310a6e286c2eb88b9a88ed97",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/skalibs-libs-2.14.4.0-r0.apk"
+    }
+  ]
+}

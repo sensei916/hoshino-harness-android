@@ -36,8 +36,8 @@ class PhoneTaskService : Service() {
         val controller = PhoneController.of(this)
         promote(controller.state.value)
         scope.launch {
-            combine(controller.display, controller.state) { d, s -> d to s }.distinctUntilChanged().collect { (display, state) ->
-                if (display == null) { stopSelf(); return@collect }
+            combine(controller.pool.displays, controller.state) { d, s -> d.isNotEmpty() to s }.distinctUntilChanged().collect { (display, state) ->
+                if (!display) { stopSelf(); return@collect }
                 runCatching { manager.notify(ID, notification(state)) }
             }
         }
@@ -64,8 +64,8 @@ class PhoneTaskService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val controller = PhoneController.of(this)
         promote(controller.state.value)
-        if (intent?.action == ACTION_STOP) { controller.stop(null, "stopped by user"); controller.release(null) }
-        if (controller.display.value == null) stopSelf()
+        if (intent?.action == ACTION_STOP) { controller.pool.stopAll() }
+        if (controller.pool.displays.value.isEmpty()) stopSelf()
         return START_NOT_STICKY
     }
 

@@ -3,51 +3,17 @@ package app.hoshino.harness.ui.phone
 import app.hoshino.harness.ui.appGlassOnly
 import app.hoshino.harness.ui.appChrome
 import android.view.KeyEvent
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
+import androidx.compose.foundation.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import app.hoshino.harness.ui.components.GroupCard
-import app.hoshino.harness.ui.components.HIcon
-import app.hoshino.harness.ui.components.IconBtn
-import app.hoshino.harness.ui.components.ListRow
-import app.hoshino.harness.ui.components.StatusDot
-import app.hoshino.harness.ui.theme.HoshinoMotion
+import app.hoshino.harness.ui.components.*
 import app.hoshino.harness.ui.theme.HoshinoShapes
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -56,35 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
-import app.hoshino.harness.core.Hoshino
-import app.hoshino.harness.core.ModelRef
-import app.hoshino.harness.core.PhoneModelMode
-import app.hoshino.harness.core.PhoneModelPrefs
-import app.hoshino.harness.phone.AutoTakeoverModel
-import app.hoshino.harness.phone.BallPanelModel
-import app.hoshino.harness.phone.FpsMath
-import app.hoshino.harness.phone.InAppTakeover
-import app.hoshino.harness.phone.OrientationMode
-import app.hoshino.harness.phone.PhoneApps
-import app.hoshino.harness.phone.PhoneCapsule
-import app.hoshino.harness.phone.PhoneController
-import app.hoshino.harness.phone.PhoneDisplayFps
-import app.hoshino.harness.phone.PhoneTaskState
-import app.hoshino.harness.phone.PhoneTakeover
-import app.hoshino.harness.phone.PreviewZoom
-import app.hoshino.harness.ui.chat.PhonePipPrefs
-import app.hoshino.harness.ui.components.BtnStyle
-import app.hoshino.harness.ui.components.EmptyState
-import app.hoshino.harness.ui.components.HButton
-import app.hoshino.harness.ui.components.HDialog
-import app.hoshino.harness.ui.components.HSheet
-import app.hoshino.harness.ui.components.HSlider
-import app.hoshino.harness.ui.components.HSwitch
-import app.hoshino.harness.ui.components.HTextField
-import app.hoshino.harness.ui.components.Hairline
-import app.hoshino.harness.ui.components.PageScaffold
-import app.hoshino.harness.ui.components.Segmented
-import app.hoshino.harness.ui.components.toast
+import app.hoshino.harness.core.*
+import app.hoshino.harness.phone.*
 import app.hoshino.harness.ui.theme.HIcons
 import app.hoshino.harness.ui.theme.HoshinoTheme
 import app.hoshino.harness.workbench.Demonstration
@@ -94,37 +33,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Text for the status line (same wording as the floating ball). */
-internal fun phoneStatusLabel(s: PhoneTaskState, manual: Boolean): String = when (s.status) {
-    PhoneTaskState.Status.Working -> "正在操作 " + (s.app ?: "")
-    PhoneTaskState.Status.NeedsUser -> "需要你处理"
-    PhoneTaskState.Status.WaitingForUser -> "等待你操作"
-    PhoneTaskState.Status.Approval -> "等你同意"
-    PhoneTaskState.Status.TakenOver -> if (manual) "你在操作 · AI 已暂停" else "交给你了"
-    PhoneTaskState.Status.WaitingUnlock -> "等待解锁"
-    PhoneTaskState.Status.Idle -> "空闲"
-}
-
-/**
- * m2.9.3: 「虚拟屏」 page — the agent display inside the app, full size: zoom (pinch, double tap, reset), pan, free
- * operation (tap / long press / swipe / text / back, touch = takeover, 4 s idle = hand back, 「接管」 locks), 横屏 / 竖屏 /
- * 跟随 App, frame rate 5–60, stop the task, current step / recent actions / elapsed time. Without a task the display can
- * be started by hand and an app opened on it. Rendering stops while the app is in the background; the floating ball
- * (single tap = panel, double tap = minimize) keeps working and shares the same frame source.
- */
+/** Full-size in-app screen. Every touch and utterance follows the selected controller. */
 @Composable
-fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
+internal fun VirtualLanePage(controller: PhoneController, lanes: Set<Int>, switchLane: (Int) -> Unit,
+    onBack: () -> Unit, onMcpView: (() -> Unit)?) {
     val context = LocalContext.current
     val c = HoshinoTheme.colors
     val t = HoshinoTheme.type
-    val controller = remember { PhoneController.of(context) }
-    val takeover = remember { InAppTakeover.of(context) }
+    val takeover = remember(controller) { InAppTakeover.forLane(controller) }
     val scope = rememberCoroutineScope()
     val display by controller.display.collectAsState()
     val liveCanvas by app.hoshino.harness.core.McpPreview.liveSource.collectAsState()
     val wakeProgress by app.hoshino.harness.core.McpPreview.waking.collectAsState()
     val pinnedCanvas by app.hoshino.harness.core.McpPreview.pinned.collectAsState()
-    val mcpCanvas = pinnedCanvas ?: liveCanvas
+    val mcpCanvas = (pinnedCanvas ?: liveCanvas).takeIf { controller.laneId == 1 }
     var showMcpCanvas by remember { mutableStateOf(display == null) }
     val state by controller.state.collectAsState()
     val manual by controller.manual.active.collectAsState()
@@ -253,7 +175,7 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
                 val fitW = minOf(maxWidth.value, maxHeight.value * sw / sh)
                 val fitH = fitW * sh / sw
                 VirtualScreenSurface(
-                    display = d, zoom = zoom, onZoom = { zoom = it },
+                    display = d, zoom = zoom, onZoom = { zoom = it }, laneController = controller,
                     modifier = Modifier.size((fitW * screenScale).dp, (fitH * screenScale).dp)
                         .then(if (c.isDark) Modifier else Modifier.shadow(10.dp, HoshinoShapes.screen, clip = false, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.18f)))
                         .takeoverRing(manual != null || handoff != null),
@@ -265,6 +187,10 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
             }
         }
         // 底部：一个主操作（接管 / 交还）+ 一个次操作；接管中次操作换成返回键和输入，两套高度一致，切换只淡入淡出。
+        if (handoff == null && foreground && !viewMode) ScreenVoiceBar(controller, d, lanes, switchLane, stopTask) { op ->
+            screenScale = (when (op) { "+" -> screenScale * 1.25f; "-" -> screenScale * .8f; else -> 1f }).coerceIn(MIN_SCREEN_SCALE, 1f)
+            screenPrefs.edit().putFloat("scale", screenScale).apply()
+        }
         val taking = handoff?.acceptsInput ?: (manual != null)
         VirtualChromeGroup(Modifier.fillMaxWidth().padding(horizontal = 16.dp), HoshinoShapes.pip, verticalInset = 6.dp) {
             Row(
@@ -410,46 +336,6 @@ fun VirtualScreenPage(onBack: () -> Unit, onMcpView: (() -> Unit)? = null) {
             }
             Spacer(Modifier.height(8.dp))
         }
-    }
-}
-
-/**
- * m2.9.3 / m2.25: the chat page's entry while a phone task runs (or the virtual screen exists). m2.25：一整行可点
- * （状态点 + 「虚拟屏 · 状态 · 当前一步」+ 箭头 → 从这一行放大进入虚拟屏页），右侧一个 44dp 图标开关小窗；
- * 不再是「全屏」「小窗 / 收起小窗」两个文字按钮。
- */
-@Composable
-fun PhoneScreenBar(onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val c = HoshinoTheme.colors
-    val t = HoshinoTheme.type
-    val controller = remember { PhoneController.of(context) }
-    val display by controller.display.collectAsState()
-    val state by controller.state.collectAsState()
-    val manual by controller.manual.active.collectAsState()
-    val pip by remember { PhonePipPrefs.open(context) }.collectAsState()
-    if (display == null && state.status == PhoneTaskState.Status.Idle) return
-    var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    val root = androidx.compose.ui.platform.LocalView.current
-    VirtualChromeGroup(
-        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
-            .onGloballyPositioned { bounds = it.boundsInRoot() },
-        HoshinoShapes.small,
-    ) {
-      Row(
-        Modifier.fillMaxWidth()
-            .clip(HoshinoShapes.small)
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "打开虚拟屏") { rememberOriginOf(bounds, root.width.toFloat(), root.height.toFloat()); onOpen() }
-            .heightIn(min = 44.dp).padding(start = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        StatusDot(VirtualScreenChrome.statusColor(c, state.status, manual != null), size = 7.dp)
-        Spacer(Modifier.width(8.dp))
-        Text("虚拟屏 · " + phoneStatusLabel(state, manual != null) + (state.recent.lastOrNull()?.let { " · $it" } ?: ""), style = t.caption, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        HIcon(HIcons.ChevronRight, size = 16.dp, tint = c.text3)
-        if (display != null) IconBtn(if (pip) HIcons.EyeOff else HIcons.Eye, if (pip) "收起小窗" else "显示小窗", { PhonePipPrefs.set(context, !pip) }, tint = c.text2, iconSize = 18.dp)
-        else Spacer(Modifier.width(8.dp))
-      }
     }
 }
 

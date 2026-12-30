@@ -206,6 +206,20 @@ class AgentDisplay(private val shell: IHoshinoPhoneShell, width: Int, height: In
         else runCatching { FrameMath.lumaGrid(bmp.width, bmp.height) { x, y -> bmp.getPixel(x, y) } }.getOrNull()
     }
 
+    /** 81 RGB samples in the original frame, with no bitmap copy and no preview cursor. */
+    internal fun tapPatch(x: Int, y: Int): IntArray? = synchronized(frameLock) {
+        val b = fullFrame ?: return@synchronized null
+        if (!hasFrame || b.isRecycled || x !in 0 until b.width || y !in 0 until b.height) return@synchronized null
+        val stride = maxOf(1, minOf(b.width, b.height) / 180)
+        // Shift the whole sample grid near edges. Clamping each point would count a noisy corner up to 25 times.
+        val left = (x - 4 * stride).coerceIn(0, (b.width - 1 - 8 * stride).coerceAtLeast(0))
+        val top = (y - 4 * stride).coerceIn(0, (b.height - 1 - 8 * stride).coerceAtLeast(0))
+        IntArray(81) { i ->
+            b.getPixel((left + i % 9 * stride).coerceAtMost(b.width - 1),
+                (top + i / 9 * stride).coerceAtMost(b.height - 1))
+        }
+    }
+
     /** Small copy for an immediate preview (capsule opens before the next frame arrives). */
     fun previewNow(): Bitmap? = previewNow(generation)
 

@@ -188,7 +188,13 @@ class PhoneBenchTest {
         }
         val byKind = JSONObject()
         for (k in kinds.distinct()) byKind.put(k, phases(all.filter { it.kind == k }))
-        return out.put("steps_in_plan", plan.size).put("rounds", rounds).put("per_step", phases(all)).put("per_index", perIndex).put("by_kind", byKind)
+        // Export no text or target values from the display, only the phase counter of each tap/navigation.
+        val times = JSONArray()
+        all.forEach { sample ->
+            times.put(JSONObject().put("index", sample.index).put("kind", sample.kind)
+                .put("ok", sample.ok).put("total", sample.ms.getLong("total")))
+        }
+        return out.put("measurements", times).put("steps_in_plan", plan.size).put("rounds", rounds).put("per_step", phases(all)).put("per_index", perIndex).put("by_kind", byKind)
     }
 
     /** Preview frames while somebody watches and the screen moves (frames are only produced on change, capped at PREVIEW_FPS). */

@@ -35,6 +35,18 @@ class GradleTreeTest(unittest.TestCase):
         self.assertNotIn(("androidx.compose.material3", "material3", "1.3.2"), coords)  # constraint
         self.assertFalse(any(c[1] == "core-bridge" for c in coords))
 
+    def test_substitution_tracks_the_delivered_group_and_its_pom(self):
+        coords = gate.parse_gradle_tree(
+            "+--- a:b:1 -> dev.hoshino.platform:activity:1.10.1-hoshino.1 (*)\n"
+            "+--- b:c:2 -> com.google.mlkit:example:3\n")
+        self.assertEqual(coords, {("dev.hoshino.platform", "activity", "1.10.1-hoshino.1"),
+                                  ("com.google.mlkit", "example", "3")})
+        import tempfile
+        with tempfile.TemporaryDirectory() as empty:
+            problems = gate.check_gradle(coords, POLICY, Path(empty))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("com.google.mlkit", problems[0])
+
     def test_denied_groups_fail_without_any_cache(self):
         problems = gate.check_gradle(gate.parse_gradle_tree(TREE), POLICY, None)
         joined = "\n".join(problems)

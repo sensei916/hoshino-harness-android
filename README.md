@@ -1,23 +1,30 @@
 # Hoshino Harness
 
-> **289 测试分支（`0.3.2-m3.6-visible.6`，versionCode 289）** 修复 DeepSeek 类模型在多步手机工具调用中恢复思考时缺少 `reasoning_content` 的 400 错误，补齐 Chat 别名的推理字段回放。保留无审批默认和跨应用虚拟屏操作。详见[289 回传修复说明](docs/reasoning-fix-289.md)与[288 全模型适配说明](docs/all-model-adapt-288.md)。
+让 AI 在安卓手机上帮你操作应用、整理文件、写代码。支持独立虚拟屏、离线中文语音和多任务进度查看。免 Root，无需电脑，支持 Android 10 及以上的 ARM64 设备。
 
-**一部手机就是一台 AI 工作站。** Hoshino 在手机里自带完整的 Linux 与 Agent 内核，AI 能在后台的独立屏幕上替你操作 App，也能直接调用通知、联系人、日历、媒体、系统设置等手机能力。免 root，免电脑，模型和数据都由你自己掌握。
+**[下载 M4.5 正式版 APK（360.3 MB）](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.4.0-m4.5/Hoshino-Harness-0.4.0-m4.5-arm64-v8a.apk)** · [全部发行版](https://github.com/sensei916/hoshino-harness-android/releases/latest) · [图文安装指南](docs/m4.5.md) · [更新日志](CHANGELOG.md)
 
-[![最新版本](https://img.shields.io/github/v/release/sensei916/hoshino-harness-android?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/sensei916/hoshino-harness-android/releases) ![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white) ![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-555) [![MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
+第一次安装，或从 GitHub 旧版升级，请点上面的原版链接。只有已安装独立共存版（包名以 `.m4` 结尾）的用户才需要[共存版更新](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.4.0-m4.5/Hoshino-Harness-0.4.0-m4.5-arm64-v8a-coexist.apk)。升级前请先备份，保留旧应用，打开 APK 点「更新」。
 
-**[下载 0.3.2-m3.4 安装包](https://github.com/sensei916/hoshino-harness-android/releases/latest)** · [使用说明](docs/m3.md) · [稳定性说明](docs/m3.4-stability.md) · [更新日志](CHANGELOG.md)
+## 装好以后，可以这样用
 
----
+| 想做什么 | 第一步 |
+| --- | --- |
+| 让 AI 整理资料 | 配置模型，选好工作区，试着说“把这个文件夹里的文档按主题列成一张表，先别移动文件”。 |
+| 让 AI 在后台操作应用 | 按手机操作向导启用虚拟屏。主屏仍可自用，想接手时打开预览。 |
+| 开口控制屏幕 | 在虚拟屏全屏预览点「语音」，说“向上滑动”。普通话指令在本机识别。[更多指令](docs/m45-phone.md) |
+| 看任务进行到哪一步 | 点聊天顶部的「双核自动」→「交付控制台」→「晨报」。[任务与恢复](docs/m45-missions.md) |
+| 边聊边改作品 | 打开「多窗工作台」，对照源码看 SVG 预览、三维线框或视频波形。[作品检查](docs/m45-craft.md) |
 
-## 为什么是 Hoshino
+<p align="center">
+  <img width="29%" alt="聊天顶部的双核菜单" src="docs/images/m45/02-menu.png">
+  <img width="29%" alt="工作台查看 SVG 和源码" src="docs/images/m45/07-svg.png">
+  <img width="29%" alt="运行环境显示 M4.5 Build 299" src="docs/images/m45/runtime.png">
+</p>
 
-- **真正跑在手机上。** 内核、工具和 MCP 服务器都在 App 自带的 Linux 环境里运行，不需要电脑常开，也不依赖任何中转服务器。
-- **不打扰你用手机。** AI 在一块独立的后台屏幕上工作，声音、焦点互不干扰；你随时可以看画面、接管、再交还。
-- **手机能力全部开放。** 每一项系统能力都是一个 AI 可直接调用的工具，配合审批规则，想放多宽由你决定。
-- **开放与可控。** MIT 开源，自带模型与 API Key，没有遥测；每个安装包都内置对应源码。
+以上为 Build 299 界面测试截图。应用内置 Codex 和 DSH，保留「双核自动」即可开始。聊天需要你自己的模型服务或本地模型，在线服务可能收费。建议按需授权，重要操作保留人工确认。
 
-## 能做什么
+## 更多功能
 
 ### 后台屏幕操作
 - 在独立虚拟屏上打开、点击、输入、滑动，结合读屏、本机 OCR 与截图判断下一步；支持多步批处理与增量观察。
@@ -76,33 +83,11 @@
 - 连接你自己电脑上的 DSH，浏览与管理会话。
 - 手机与电脑通过加密任务文件互派任务，无需第三方托管。
 
-## 下载
+## 安装与构建
 
-当前版本：**0.3.2-m3.4**（versionCode 251，稳定性修订版，以改善非上游原因的报错为主），见 [Releases](https://github.com/sensei916/hoshino-harness-android/releases/latest)。更新内容见 [更新日志](CHANGELOG.md)，稳定性机制见 [docs/m3.4-stability.md](docs/m3.4-stability.md)。
-
-## 安装
-
-1. 在 [Releases](https://github.com/sensei916/hoshino-harness-android/releases) 下载 `arm64-v8a` 安装包，需要 Android 10 及以上。
-2. 首次启动会解压内置环境并启动内核，然后在设置里填入你的模型服务（协议、地址、模型、API Key）。
-3. 升级请直接覆盖安装。官方签名证书 SHA-256：`6189d0fefa988eb5153bbd5557e68c4d06754ff2d482bbf2209f285fae3c4502`。
-
-权限都在用到时才申请：无障碍（读屏与悬浮层）、一次无线调试配对（虚拟屏与系统命令，也可用 Shizuku）、通知使用权（通知与媒体）。root 可选。
-
-## 从源码构建
-
-- JDK 21，Android SDK `platforms;android-37.0`、`build-tools;36.0.0`。
-- 内核包、`jniLibs` 与许可文件不在仓库中，可从安装包取出放入 `app/src/main/assets/` 与 `app/src/main/jniLibs/`；从零构建见 `rootfs/prepare.py`。
-- 出包：
-
-```sh
-export HOSHINO_SIGNING_STORE=<你自己的 keystore>
-./gradlew --no-daemon -x verifyKernelAssets \
-  -x lintVitalAnalyzeArm64Fast -x lintVitalArm64Fast -x lintVitalReportArm64Fast \
-  :app:assembleArm64Fast
-```
-
-- 内核插件位于 `plugins/` 与 `node-host/`（TypeScript），修改后用 `tools/repack-kernel.py` 重新打包。
-- 开发约定见 [AGENTS.md](AGENTS.md)。
+- [安装、升级与常见问题](docs/m4.5.md) · [项目记忆](docs/m45-context.md) · [连接自己的电脑](worker-cli/README.md)
+- 开发者可下载[开发资料包](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.4.0-m4.5/Hoshino-Harness-M4.5-handoff.zip)和同版原版 APK，先核对[文件摘要](https://github.com/sensei916/hoshino-harness-android/releases/download/v0.4.0-m4.5/SHA256SUMS.txt)。在资料包解压目录中，按 `开始接手.md` 使用 `restore-build-inputs.py` 恢复构建资源。
+- 源码归档与 APK 内置副本一致。仓库在此基础上补充公开发行说明、上手指南和截图。自行构建的未签名安装包无法直接覆盖正式版。
 
 ## 许可与致谢
 

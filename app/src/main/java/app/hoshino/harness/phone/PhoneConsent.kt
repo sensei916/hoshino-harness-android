@@ -65,13 +65,14 @@ class PhoneConsent private constructor(private val context: Context) {
     }
 
     /** Local, append-only audit of automatic system changes (no content, no network). Capped at 64 KB. */
-    fun audit(event: String) {
+    fun audit(event: String) { appendAudit(event) }
+
+    @Synchronized fun appendAudit(event: String): Boolean =
         runCatching {
             val f = File(context.filesDir, "phone-audit.log")
             if (f.length() > 64 * 1024) f.writeText(f.readLines().takeLast(200).joinToString("\n") + "\n")
             f.appendText("${System.currentTimeMillis()} ${event.replace('\n', ' ').take(200)}\n")
-        }
-    }
+        }.isSuccess
 
     fun auditLines(max: Int = 50): List<String> = runCatching { File(context.filesDir, "phone-audit.log").readLines().takeLast(max) }.getOrDefault(emptyList())
 

@@ -66,6 +66,10 @@ class AppUpdates private constructor(private val context: Context) {
 
     fun check() {
         if (job?.isActive == true) return
+        if (context.packageName != HoshinoRepo.PACKAGE_NAME) {
+            _state.value = UpdateUi.Failed("此共存版使用独立包名，请从原交付目录获取同签名的共存版更新。")
+            return
+        }
         job = scope.launch {
             _state.value = UpdateUi.Checking
             _state.value = runCatching<UpdateUi> {

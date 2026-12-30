@@ -1,3 +1,4 @@
+import {projectToolSchema} from '@deepseek-ai/dsh-tools';
 import type {} from '../hoshino-squad/index.js';
 import type {} from '../hoshino-workflows/index.js';
 import type {} from '../hoshino-workspace-dav/index.js';
@@ -67,8 +68,8 @@ export async function apply(ctx: Context): Promise<void> {
         const manifest=await readJson(join(root,'self','manifest.json'),{});
         const plugins=(await readdir(join(root,'plugins'),{withFileTypes:true})).filter(e=>e.isDirectory()).map(e=>({id:e.name,enabled:fibers.has(e.name),invalid:invalid.has(e.name)}));
         const summaries=await ctx.skills.list();
-        return {version:'0.2.0-m2',dshVersion:'0.2.2-alpha.2',nodeVersion:process.versions.node,kernel:'ready',manifest,
-          plugins,tools:ctx.tools.schemas() as unknown as Json,skills:summaries as unknown as Json,mcp:[],hooks:[],
+        return {version:ctx.androidBridge.release.info.appVersion,dshVersion:ctx.androidBridge.release.info.dshVersion,runtime:ctx.androidBridge.release.info,nodeVersion:process.versions.node,kernel:'ready',manifest,
+          plugins,tools:ctx.tools.getAll().map(t=>projectToolSchema(t,true)) as unknown as Json,skills:summaries as unknown as Json,mcp:[],hooks:[],
           paths:{self:join(root,'self'),plugins:join(root,'plugins'),skills:join(root,'skills'),workspace:ctx.androidBridge.bootstrap.workspace},
           ...(await ctx.androidBridge.call<Record<string,Json>>('self-status'))};
       }
@@ -134,7 +135,7 @@ export async function apply(ctx: Context): Promise<void> {
       });
       case 'create-skill': return serial(async()=> {
         // skill_save 加固（Mika 5b97ea4）：结构校验 → 内置名保护 → 版本指纹防覆盖 → 写入 → 读回核对一致才回 ok。
-        const toolNames=new Set(ctx.tools.schemas().map(t=>t.name));
+        const toolNames=new Set(ctx.tools.getAll().map(t=>projectToolSchema(t,true)).map(t=>t.name));
         const problem=validateSkill({name:request.name,description:request.description,content:request.content,toolNames});
         if(problem)throw new Error(PROBLEM_TEXT[problem]+' ['+problem+']');
         const id=String(request.name);const skillsRoot=resolve(root,'skills');

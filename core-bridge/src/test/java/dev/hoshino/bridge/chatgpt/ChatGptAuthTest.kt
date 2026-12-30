@@ -1,70 +1,26 @@
 // Portions derived from Mika (https://github.com/wangzan101/mika), Copyright 2026 wangzan101, Apache-2.0. Modified by Hoshino Harness contributors.
 package dev.hoshino.bridge.chatgpt
 
-import dev.hoshino.bridge.oauth.LoopbackCallback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
-import org.junit.Before
 import org.junit.Test
-import java.net.InetAddress
-import java.net.Socket
 import java.net.URLDecoder
-import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
-import java.security.Signature
-import java.security.interfaces.RSAPublicKey
-import java.util.Base64
 
 /** Sign-in with a fake issuer and JWKS (no network): authorize URL, callback, exchange, refresh, revoke, ID token, full flow. */
-class ChatGptAuthTest {
-    private lateinit var server: MockWebServer
-    private lateinit var auth: ChatGptOAuth
-    private val keys: KeyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
-    private var clock = 1_800_000_000_000L
-    private val issuer get() = server.url("/").toString().trimEnd('/')
-
-    @Before fun setUp() {
-        server = MockWebServer().also { it.start() }
-        auth = ChatGptOAuth(OkHttpClient(), issuer, now = { clock })
-    }
-
-    @After fun tearDown() { server.shutdown() }
-
-    private fun b64(b: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(b)
-
-    private fun jwt(claims: String, kid: String = "k1", key: KeyPair = keys, alg: String = "RS256"): String {
-        val head = b64("""{"alg":"$alg","kid":"$kid","typ":"JWT"}""".toByteArray())
-        val body = b64(claims.toByteArray())
-        val sig = Signature.getInstance("SHA256withRSA").run { initSign(key.private); update("$head.$body".toByteArray()); sign() }
-        return "$head.$body.${b64(sig)}"
-    }
-
-    private fun jwks(kid: String = "k1"): MockResponse {
-        val pub = keys.public as RSAPublicKey
-        fun unsigned(b: java.math.BigInteger) = b.toByteArray().let { if (it[0] == 0.toByte()) it.copyOfRange(1, it.size) else it }
-        return MockResponse().setBody("""{"keys":[{"kty":"RSA","kid":"$kid","alg":"RS256","n":"${b64(unsigned(pub.modulus))}","e":"${b64(unsigned(pub.publicExponent))}"}]}""")
-    }
-
-    private fun claims(aud: String = "client-1", nonce: String = "n", exp: Long = clock / 1000 + 3600, iss: String = issuer) =
-        """{"iss":"$iss","aud":"$aud","sub":"user-1","email":"a@b.test","nonce":"$nonce","exp":$exp,"iat":${clock / 1000}}"""
-
-    private fun query(url: String): Map<String, String> = url.toHttpUrl().let { u -> u.queryParameterNames.associateWith { u.queryParameter(it)!! } }
+class ChatGptAuthTest : ChatGptTestIssuer() {
 
     // ---------- authorize URL and PKCE ----------
 
@@ -268,35 +224,6 @@ class ChatGptAuthTest {
         assertFalse(s.toString().contains("\"at\"") || s.toString().contains("rt"))
         assertFalse(s.signedOut().signedIn)
         assertEquals("client-1", s.signedOut().clientId)
-    }
-
-    // ---------- loopback ----------
-
-    @Test fun loopbackBindsLocalhostAndHandlesOneCallback() = runBlocking {
-        LoopbackCallback.open().use { cb ->
-            assertTrue(cb.redirectUri.matches(Regex("""http://127\.0\.0\.1:\d+/auth/callback""")))
-            val client = OkHttpClient()
-            val waiting = async(Dispatchers.IO) { cb.await(10_000, { it["state"] == "s" }) { "<p>ok ${it["code"]}</p>" } }
-            withContext(Dispatchers.IO) {
-                val miss = client.newCall(Request.Builder().url("http://127.0.0.1:${cb.port}/favicon.ico").build()).execute()
-                assertEquals(404, miss.code); miss.close()
-                val stranger = client.newCall(Request.Builder().url("${cb.redirectUri}?code=x&state=other").build()).execute()
-                assertEquals("a callback from another attempt is refused", 400, stranger.code); stranger.close()
-                val hit = client.newCall(Request.Builder().url("${cb.redirectUri}?code=a%20b&state=s").build()).execute()
-                assertEquals(200, hit.code)
-                assertEquals("<p>ok a b</p>", hit.body!!.string())
-            }
-            assertEquals(mapOf("code" to "a b", "state" to "s"), waiting.await())
-            assertTrue(InetAddress.getByName(LoopbackCallback.HOST).isLoopbackAddress)
-        }
-    }
-
-    @Test fun loopbackTimesOutAndClosesThePort() = runBlocking {
-        val cb = LoopbackCallback.open()
-        val port = cb.port
-        assertNull(cb.await(400) { "" })
-        cb.close()
-        assertTrue("closed port no longer accepts", runCatching { Socket("127.0.0.1", port).close() }.isFailure)
     }
 
     // ---------- full sign-in ----------

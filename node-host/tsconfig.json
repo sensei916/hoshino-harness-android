@@ -11,12 +11,24 @@
       "node"
     ],
     "resolveJsonModule": true,
-    "baseUrl": ".",
     "paths": {
-      "fflate": ["node_modules/fflate/esm/index.d.mts"],
-      "yaml": ["node_modules/yaml/dist/index.d.ts"],
+      "js-tiktoken": ["./node_modules/js-tiktoken/dist/index.d.ts"],
+      "marked": ["./node_modules/marked/lib/marked.d.ts"],
+      "postgres": ["./node_modules/postgres/types/index.d.ts"],
+      "fflate": [
+        "./node_modules/fflate/esm/index.d.mts"
+      ],
+      "yaml": [
+        "./node_modules/yaml/dist/index.d.ts"
+      ],
       "@deepseek-ai/*": [
-        "node_modules/@deepseek-ai/*/lib/types/index.d.ts"
+        "./node_modules/@deepseek-ai/*/lib/types/index.d.ts"
+      ],
+      "@deepseek-ai/dsh-llm/types": [
+        "./node_modules/@deepseek-ai/dsh-llm/lib/types/types.d.ts"
+      ],
+      "@earendil-works/pi-ai/utils/*": [
+        "./node_modules/@earendil-works/pi-ai/dist/utils/*.d.ts"
       ]
     }
   },

@@ -37,7 +37,7 @@ class ProotKernelLauncher : KernelLauncher {
             val staging = File(context.filesDir, "alpine-$abi.installing")
             if (!KernelImage.matches(staging, fingerprint)) {
                 RuntimeArchive.removeGenerated(staging, context.filesDir)
-                context.assets.open("kernel/$abi.txz").use { RuntimeArchive.extract(it, "xz", staging) }
+                context.assets.open("kernel/$abi.txz").use { RuntimeArchive.install(it, "xz", staging, fingerprint) }
                 check(KernelImage.complete(staging)) { "解压后的内核缺少启动文件" }
                 File(staging, ".hoshino-runtime").writeText(fingerprint)
             }
@@ -84,7 +84,7 @@ class ProotKernelLauncher : KernelLauncher {
         val args = listOf("$lib/libproot.so", "-0", "--link2symlink", "-r", root.path,
             "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "${workspace.path}:/workspace", "-b", "${workspace.path}:/root/workspace", "-b", "${home.path}:/home/hoshino", "-b", "${hoshino.path}:/root/.hoshino",
             "-b", "${resolv.path}:/etc/resolv.conf",
-            "-w", "/root/workspace", "/usr/bin/env", "HOME=/root", "PATH=/root/.hoshino/tools/python/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "DSH_TELEMETRY_DISABLED=1",
+            "-w", "/root/workspace", "/usr/bin/env", "HOME=/root", "PATH=/usr/bin:/opt/codex/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin:/root/.hoshino/tools/python/bin", "OPENBLAS_NUM_THREADS=1", "PYTHONDONTWRITEBYTECODE=1", "DSH_TELEMETRY_DISABLED=1",
             "LD_PRELOAD=/opt/hoshino/libandroid-compat.so") + proxyEnv.map { (k, v) -> "$k=$v" } + KernelLaunchPlan.guestEnvironment(level, if (preloadReady) cacheKey else null) +
             listOf("/usr/bin/node", "--max-old-space-size=" + KernelRecovery.nodeHeapMiB(totalRam(context))) + KernelNetwork.NODE_NETWORK_FLAGS +
             KernelLaunchPlan.nodeArguments(level, preloadReady) + listOf("/opt/hoshino/node-host/dist/node-host/src/main.js")
@@ -100,6 +100,10 @@ class ProotKernelLauncher : KernelLauncher {
         val child = builder.start(); process = child
         timeline?.mark("spawned", System.currentTimeMillis())
         owner?.invokeOnCompletion { cause -> if(cause is CancellationException)child.destroy() }
+        val releaseInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        bootstrap.put("nativeRelease", JSONObject().put("build", releaseInfo.longVersionCode)
+            .put("version", releaseInfo.versionName).put("packageId", context.packageName)
+            .put("kernelSha256", fingerprint))
         child.outputStream.bufferedWriter().use { it.write(bootstrap.put("workspace", "/root/workspace").put("home", "/home/hoshino").put("selfHome","/root/.hoshino").put("safeMode",context.getSharedPreferences("hoshino-startup",Context.MODE_PRIVATE).getBoolean("safe",false)).put("timeZone",java.util.TimeZone.getDefault().id).toString()); it.newLine() }
         Thread {
             // Arbitrary child output may contain tool data or credentials. Keep only classified diagnostics.

@@ -43,7 +43,7 @@ test('original dsh: a real direct/group UI call produces the same durable identi
  const permit=async(sessionId,tool)=>{const r=await post('/mobile/control',{action:'studio-card-permission',request:{sessionId,tool}});assert.equal(r.status,200);return(await r.json()).allowed;};
  const op=async(action,request)=>{const r=await post('/mobile/control',{action,request});assert.equal(r.status,200,await r.clone().text());return r.json();};
  const settings=async(sid,tier,mode='standard')=>op('session-options',{sessionId:sid,tier,mode,planMode:false});
- const naked=await post('/mobile/control',{action:'studio-card-permission',request:{sessionId:randomUUID(),tool:'audio_master_switch_profile'}},false);assert.equal(naked.status,403);
+ const naked=await post('/mobile/control',{action:'studio-card-permission',request:{sessionId:randomUUID(),tool:'audio_master_switch_profile'}},false);assert.equal(naked.status,401);
  ws=new WebSocket(base.replace('http','ws')+'/api/remote.mux',{headers:{Cookie:cookie}});await once(ws,'open');
  const ends=new Set();ws.on('message',b=>{const row=JSON.parse(b.toString()),ev=row.value?.event;if(!ev)return;const log=logsBySession.get(row.streamId)??[];log.push(ev);logsBySession.set(row.streamId,log);if(ev.type==='turn/end')ends.add(row.streamId);});
  const open=async(group)=>{const {sessionId}=await rpc('session/create',{sessionId:randomUUID(),cwd:workspace});

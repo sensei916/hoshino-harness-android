@@ -20,6 +20,10 @@ object M2Intents {
     val pending = MutableStateFlow<SharedTask?>(null)
 
     suspend fun receive(context: Context, intent: Intent) {
+        if (intent.action==MicroToolWidget.OPEN) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MicroToolWidget.consume(context,intent) }
+            return
+        }
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: intent.getStringExtra("hoshino.prompt").orEmpty()
         val share = intent.action == Intent.ACTION_SEND
         @Suppress("DEPRECATION")

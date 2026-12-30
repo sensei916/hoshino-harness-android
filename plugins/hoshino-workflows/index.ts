@@ -1,4 +1,4 @@
-import {defineTool,type ResolvedToolSet} from '@deepseek-ai/dsh-tools';
+import {defineTool,type ToolStep} from '@deepseek-ai/dsh-tools';
 import type {ToolCallId,UserMessage} from '@deepseek-ai/dsh-llm';
 import type {Agent} from '@deepseek-ai/dsh-agent';
 import type {SessionId} from '@deepseek-ai/dsh-session';
@@ -146,7 +146,7 @@ export function apply(ctx: Context) {
   ctx.effect(()=>()=>jobs.forEach(job=>job.abort()));
   async function runWorkflow(
     workflow: Workflow, input: Args, agent: Agent, signal: AbortSignal, row: Audit,
-    caller?: {outerCallId:ToolCallId; toolSet?:ResolvedToolSet; reportContext:(context:UserMessage)=>void},
+    caller?: {outerCallId:ToolCallId; toolStep?:ToolStep; reportContext:(context:UserMessage)=>void},
   ) {
     persist(row);
     const started = performance.now();
@@ -156,7 +156,7 @@ export function apply(ctx: Context) {
         const callId=randomUUID() as ToolCallId;
         const batch=await stepContext.run({agentId:agent.id,tool,callId,outerCallId:caller?.outerCallId},
           ()=>ctx.tools.execute({
-            agent,signal,toolSet:caller?.toolSet,
+            agent,signal,toolStep:caller?.toolStep,
             calls:[{type:'tool-call',id:callId,name:tool,arguments:JSON.stringify(params)}],
           }));
         signal.throwIfAborted();
@@ -180,7 +180,7 @@ export function apply(ctx: Context) {
   ctx.tools.register(defineTool({
     name:'workflow_capabilities', description:'List tools that can be chained in local workflows. File output references use ${step.artifact.path}; responsive render uses ${step.views.phone.artifact.path} or ${step.views.desktop.artifact.path}. Device battery uses ${step.sample.percent}; local tracker writes use ${step.receipt.trackerId} for readback. An exact enabled app-package lookup offers ${step.selected.package}; use that package for app and expect.app in phone_launch_app to confirm identity. Opening an SMS, email, or calendar draft via phone_intent must be last; a draft handoff is not sent or saved. Existing tool approvals still apply.',
     parameters:{}, output:text, async execute(_args,exec){
-      const registered = ctx.tools.definitions(exec.agent,exec.toolSet).map(def=>def.name);
+      const registered = (exec.toolStep?.declarations ?? ctx.tools.getAll(exec.agent)).map(def=>def.name);
       const available = new Set(registered);
       const groups=Object.fromEntries(Object.entries(capabilityGroups).map(([domain,names])=>[domain,names.filter(n=>available.has(n))]));
       const external=registered.filter(n=>/^(mcp|connector)__/.test(n)&&knownTarget(n));
@@ -217,7 +217,7 @@ export function apply(ctx: Context) {
       if(!workflow) throw Error('找不到这个流程');
       const row:Audit={id:workflow.id,revision:revision(workflow),started:Date.now(),run:randomUUID(),state:'running',steps:[]};
       return JSON.stringify(await runWorkflow(workflow,record(args.input)?args.input:{},exec.agent,exec.signal,row,
-        {outerCallId:exec.rootCallId,toolSet:exec.toolSet,reportContext:context=>exec.deferContext(context)}));
+        {outerCallId:exec.rootCallId,toolStep:exec.toolStep,reportContext:context=>exec.deferContext(context)}));
     },
   }));
 }

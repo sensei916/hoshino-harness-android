@@ -1,5 +1,6 @@
 import {defineTool} from '@deepseek-ai/dsh-tools';
-import {parentAgentOptionsForDelegation} from '@deepseek-ai/dsh-subagent';
+import type {Agent as ParentAgent} from '@deepseek-ai/dsh-agent';
+function parentAgentOptionsForDelegation(agent?: ParentAgent) {return {...agent?.options,...agent?.model.current()};}
 import type {Context} from '../../node-host/src/platform.js';
 import {randomUUID} from 'node:crypto';
 import type {} from '../hoshino-unified/index.js';
@@ -113,7 +114,7 @@ export function apply(ctx:Context){
     childPolicy.set(row.childId,{tier:'read-only',planMode:true});
     try {
     const receipt=await subagents.startActivation({provider:'spawn',label:t.name,childId:row.childId,signal,delivery:'caller',
-     request:{prompt:[{type:'text',text:preface.replace('$NAME',t.name)+'\n\nTask:\n'+t.prompt}],parent,agentOptions:{maxTokens:Math.min(6_000,Number(p?.maxTokens)||6_000),...(effort?{reasoningEffort:effort}:{})},...(maxDepth!==undefined?{maxDepth}:{})}});
+     prompt:[{type:'text',text:preface.replace('$NAME',t.name)+'\n\nTask:\n'+t.prompt}],parent,agentOptions:{maxTokens:Math.min(6_000,Number(p?.maxTokens)||6_000),...(effort?{reasoningEffort:effort}:{})},...(maxDepth!==undefined?{maxDepth}:{})});
     const onAbort=()=>{void Promise.resolve().then(()=>receipt.dispose()).catch(()=>{});};
     if(signal.aborted)onAbort();else signal.addEventListener('abort',onAbort,{once:true});
     try{const r=await receipt.result;return {text:outputText(r?.output),stop:String(r?.stopReason??'')};}

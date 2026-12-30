@@ -30,6 +30,8 @@ class M2Runtime(
     private val silentInstall:suspend(File)->JSONObject,
 ) {
     private val browser = lazy { M35Browser(context) }
+    internal val preview = lazy { app.hoshino.harness.browser.OffscreenCdpHost(context.applicationContext) }
+    fun stopPreviews() { if(preview.isInitialized()) preview.value.stop() }
     val deliveries=MutableStateFlow<List<DeliveredFile>>(emptyList())
     private val vault=ProviderStore(context)
     private val records=File(context.filesDir,"hoshino-deliveries.json")
@@ -86,6 +88,7 @@ class M2Runtime(
     /** 删除会话时一并去掉它的交付文件记录（工作区里的文件本身属于用户，不删）。 */
     suspend fun forgetSessions(ids:Set<String>)=withContext(Dispatchers.IO){
         if (browser.isInitialized()) browser.value.forget(ids)
+        if(preview.isInitialized()) preview.value.forget(ids)
         if(deliveries.value.none{it.sessionId in ids})return@withContext
         deliveries.update{rows->rows.filterNot{it.sessionId in ids}}
         // 用 M2.7 的编码器：保留其余会话记录的 turnId/deliveredAt/callId（文件卡归轮依赖它们）。

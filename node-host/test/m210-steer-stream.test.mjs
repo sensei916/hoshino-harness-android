@@ -54,7 +54,7 @@ test('m2.10 T1 steer withdraw via session/updateQueue; T4 mid-stream disconnect:
     const json = await response.json(); assert.equal(json.result.ok, true, JSON.stringify(json)); return json.result.value;
   };
   const context = async (body, status = 200) => { const r = await fetch(`${base}/mobile/context`, { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); assert.equal(r.status, status, await r.clone().text()); return r.json(); };
-  assert.equal((await fetch(`${base}/mobile/context`, { method: 'POST', body: '{}' })).status, 403, 'context control requires the authenticated cookie');
+  assert.equal((await fetch(`${base}/mobile/context`, { method: 'POST', body: '{}' })).status, 401, 'context control requires the authenticated cookie');
   const socket = new WebSocket(base.replace('http', 'ws') + '/api/remote.mux', { headers: { Cookie: cookie } }); await once(socket, 'open'); t.after(() => socket.terminate());
   const { sessionId } = await rpc('session/create', { cwd: workspace });
   await rpc('session/selectModel', { sessionId, provider: 'ctx', model: 'ctx-model' });

@@ -55,31 +55,31 @@ export function apply(ctx:Context):void {
   });
   audit.parameters.additionalProperties=false;
   ctx.tools.register(audit);
-  tool('phone_apps','List or search apps installed on the phone with their state (frozen, suspended, system, uninstalled-but-restorable, in the auto-freeze list). Use before phone_tweak when unsure of the exact app. Read-only.',
-    {query:{type:'string',description:'Name or package fragment; empty lists all.'},filter:{type:'string',enum:['all','user','system','frozen','suspended','removed','auto_freeze']},limit:{type:'number'}},'apps');
+  tool('phone_apps','只读查应用状态，可按名称、包名片段或状态筛选。操作前先核对应用。',
+    {query:{type:'string',description:'名称或包名片段，可空。'},filter:{type:'string',enum:['all','user','system','frozen','suspended','removed','auto_freeze']},limit:{type:'number'}},'apps');
 
-  tool('phone_device_status','Read battery, storage, memory, display, connectivity and Android system-channel status.',
+  tool('phone_device_status','查看电池、存储、内存、显示、连接与系统通道。',
     {},'status');
 
-  tool('phone_tweak','Manage apps: freeze, unfreeze, suspend, stop, set background limits, change permission, or manage auto-freeze. Restorable batches save a local snapshot. Critical packages are protected. Use phone_apps to resolve names.',
-    {action:{type:'string',enum:[...APP_ACTIONS],required:true},apps:{type:'array',items:{type:'string'},description:'App names (微信, 抖音) or package names; not needed for freeze_auto_list.'},permission:{type:'string',enum:[...PERMISSIONS]}},'app');
+  tool('phone_tweak','管理应用、冻结、后台与权限。先用 phone_apps 查名。关键包受保护，可恢复的批次保存本地快照。',
+    {action:{type:'string',enum:[...APP_ACTIONS],required:true},apps:{type:'array',items:{type:'string'},description:'应用名或包名，列清单时可空。'},permission:{type:'string',enum:[...PERMISSIONS]}},'app');
 
-  tool('phone_package_control','Read/set selected AppOps or Doze exemption, restore last app batch, or open the system share sheet for an APK backup.',
+  tool('phone_package_control','查看或设置 AppOps/Doze，恢复上批操作或打开 APK 备份分享页。',
     {action:{type:'string',enum:['app_op','doze','restore','backup'],required:true},
       package:{type:'string'},access:{type:'string',enum:['clipboard_read','location_background','notifications','activity_recognition','body_sensors','run_background']},
       value:{type:'string',enum:['allow','ignore','deny','foreground','default']}},'package_control');
 
-  tool('phone_tweak_destructive','Irreversible app operations, each asked to the user separately: clear_data (wipes all of an app\'s data, logins and chats) or uninstall (for the current user; system apps restorable with phone_tweak reinstall). Only when the user explicitly asked.',
+  tool('phone_tweak_destructive','仅限用户明确要求，逐个按策略处理。clear_data 清除登录、聊天等全部数据，uninstall 卸载当前用户的应用，系统应用可用 phone_tweak reinstall 恢复。',
     {action:{type:'string',enum:[...DESTRUCTIVE_ACTIONS],required:true},apps},'app_destructive');
 
-  tool('phone_setting','Set an Android setting. Switches use on/off; DND off/priority/alarms/silence; dark_mode on/off/auto; brightness and volume percent; timeout seconds; animation multiplier; refresh_rate Hz or reset. Density (160–640) and size (WIDTHxHEIGHT) revert after 15 seconds unless confirmed on the phone.',
+  tool('phone_setting','开关 on/off，DND off/priority/alarms/silence，dark_mode on/off/auto，亮度音量用百分比，超时秒，动画倍数，刷新率 Hz/reset。密度160–640或分辨率 WIDTHxHEIGHT，如未在手机确认，15秒后回退。',
     {setting:{type:'string',enum:[...SETTINGS],required:true},value:{type:'string'}},'setting');
 
-  tool('phone_firewall','List or save local app firewall rules. The user enables VPN on the device.',
+  tool('phone_firewall','查看或保存本机防火墙规则，VPN 须用户在手机启用。',
     {action:{type:'string',enum:['list','save'],required:true},package:{type:'string'},wifi:{type:'boolean'},mobile:{type:'boolean'},dark:{type:'boolean'}},'firewall');
-  tool('phone_tuning_profile','Apply or restore display settings. Compile a selected app with ART.',
+  tool('phone_tuning_profile','应用或恢复显示配置，ART 编译指定应用。',
     {action:{type:'string',enum:['list','apply','restore','compile'],required:true},profile:{type:'string'},package:{type:'string'}},'tuning_profile');
-  tool('phone_component_control','Inspect or change an installed app component. Preview the target before changing it; restore uses its saved state.',
+  tool('phone_component_control','先预览组件，再更改，可恢复原状态。',
     {action:{type:'string',enum:['list','inspect','enable','disable','default','restore'],required:true},
       package:{type:'string'},component:{type:'string'},offset:{type:'integer'}},'component_control');
 
@@ -89,11 +89,11 @@ export function apply(ctx:Context):void {
     output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
     execute:kcall(op) as any,
   }));
-  ktool('phone_app_note_get','App knowledge base (self-learned). BEFORE operating an app on the phone, call this with the app name to read what worked and what failed last time (shortcuts, exact button names, login/captcha pitfalls) and follow it instead of exploring. Empty app lists apps that have notes. Read-only.',
+  ktool('phone_app_note_get','操作前按应用名只读查阅已验证的路径、按钮和注意事项，优先复用。空名称列出有记录的应用。',
     {app:{type:'string'}},'app_notes_get');
-  ktool('phone_app_note_save','After finishing or failing a task in an app, save ONE short reusable lesson (<=300 chars) for next time: kind howto (a path that worked, e.g. "搜索框在首页顶部，点后输入直接回车") or pitfall (what failed / what to avoid). Do not store personal data, passwords or message content.',
+  ktool('phone_app_note_save','完成或失败后只记一条可复用路径 howto 或教训 pitfall，最多300字。严禁个人信息、口令和消息内容。',
     {app:{type:'string',required:true},kind:{type:'string',enum:['howto','pitfall'],required:true},text:{type:'string',required:true}},'app_notes_save');
-  ktool('phone_app_note_forget','Delete notes of an app: those containing `match`, or all of the app\'s notes if match is empty. Use when a note is outdated or the user asks to forget.',
+  ktool('phone_app_note_forget','按用户要求或清理过时笔记。删除应用下含 match 的记录，留空删除该应用全部笔记。',
     {app:{type:'string',required:true},match:{type:'string'}},'app_notes_forget');
 
   const ncall=(op:string)=>async(args:Data,exec:any)=>out(await ctx.androidBridge.call('notifications',{...args,op,sessionId:exec.agent?.id??''},exec.signal));
@@ -102,11 +102,11 @@ export function apply(ctx:Context):void {
     output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
     execute:ncall(op) as any,
   }));
-  ntool('phone_notifications','Read the phone\'s current notifications (read-only). Returns key, app, title, text, age_min, action button names, can_reply, and a detected verification `code` if any. Use app / query to narrow. include_ongoing=true also shows persistent ones (music, downloads). First call may say permission missing: then call phone_notification_act op=grant.',
+  ntool('phone_notifications','只读查询通知及可用操作。按 app/query 筛选，include_ongoing 含常驻通知。缺权限时用 phone_notification_act 的 grant。',
     {app:{type:'string'},query:{type:'string'},include_ongoing:{type:'boolean'},limit:{type:'number'}},'list');
   ctx.tools.register(defineTool({
     name:'phone_notification_act',
-    description:'Use keys from phone_notifications. Dismiss targets a key, an app, or all dismissible notifications. Action uses the button title. Reply sends a real message; require a user request.',
+    description:'先查通知取 key。按键名操作，可单条、按应用或全部清除。回复会真发消息，仅限用户明确要求。',
     parameters:{op:{type:'string',enum:['grant','status','dismiss','open','action','reply'],required:true},key:{type:'string'},app:{type:'string'},title:{type:'string'},text:{type:'string'}} as any,
     output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
     execute:(async(args:Data,exec:any)=>out(await ctx.androidBridge.call('notifications',{sessionId:exec.agent?.id??'',...args},exec.signal))) as any,
@@ -114,7 +114,7 @@ export function apply(ctx:Context):void {
 
   ctx.tools.register(defineTool({
     name:'phone_intent',
-    description:'Android actions. Dial opens the dialer. SMS, email and calendar open drafts. Use HH:MM for alarms and seconds or minutes for timers.',
+    description:'打开拨号或短信、邮件、日历草稿。闹钟 HH:MM，计时器秒或分钟。',
     parameters:{op:{type:'string',enum:['open_url','dial','sms','email','map','navigate','alarm','timer','calendar_event','share','settings','list_settings','app_info','camera','copy','intent'],required:true},
       url:{type:'string'},number:{type:'string'},to:{type:'string'},subject:{type:'string'},text:{type:'string'},query:{type:'string'},destination:{type:'string'},time:{type:'string'},label:{type:'string'},
       seconds:{type:'number'},minutes:{type:'number'},title:{type:'string'},start_ms:{type:'number'},end_ms:{type:'number'},location:{type:'string'},description:{type:'string'},page:{type:'string'},
@@ -124,7 +124,7 @@ export function apply(ctx:Context):void {
   }));
   ctx.tools.register(defineTool({
     name:'phone_data',
-    description:'Read contacts, calls, SMS, calendar or app usage. Add contacts or primary-calendar events. Status checks permissions; grant uses wireless debugging. Timestamps are epoch milliseconds.',
+    description:'读取联系人、通话、短信、日历或使用情况。可新增联系人和主日历事件。status 查权限，grant 经无线调试授权。时间用 Unix 毫秒。',
     parameters:{op:{type:'string',enum:['contacts','contact_add','calls','sms','calendar','calendar_add','status','grant','usage'],required:true},
       query:{type:'string'},name:{type:'string'},number:{type:'string'},type:{type:'string'},box:{type:'string'},address:{type:'string'},code:{type:'boolean'},
       since_ms:{type:'number'},from_ms:{type:'number'},to_ms:{type:'number'},limit:{type:'number'},days:{type:'number'},title:{type:'string'},start_ms:{type:'number'},end_ms:{type:'number'},
@@ -134,7 +134,7 @@ export function apply(ctx:Context):void {
   }));
   ctx.tools.register(defineTool({
     name:'phone_media',
-    description:'Control media on the phone. now_playing/sessions read any app\'s current track (needs notification access). play/pause/toggle/next/prev/stop/seek (position_ms or delta_ms)/volume_app (percent) act on the playing session or on package. torch on/off, vibrate (ms or pattern, max 5s total), speak reads text aloud with the local TTS engine.',
+    description:'需通知权限。按当前会话或包名查询、控制播放。seek 用 position_ms/delta_ms，volume_app 用百分比。torch 开关，vibrate 用 ms 或 pattern 共≤5秒，speak 本地朗读。',
     parameters:{op:{type:'string',enum:['now_playing','sessions','play','pause','toggle','next','prev','stop','seek','volume_app','torch','vibrate','speak'],required:true},
       package:{type:'string'},position_ms:{type:'number'},delta_ms:{type:'number'},percent:{type:'number'},on:{type:'boolean'},ms:{type:'number'},pattern:{type:'array',items:{type:'number'}},text:{type:'string'}} as any,
     output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
@@ -142,7 +142,7 @@ export function apply(ctx:Context):void {
   }));
   ctx.tools.register(defineTool({
     name:'phone_location',
-    description:'Where the phone is and what its sensors say. locate = fresh GPS/network fix (falls back to last known) with accuracy and address; geocode (address) and reverse (lat, lon) use the system Geocoder; distance gives straight-line meters and bearing from the current position (or lat/lon) to to_lat/to_lon; sensor reads one value of light, pressure, proximity, steps, temperature, humidity, accelerometer, gyroscope, magnetic or heading (compass); sensors lists them; status shows permissions; grant asks for all via wireless debugging. Missing permissions are granted automatically when possible.',
+    description:'locate 取 GPS/网络定位、精度和地址，失败回退末次。geocode 用地址，reverse 用经纬度。distance 返回当前位置或 lat/lon 到 to_lat/to_lon 的直线米数和方位。先用 sensors 列传感器，再用 sensor 读单值。status 查权限，grant 经无线调试。',
     parameters:{op:{type:'string',enum:['status','locate','geocode','reverse','distance','sensors','sensor','grant'],required:true},
       address:{type:'string'},lat:{type:'number'},lon:{type:'number'},to_lat:{type:'number'},to_lon:{type:'number'},sensor:{type:'string'},timeout_ms:{type:'number'}} as any,
     output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},

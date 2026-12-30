@@ -44,10 +44,13 @@ class InAppTakeover private constructor(private val controller: PhoneController,
     private fun refusal() = if (PhoneTakeover.of(controller.appContext).pending.value != null) "AI 正在请你处理一步，用对话里的按钮" else "虚拟屏还没打开"
 
     /** A finger went down on the picture. True = the touch may be injected (a takeover is active). */
-    fun touchDown(): Boolean {
+    fun touchDown(): Boolean = inputDown(false)
+    fun voiceDown(): Boolean = inputDown(true)
+
+    private fun inputDown(voice: Boolean): Boolean {
         PhoneTakeover.of(controller.appContext).pending.value?.let { return it.acceptsInput }
         val now = clock()
-        if (model.touchDown(now) == AutoTakeoverModel.Action.Begin && !controller.beginManualTakeover()) {
+        if ((if (voice) model.voiceDown(now) else model.touchDown(now)) == AutoTakeoverModel.Action.Begin && !controller.beginManualTakeover()) {
             model.beginFailed(); _notice.value = refusal(); _mode.value = model.mode; return false
         }
         autoJob?.cancel(); autoJob = null
@@ -118,6 +121,9 @@ class InAppTakeover private constructor(private val controller: PhoneController,
     }
 
     companion object {
+        private val perDisplay = mutableMapOf<PhoneController, InAppTakeover>()
+        fun forLane(c: PhoneController): InAppTakeover = if (c.laneId == 1) of(c.appContext)
+            else synchronized(perDisplay) { perDisplay.getOrPut(c) { InAppTakeover(c) } }
         @Volatile private var instance: InAppTakeover? = null
         fun of(context: Context): InAppTakeover = instance ?: synchronized(this) { instance ?: InAppTakeover(PhoneController.of(context)).also { instance = it } }
     }

@@ -18,6 +18,8 @@ class AndroidCallbackServer(scope: CoroutineScope, private val onDiagnostic: (St
     private val server = ServerSocket(0, 32, InetAddress.getByName("127.0.0.1"))
     val port: Int get() = server.localPort
     val token: String = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+    private val uds = runCatching { UdsBridgeServer(scope, token, redact, handler) }.getOrNull()
+    val udsName: String? get() = uds?.name
     init {
         scope.launch(Dispatchers.IO) {
             while (!server.isClosed) {
@@ -54,7 +56,7 @@ class AndroidCallbackServer(scope: CoroutineScope, private val onDiagnostic: (St
             }
         }
     }
-    override fun close() { server.close() }
+    override fun close() { uds?.close(); server.close() }
 
     companion object {
         const val MAX_ERROR_CHARS = 2000

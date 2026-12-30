@@ -15,12 +15,12 @@ const INDEX = {
   metadata: {categories: {tools: {title: {zh: '工具'}}, ui: {title: {zh: '界面'}}}, sortKeys: {'github-stars': {title: {zh: '星数'}, order: 'desc'}}},
   plugins: [
     {name: 'dsh-a', title: {zh: '甲'}, description: {zh: '★ 1,234 │ 第一个'}, metadata: {category: 'tools', sortKeys: {'github-stars': 5}}, versions: [{version: '1.0.0', publishTimestamp: 100, source: {type: 'npm'}, engines: {dsh: '>=0.2.0-0'}}]},
-    {name: 'dsh-b', metadata: {category: 'tools', sortKeys: {'github-stars': 50}}, versions: [{version: '2.0.0', publishTimestamp: 300, source: {type: 'npm', registry: 'https://registry.npmjs.org/'}, engines: {dsh: '>=0.2.2-rc.1'}}]},
+    {name: 'dsh-b', metadata: {category: 'tools', sortKeys: {'github-stars': 50}}, versions: [{version: '2.0.0', publishTimestamp: 300, source: {type: 'npm', registry: 'https://registry.npmjs.org/'}, engines: {dsh: '>=0.4.0-rc.2'}}]},
     {name: 'dsh-theme-x', metadata: {category: 'ui'}, versions: [{version: '0.1.0', publishTimestamp: 200, source: {type: 'npm'}}]},
     {name: 'dsh-git', versions: [{version: '0.3.0', source: {type: 'git', url: 'https://github.com/o/r', commit: 'a'.repeat(40), path: 'pkg'}}]},
     {name: 'bad-git', versions: [{version: '1.0.0', source: {type: 'git', url: 'http://x/y', commit: 'nope'}}]},
     {name: 'dsh-a', versions: [{version: '9.9.9', source: {type: 'npm'}}]},
-    {name: 'dsh-c', versions: [{version: '3.0.0', publishTimestamp: 50, source: {type: 'npm'}, engines: {dsh: '>=0.2.3-alpha.2'}}]},
+    {name: 'dsh-c', versions: [{version: '3.0.0', publishTimestamp: 50, source: {type: 'npm'}, engines: {dsh: '>=0.4.1-alpha.2'}}]},
   ],
 };
 
@@ -28,12 +28,12 @@ test('parse: compatibility, recommended, web-only, cleaned description, invalid 
   const idx = await parse('https://example.com/index.json', INDEX);
   assert.equal(idx.title, '测试索引');
   assert.deepEqual(idx.plugins.map(p => p.name), ['dsh-a', 'dsh-b', 'dsh-theme-x', 'dsh-git', 'dsh-c']);
-  assert.equal(idx.plugins[4].recommended, undefined, '>=0.2.3-alpha.2 is a later patch line → incompatible');
+  assert.equal(idx.plugins[4].recommended, undefined, '>=0.4.1-alpha.2 is a later patch line → incompatible');
   const a = idx.plugins[0];
   assert.equal(a.description, '第一个');
   assert.equal(a.recommended.version, '1.0.0');
   const b = idx.plugins[1];
-  assert.equal(b.recommended.version, '2.0.0', '>=0.2.2-rc.1 is on the same 0.2.2 prerelease line as 0.2.2-alpha.2 → loose');
+  assert.equal(b.recommended.version, '2.0.0', '>=0.4.0-rc.2 is on the same M4 prerelease line → loose');
   assert.equal(b.recommended.loose, true);
   assert.equal(a.recommended.loose, false);
   assert.equal(b.latest.version, '2.0.0');
@@ -153,7 +153,7 @@ test('sources: builtins can be hidden and restored, custom sources kept; agent i
   assert.equal(q.hiddenWeb, 1);
   assert.deepEqual(q.plugins.map(p => p.name), ['dsh-b', 'dsh-a', 'dsh-git', 'dsh-c']);
   assert.equal(q.plugins[0].compatible, true); assert.equal(q.plugins[0].looseCompat, true); assert.equal(q.plugins[0].requires, null);
-  assert.equal(q.plugins[3].compatible, false); assert.equal(q.plugins[3].requires, '>=0.2.3-alpha.2');
+  assert.equal(q.plugins[3].compatible, false); assert.equal(q.plugins[3].requires, '>=0.4.1-alpha.2');
   const resolved = await marketInvoke({}, config, 'resolve', {url: 'https://example.org/idx.json', name: 'dsh-git'}, hooks);
   assert.deepEqual(resolved.git, {url: 'https://github.com/o/r', commit: 'a'.repeat(40), path: 'pkg'});
   assert.equal((await marketInvoke({}, config, 'resolve', {url: 'https://example.org/idx.json', name: 'dsh-b'}, hooks)).version, '2.0.0', 'loose-compatible resolves without force');

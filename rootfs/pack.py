@@ -155,3 +155,25 @@ def pack(source, abi, target, baseline, refresh=False, add_dependencies=False):
     (ROOT/'docs'/('m1-size-'+abi+'.json')).write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report))
     return report
+
+
+def compress_pair(raw, target, benchmark):
+    """Both archives must expand to exactly the same tar byte stream."""
+    from concurrent.futures import ThreadPoolExecutor
+    import tempfile,os
+    def encode(path,flags):
+        path.parent.mkdir(exist_ok=True,parents=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as out:
+            tmp=pathlib.Path(out.name)
+            try:
+                subprocess.run(flags+[str(raw)],stdout=out,check=True)
+                out.flush();os.fsync(out.fileno())
+            except BaseException:
+                tmp.unlink(missing_ok=True)
+                raise
+        return tmp
+    with ThreadPoolExecutor(2) as pool:
+        main=pool.submit(encode,target,['xz','-c','-T4','-4'])
+        bench=pool.submit(encode,benchmark,['gzip','-n','-c','-5'])
+        xz,gz=main.result(),bench.result()
+    xz.replace(target);gz.replace(benchmark)

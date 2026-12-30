@@ -20,7 +20,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = 'opt/hoshino/node-host/dist'
 SELF_DOCS = frozenset('generated-self-root/self/' + name for name in (
-    'BRIDGE.md', 'DIY.md', 'PATHS.md', 'PLUGINS.md', 'SELF.md', 'TOOLS.md', 'UI.md', 'manifest.json'))
+    'BRIDGE.md', 'DIY.md', 'PATHS.md', 'PLUGINS.md', 'SELF.md', 'TOOLS.md', 'UI.md', 'manifest.json', 'runtime.json'))
 
 
 def collect(dist, whole=False, with_self=False):
@@ -78,8 +78,8 @@ def rewrite(source, output, compiled, *, whole=False):
             ti = tarfile.TarInfo(name)
             data = compiled[name]
             ti.size = len(data)
-            ti.mode, ti.uid, ti.gid = template.mode, template.uid, template.gid
-            ti.uname, ti.gname, ti.mtime = template.uname, template.gname, int(time.time())
+            ti.mode, ti.uid, ti.gid = (0o755 if name.endswith('/hoshino-token-diet/cli.js') else 0o644), template.uid, template.gid
+            ti.uname, ti.gname, ti.mtime = template.uname, template.gname, int(os.getenv("SOURCE_DATE_EPOCH", "0"))
             out.addfile(ti, io.BytesIO(data))
             changed.append(name)
     return changed
@@ -87,7 +87,7 @@ def rewrite(source, output, compiled, *, whole=False):
 
 def fresh_build(out):
     host = ROOT / 'node-host'
-    subprocess.run(['node', str(host / 'node_modules/typescript/bin/tsc'), '--project', str(host / 'tsconfig.json'),
+    subprocess.run(['node', str(host / 'node_modules/typescript-native/bin/tsc'), '--project', str(host / 'tsconfig.json'),
                     '--outDir', str(out), '--strict', '--noEmitOnError'], cwd=host, check=True)
     subprocess.run(['node', str(ROOT / 'tools/generate-self.mjs')], cwd=host,
                    env={**os.environ, 'HOSHINO_BUILD_DIST': str(out)}, check=True)
@@ -118,9 +118,10 @@ def main():
         with raw.open('rb') as source:
             digest = hashlib.file_digest(source, 'sha256').hexdigest()
         compressed = folder / 'runtime.txz'
-        with raw.open('rb') as source, lzma.open(compressed, 'wb', preset=6) as target:
-            while chunk := source.read(1024 * 1024):
-                target.write(chunk)
+        import sys
+        sys.path.insert(0,str(ROOT/'rootfs'))
+        from pack import compress_pair
+        compress_pair(raw,compressed,ROOT/'.research/runtime'/f'{args.abi}.tgz')
         metadata = json.loads(manifest.read_text())
         metadata[args.abi] = digest
         ready_manifest = folder / 'manifest.json'

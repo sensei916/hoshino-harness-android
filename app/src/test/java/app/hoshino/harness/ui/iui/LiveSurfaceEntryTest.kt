@@ -9,6 +9,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import app.hoshino.harness.core.*
 import app.hoshino.harness.preview.PreviewApplication
+import app.hoshino.harness.core.MicroToolWidget
 import app.hoshino.harness.ui.theme.HoshinoTheme
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -29,6 +30,21 @@ class LiveSurfaceEntryTest {
     private val call="c1"
     private fun render(spec:JSONObject)=LiveSurfaceStore.handle(ui.activity,JSONObject().put("op","render").put("sessionId",session).put("turn",1).put("seq",3).put("callId",call).put("spec",spec))
     private fun pins()=LiveSurfaceStore.pins(ui.activity).filter{it.sessionId==session}
+    @Test fun homeWidgetResolvesLocalPinnedCardAndRevokesOnRemoval() {
+        render(makeCard("action_checklist"))
+        assertTrue(LiveSurfaceStore.pin(ui.activity,session,call,true))
+        val key=pins().single()
+        val launch=MicroToolWidget.openIntent(ui.activity,key)
+        assertFalse(launch.toUri(0).contains(session))
+        assertTrue(MicroToolWidget.consume(ui.activity,launch))
+        assertEquals(key,MicroToolWidget.requested.value?.key)
+        assertFalse(MicroToolWidget.consume(ui.activity,launch))
+        assertTrue(LiveSurfaceStore.pin(ui.activity,session,call,false))
+        MicroToolWidget.consume(ui.activity,MicroToolWidget.openIntent(ui.activity,key))
+        assertNull(MicroToolWidget.requested.value?.key)
+        MicroToolWidget.requested.value=null
+        assertNull(MicroToolWidget.resolve(ui.activity,"../foreign"))
+    }
     @Test fun validatedToolCardRendersAndChecklistAndPinAreDurable(){
         val spec=makeCard("action_checklist")
         val ack=render(spec);assertTrue(ack.getBoolean("rendered"));assertEquals(call,ack.getString("callId"))

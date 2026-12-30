@@ -119,6 +119,13 @@ test('a transient delegation hint is exactly separated from the durable Response
   const { splitVolatileSystemHint } = await import('../dist/plugins/hoshino-stability/unified.js');
   const hint = 'Start independent delegations with `fork_agent` or `subagent` together in one assistant message and continue useful work while they run. When only waiting for their results remains, end your turn instead of sleeping or polling; the next result starts a new turn.';
   const durable = 'First stable paragraph.\n\nSecond stable paragraph.';
+  for (const limit of [1, 8, 12]) {
+    const current = hint.replace(' When only', ` The concurrency limit of all the subagents is ${limit}. When only`)
+      + ' Collect the subagent results required to complete the task before giving the user a final answer.';
+    assert.deepEqual(splitVolatileSystemHint(durable + '\n\n' + current), { durable, hint: current });
+    const similar = current + ' Keep this custom instruction.';
+    assert.deepEqual(splitVolatileSystemHint(similar), { durable: similar });
+  }
   assert.deepEqual(splitVolatileSystemHint(durable), { durable });
   assert.deepEqual(splitVolatileSystemHint('First stable paragraph.\n\n' + hint + '\n\nSecond stable paragraph.'), { durable, hint });
 });

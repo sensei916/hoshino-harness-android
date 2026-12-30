@@ -1,3 +1,4 @@
+import {wireText} from './wire-text.mjs';
 // m2.9 regression: phone_* tools must be in the session tool list the model receives, in the standard mode,
 // the Agent/auto modes, and under a user preset saved by an older app (allow-list without phone_* or with [] tools).
 // Only the chat mode stays tool-less. Boots the real dsh kernel with a mock LLM and reads the tools it sends.
@@ -40,8 +41,8 @@ for await (const line of createInterface({input:process.stdin})) {
 }`);
   const mock = createMockLlm({toolFor: body => {
     const ready = body.tools?.some(tool => tool.function?.name === 'm3_workflow_run');
-    const prompt = body.messages?.some(row => typeof row.content === 'string' && row.content.includes('m3-test-workflow'));
-    const dual = body.messages?.some(row => typeof row.content === 'string' && row.content === '操作手机 m3-test-dual');
+    const prompt = body.messages?.some(row => row.role==='user' && wireText(row).includes('m3-test-workflow'));
+    const dual = body.messages?.some(row => row.role==='user' && wireText(row) === '操作手机 m3-test-dual');
     if (dual) return {name:'phone_do_steps',args:{goal:'dual fixture goal'}};
     return ready && prompt ? {name:'m3_workflow_run',args:{id:'from-test'}} : undefined;
   }, replyFor: body => {

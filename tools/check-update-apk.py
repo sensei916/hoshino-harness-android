@@ -13,7 +13,8 @@ from zipfile import BadZipFile, ZipFile
 
 APP_ID = 'dev.hoshino.app'
 ABIS = ('arm64-v8a', 'x86_64')
-MAX_TAR = 512 * 1024**2
+SUPPORTED_IDS = {APP_ID, APP_ID + '.m4'}
+MAX_TAR = 2 * 1024**3
 
 
 @dataclass(frozen=True)
@@ -36,7 +37,7 @@ def runtime_digests(archive, member):
         while chunk := tar.read(1024 * 1024):
             total += len(chunk)
             if total > MAX_TAR:
-                raise ValueError('Runtime exceeds 512 MiB uncompressed')
+                raise ValueError('Runtime exceeds 2 GiB uncompressed')
             tar_digest.update(chunk)
     if not total:
         raise ValueError('Empty runtime archive')
@@ -48,15 +49,15 @@ def inspect(path, build_tools, abi):
         return subprocess.check_output([build_tools / program, *argv, path], text=True,
                                        stderr=subprocess.STDOUT, timeout=60)
     verified = run('apksigner', 'verify', '--print-certs')
-    signers = tuple(sorted(re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})$',
-                                      verified, re.M | re.I)))
+    signers = tuple(sorted(set(re.findall(r'^(?:Signer #\d+|V(?:[12]|3(?:\.[012])?) Signer(?: #\d+)?:) certificate SHA-256 digest: ([a-fA-F0-9]{64})$',
+                                      verified, re.M | re.I))))
     if not signers:
         raise ValueError('APK signature verified but signer fingerprints were not reported')
     badging = run('aapt2', 'dump', 'badging')
     package = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']*)'", badging, re.M)
     if not package:
         raise ValueError('Could not read package/version metadata')
-    if package[1] != APP_ID:
+    if package[1] not in SUPPORTED_IDS:
         raise ValueError(f'Unexpected application ID: {package[1]}')
     with ZipFile(path) as archive:
         runtime = f'assets/kernel/{abi}.txz'
@@ -97,6 +98,17 @@ def violations(baseline, candidate):
     return problems
 
 
+def find_build_tools(sdk):
+    if not sdk:
+        return None
+    directory = Path(sdk) / "build-tools"
+    if not directory.is_dir():
+        return None
+    versions = [p for p in directory.iterdir() if re.fullmatch(r"\d+\.\d+\.\d+", p.name)
+                and (p / "aapt2").is_file() and (p / "apksigner").is_file()]
+    return max(versions, default=None, key=lambda p: tuple(map(int, p.name.split("."))))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('baseline', type=Path)
@@ -104,7 +116,7 @@ def main():
     parser.add_argument('--abi', choices=ABIS, default=ABIS[0])
     sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
     parser.add_argument('--build-tools', type=Path,
-                        default=Path(sdk) / 'build-tools/36.0.0' if sdk else None)
+                        default=find_build_tools(sdk))
     args = parser.parse_args()
     if args.build_tools is None:
         parser.error('specify --build-tools or set ANDROID_HOME')

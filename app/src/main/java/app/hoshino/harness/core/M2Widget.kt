@@ -13,6 +13,8 @@ import android.widget.RemoteViews
 import app.hoshino.harness.MainActivity
 import app.hoshino.harness.R
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -76,7 +78,7 @@ class M2Widget : AppWidgetProvider() {
                 val running = client.sessions.map { rows -> rows.count { it.running && !it.archived } }.distinctUntilChanged()
                 combine(running, client.connection, M2Notifications.approvalChanges) { _, _, _ -> Unit }
                     .conflate()
-                    .collect { refresh(app) }
+                    .collect { withContext(Dispatchers.Main.immediate) { refresh(app) } }
             }
         }
 
@@ -139,14 +141,15 @@ class M2Widget : AppWidgetProvider() {
                 guarded -> R.string.m2_widget_open
                 else -> R.string.m2_widget_new
             }
-            rv.setTextViewText(R.id.m2_widget_status, status)
-            rv.setTextViewText(R.id.m2_widget_new, context.getString(primaryLabel))
-            rv.setOnClickPendingIntent(R.id.m2_widget_new, first?.review ?: open(context, id, newTask = !guarded))
             // Never grant even a single approval here. Multiple pending requests look identical on a
             // redacted surface, so don't even offer a one-tap denial in that state.
             val deny = if (!guarded && !smallWidth && !largeText) items?.singleOrNull()?.deny else null
             rv.setViewVisibility(R.id.m2_widget_deny, if (deny == null) View.GONE else View.VISIBLE)
             rv.setOnClickPendingIntent(R.id.m2_widget_deny, deny)
+            // Replace capabilities before publishing the new state to a re-used launcher view.
+            rv.setOnClickPendingIntent(R.id.m2_widget_new, first?.review ?: open(context, id, newTask = !guarded))
+            rv.setTextViewText(R.id.m2_widget_new, context.getString(primaryLabel))
+            rv.setTextViewText(R.id.m2_widget_status, status)
             return rv
         }
 

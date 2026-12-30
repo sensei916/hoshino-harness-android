@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星野 · 本地合并与校验</title>
+<style>
+:root{color-scheme:dark;--mint:#99f6dc;--line:#253c46;--sub:#adc0c6;font:16px/1.6 system-ui,"Noto Sans CJK SC","PingFang SC",sans-serif}
+*{box-sizing:border-box}body{margin:0;color:#f3f9fb;background:radial-gradient(ellipse at 22% 0,#103437 0,transparent 58%),#080f16;min-height:100svh}
+main{max-width:690px;margin:auto;padding:clamp(20px,5vw,45px) 20px 32px}
+header,.spread,.entry,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{color:var(--mint);font-size:14px;letter-spacing:.095em;font-weight:700}header span+span{color:var(--sub);font-weight:400;letter-spacing:.03em}
+h1{font-size:clamp(30px,6vw,42px);line-height:1.2;margin:34px 0 8px;letter-spacing:-.025em}
+p{margin:8px 0 18px;color:var(--sub)}section{border:1px solid var(--line);border-radius:26px;background:#101b25dc;padding:clamp(16px,4vw,24px);box-shadow:0 18px 60px #0003}
+.file{overflow-wrap:anywhere;line-height:1.26;font-size:clamp(18px,3.9vw,23px);margin:10px 0 20px}
+b,em,a{font-style:normal;color:var(--mint)}em{font-size:14px}small,.muted{color:var(--sub);font-size:14px}
+.entry{border-top:1px solid var(--line);padding:11px 0}.entry strong{font-size:15px;font-weight:600}
+.number{font-variant-numeric:tabular-nums;text-align:right}.entry .number{color:var(--sub);margin-left:auto;margin-right:8px;font:14px/1.3 ui-monospace,monospace}
+.state{font-size:13px;color:var(--sub)}.ok{color:var(--mint)}.fail{color:#ffbda0}
+progress{display:block;width:100%;height:8px;border-radius:16px;overflow:hidden;appearance:none;background:var(--line);margin:15px 0 8px}
+progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress-value{background:var(--mint)}
+.actions{flex-wrap:wrap;margin:18px 0 10px}button,a{flex:1;min-width:124px;border:none;cursor:pointer;text-decoration:none;border-radius:16px;
+ font:600 16px/1.4 inherit;padding:14px 9px;text-align:center;background:var(--mint);color:#092326;font:inherit;font-weight:650}
+button.secondary{color:#d9e5eb;background:#21333f}button:disabled{opacity:.65;cursor:wait}button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:4px}
+[hidden]{display:none!important}code{font-size:13px;overflow-wrap:anywhere;font-family:ui-monospace,monospace;white-space:pre-wrap;word-break:break-all}
+#status{font-size:14px;margin-bottom:0;min-height:22px}.foot{font-size:14px;padding:18px 3px 0;color:var(--sub)}
+details{border-top:1px solid var(--line);padding-top:12px;margin:14px 0}summary{cursor:pointer;color:#d3e3e9}
+pre{white-space:pre-wrap;word-break:break-all;user-select:all}details:last-child{margin-bottom:0}
+@media(max-width:375px){main{padding:16px 12px}.entry .number{margin-right:0;font-size:13px}header{font-size:12px}}
+</style></head>
+<body><main>
+<header><span>✦　HOSHINO</span><span>本地工具　·　离线可用</span></header>
+<h1>把分卷合成完整文件</h1>
+<p>下载同一目录下的所有编号分卷，在这里一起选中。顺序可以打乱，原文件会保留。</p>
+<section id="card">
+<div class="spread"><em id="count"></em><small class="number" id="bytes"></small></div>
+<h2 class="file" id="title"></h2>
+<div id="list"></div>
+<progress id="progress" max="1" value="0"></progress>
+<div class="spread"><small id="step">等待选择</small><small class="number" id="pc">0%</small></div>
+<div class="actions">
+<input id="files" type="file" multiple hidden>
+<button id="choose" type="button">选择分卷</button>
+<a id="save" download hidden>保存完整文件</a>
+</div>
+<p id="status" aria-live="polite">仅在本机校验，无需登录，不会上传文件。</p>
+</section>
+<div class="foot"><b>完整文件的 SHA-256</b><br><code id="digest"></code>
+<details><summary>也可以在电脑上用命令合并</summary>
+<p>先把编号分卷放在同一个空目录，在目录里打开终端。合并完成后，对照上面的 SHA-256。</p>
+<strong>macOS / Linux</strong><pre id="shell"></pre><strong>Windows 命令提示符</strong><pre id="cmd"></pre>
+</details>
+<details><summary>为何要先下载这个网页？</summary>
+<p>云盘预览会限制网页读取本地文件。请下载此网页文件，在 Chrome 或 Edge 中打开。若手机文件选择器不支持多选，可逐个添加。合并过程需要足够的本地可用空间。</p>
+</details>
+<details><summary>校验组件与许可</summary><pre>__LICENSE__</pre></details>
+</div></main>
+<script>__HASH_LIBRARY__</script>
+<script>
+'use strict';
+const manifest=__VOLUMES__;
+const parts=manifest.parts,$=id=>document.getElementById(id);
+const fmt=n=>(n/1048576).toFixed(2)+' MiB';
+const progress=$('progress'),choose=$('choose'),save=$('save'),files=$('files');
+$('title').textContent=manifest.file;$('digest').textContent=manifest.sha256;
+$('bytes').textContent=fmt(manifest.bytes);$('count').textContent=parts.length+' 个分卷';
+const shell=parts.map(p=>'"'+p.file+'"').join(' ');
+$('shell').textContent='cat '+shell+' > "'+manifest.file+'"\nshasum -a 256 "'+manifest.file+'"';
+$('cmd').textContent='copy /b '+parts.map(p=>'"'+p.file+'"').join('+')+' "'+manifest.file+'"\ncertutil -hashfile "'+manifest.file+'" SHA256';
+save.download=manifest.file;
+const pending=new Map();let busy=false,url;
+const states=parts.map(part=>{
+ const row=document.createElement('div');row.className='entry';
+ const label=document.createElement('strong');label.textContent='分卷 '+part.file.slice(-3);
+ const size=document.createElement('span');size.className='number';size.textContent=fmt(part.bytes);
+ const s=document.createElement('span');s.className='state';s.textContent='待添加';
+ row.append(label,size,s);$('list').appendChild(row);return s;
+});
+const note=(text,level='')=>{const node=$('status');node.className=level;node.textContent=text};
+function update(total,label){
+  progress.value=total/manifest.bytes;$('step').textContent=label;
+  $('pc').textContent=Math.floor(progress.value*100)+'%';
+}
+function resetDownload(){
+ if(url)URL.revokeObjectURL(url);url=undefined;save.hidden=true;save.removeAttribute('href');
+ choose.className='';choose.textContent='选择分卷';
+}
+async function join(input){
+ if(busy||!input.length)return;
+ busy=true;resetDownload();choose.disabled=true;
+ try{
+  const added=new Set();
+  for(const file of input){
+   const match=/\.(\d{3})(?: \(\d+\))?(?:\.bin)?$/i.exec(file.name);
+   if(!match)continue;
+   const i=Number(match[1])-1,part=parts[i];
+   if(!part||!file.name.startsWith(manifest.file))continue;
+   if(added.has(i))throw Error('重复选择了分卷 '+match[1]+'，请选一个版本。');
+   if(file.size!==part.bytes)throw Error('分卷 '+match[1]+' 大小不符，请重新下载这一卷。');
+   pending.set(i,file);added.add(i);states[i].className='state';states[i].textContent='已添加';
+  }
+  if(!added.size)throw Error('请选择上方文件对应的编号分卷。');
+  update(0,'已添加 '+pending.size+' / '+parts.length);
+  if(pending.size!==parts.length){note('还差 '+(parts.length-pending.size)+' 卷，可以继续添加。');return;}
+  if(!window.WebAssembly||!window.hashwasm)throw Error('浏览器不支持本地校验，请换用 Chrome 或 Edge。');
+  const whole=await hashwasm.createSHA256(),piece=await hashwasm.createSHA256();whole.init();
+  let bytes=0;const chunks=[];
+  note('正在校验每个分卷和完整文件，请保持网页打开。');
+  for(let i=0;i<parts.length;i++){
+   const file=pending.get(i),p=parts[i];piece.init();
+   const name='分卷 '+p.file.slice(-3);
+   for(let k=0;k<file.size;k+=2**21){
+    const buf=new Uint8Array(await file.slice(k,k+2**21).arrayBuffer());
+    whole.update(buf);piece.update(buf);bytes+=buf.length;update(bytes,'正在校验'+name);
+   }
+   if(piece.digest()!==p.sha256){
+    pending.delete(i);states[i].className='state fail';states[i].textContent='校验失败';
+    update(0,'文件不完整');throw Error(name+' 内容不符，请只重新选择这一卷。');
+   }
+   states[i].className='state ok';states[i].textContent='校验通过';chunks.push(file);
+  }
+  if(whole.digest()!==manifest.sha256||bytes!==manifest.bytes)throw Error('完整文件校验失败。');
+  const type=manifest.file.endsWith('.mp4')?'video/mp4':manifest.file.endsWith('.apk')?'application/vnd.android.package-archive':'application/zip';
+  const result=new Blob(chunks,{type});if(result.size!==bytes)throw Error('合并失败，请检查可用空间。');
+  url=URL.createObjectURL(result);save.href=url;save.hidden=false;choose.className='secondary';
+  choose.textContent='重新选择';update(bytes,'已合并');note('分卷及整件 SHA-256 均一致。现在可以保存。','ok');
+ }catch(e){note(e.message,'fail');}finally{choose.disabled=false;busy=false;}
+}
+files.onchange=()=>{join(Array.from(files.files));files.value=''};
+choose.onclick=()=>files.click();
+window.addEventListener('dragover',e=>e.preventDefault());
+window.addEventListener('drop',e=>{e.preventDefault();join(Array.from(e.dataTransfer.files));});
+window.addEventListener('pagehide',()=>{if(url)URL.revokeObjectURL(url)});
+</script></body></html>

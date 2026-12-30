@@ -1,0 +1,16 @@
+--- a/okhttp3/internal/platform/AndroidPlatform.kt
++++ b/okhttp3/internal/platform/AndroidPlatform.kt
+@@ -48 +48 @@
+-      DeferredSocketAdapter(AndroidSocketAdapter.playProviderFactory),
++      // Hoshino: use the platform and the remaining open source adapters.
+--- a/okhttp3/internal/platform/Android10Platform.kt
++++ b/okhttp3/internal/platform/Android10Platform.kt
+@@ -39 +39 @@
+-      DeferredSocketAdapter(AndroidSocketAdapter.playProviderFactory),
++      // Hoshino: use the platform and the remaining open source adapters.
+--- a/okhttp3/internal/platform/android/AndroidSocketAdapter.kt
++++ b/okhttp3/internal/platform/android/AndroidSocketAdapter.kt
+@@ -95,2 +95 @@
+-    val playProviderFactory: DeferredSocketAdapter.Factory =
+-      factory("com.google.android.gms.org.conscrypt")
++    // Hoshino: no optional Play provider.

@@ -1,0 +1,25 @@
+import type {Action,Snapshot,Request,Size} from '../hoshino-browser-cdp/axtree.js';
+import type {Bounds,Scene} from '../hoshino-browser-cdp/craft-probe.js';
+import type {StudioRuntime} from '../hoshino-unified/studio.js';
+import type {meshTask} from '../hoshino-studio-3d/mesh-qa.js';
+import type {qaGrid} from '../hoshino-studio-media/qa-grid.js';
+
+export type Kind='vector'|'web'|'document'|'model'|'video'|'image'|'api'|'code'|'phone'|'android';
+export type Issue={code:string;severity:'P0'|'P1';part?:string;box?:Bounds;view?:number;at?:number;detail?:number|string};
+export type Plan={kind:Kind;checklist:string[];animate?:boolean;interactive?:boolean;linked?:boolean;audio?:boolean;citations?:boolean};
+export type Recipe={path:string;kind?:Kind;actions?:Action[];expect?:string;animate?:boolean;interactive?:boolean;
+  linked?:boolean;links?:string[][];budget?:number;audio?:boolean;citations?:boolean};
+export type Browser={dispatch:(req:Request)=>Promise<Snapshot>};
+export type Dependencies={rt:StudioRuntime;browser:Browser;mesh?:typeof meshTask;media?:typeof qaGrid;
+  ledger?:(sid:string)=>{proof?:Record<string,{ok:boolean}|undefined>;domains:Record<string,readonly string[]>}};
+export type Evidence={path:string;sha256:string;bytes:number};
+export type Metrics={fill:number;contrast:number;mean:number;detail:number};
+export type Delta={pixels:number;ratio:number;lumaShift:number;flash:boolean};
+export type WebFrame=Evidence&{at:number;requested:number;captured:number;metrics:Metrics;scene:Scene;delta?:Delta};
+export type View=Size&{touch:boolean;engine:string;fitted?:boolean;faults?:string[];overflow:number;covered:string[];frames:WebFrame[];
+  interaction?:boolean;after?:Evidence;animation?:boolean;before?:string;revision?:string};
+export type Audit={path:string;sha256:string;kind:Kind;pass:boolean;score:number;issues:Issue[];views?:View[];
+  sheet?:Evidence;details?:Record<string,unknown>;report?:Evidence};
+export type Run={sid:string;root:string;out:string;signal?:AbortSignal;artRoot?:string};
+export type Format={html:string;document?:{tables:number;diagrams:number;links:number;remote:number;
+  local:string[];headings:number[];issues:Issue[]}};

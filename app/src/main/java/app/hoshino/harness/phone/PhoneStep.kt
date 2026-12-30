@@ -2,8 +2,11 @@ package app.hoshino.harness.phone
 
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 enum class StepKind { tap, long_press, type, clear, scroll, swipe, back, key, open_app, wait }
+
+enum class TapRoute { Node, Point, Gesture, Hold }
 
 /**
  * Wait condition checked by code after a step (no model round-trip while the app is loading):
@@ -49,6 +52,9 @@ data class PhoneStep(
     /** open_app only (A-5): force-stop first so the app starts from its first page (helper decides if that is safe). */
     val cold: Boolean = false,
     val resourceId: String? = null,
+    /** Only chosen by the local runner after a silent miss. Never read from tool arguments. */
+    internal val retry: TapRoute? = null,
+    internal val atlas: AtlasLaunch? = null,
 ) {
     fun userSummary(): String = when (kind) {
         StepKind.tap -> "正在点按"
@@ -81,7 +87,7 @@ data class PhoneStep(
         fun parse(o: JSONObject): PhoneStep {
             val action = o.optString("action").ifBlank { o.optString("kind") }
             val kind = runCatching { StepKind.valueOf(action) }.getOrElse { throw IllegalArgumentException("unknown action '$action'") }
-            fun int(k: String) = if (o.has(k) && !o.isNull(k)) o.optDouble(k).takeIf { !it.isNaN() }?.toInt()?.coerceIn(0, 999) else null
+            fun int(k: String) = o.optDouble(k).takeIf { it.isFinite() }?.coerceIn(0.0, 999.0)?.roundToInt()
             fun str(k: String) = o.optString(k).takeIf { o.has(k) && !o.isNull(k) && it.isNotEmpty() }
             val step = PhoneStep(
                 kind = kind, ref = str("ref"), target = str("target"), x = int("x"), y = int("y"), x2 = int("x2"), y2 = int("y2"),

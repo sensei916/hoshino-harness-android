@@ -5,7 +5,7 @@ import { tierHiddenTools } from '../android-policy/tier.js';
  * hide them: before m2.9 a preset saved by the m2.8.1 app (or an edited built-in) silently removed every phone_* tool.
  * Only the chat mode stays tool-less.
  */
-export const ALWAYS_ALLOWED_PREFIXES:readonly string[]=['phone_'];
+export const ALWAYS_ALLOWED_PREFIXES:readonly string[]=['phone_','macro_','live_screen_','hybrid_locate','app_atlas_query'];
 
 /**
  * The mode's effective allow-list, or undefined for "every tool". The app used to write `"tools": []` for any preset
@@ -48,6 +48,19 @@ export function sessionToolDeny(all:readonly string[],modeTools:unknown,tier:str
 export const BUILTIN_TOOL_MARKERS:Readonly<Record<string,string>>={
   'android-phone':'phone_launch_app','android-shizuku':'system_shell','android-ui':'app_screenshot','android-device-info':'get_device_info','hoshino-m2':'self_doctor','android-tweaks':'phone_tweak','hoshino-mcp':'mcp_servers','hoshino-reasoning':'reasoning_level',
   'hoshino-workflows':'m3_workflows',
+  'hoshino-studio-3d':'model3d_build',
+  'hoshino-studio-media':'media_probe',
+  'hoshino-browser-cdp':'browser_verify',
+  'hoshino-backend-debug':'service_launch',
+  'hoshino-mesh':'compute_mesh',
+  'hoshino-overnight-director':'mission_start',
+  'hoshino-hive-mesh':'hive_status',
+  'hoshino-net-lab':'netlab_status',
+  'hoshino-db-studio':'db_schema',
+  'hoshino-patch-engine':'ast_edit',
+  'hoshino-craft-loop':'craft_audit',
+  'hoshino-memory-local':'local_memory_search',
+  'hoshino-token-diet':'artifact_log_read','hoshino-code-intel':'codegraph_query',
 };
 export function inactiveBuiltinPlugins(registered:readonly string[]):Array<{plugin:string;missingTool:string}>{
   const names=new Set(registered);

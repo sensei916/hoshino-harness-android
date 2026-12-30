@@ -59,6 +59,8 @@ import org.json.JSONObject
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LocalTriggersScreen(onBack: () -> Unit, onOpenSession: (String) -> Unit) {
+    var macroPage by remember { mutableStateOf(false) }
+    if (macroPage) { MacroStudioScreen { macroPage=false };return }
     val context = LocalContext.current
     val store = remember(context) { LocalTriggers.of(context) }
     val providers by Hoshino.client.providers.collectAsState()
@@ -91,6 +93,9 @@ internal fun LocalTriggersScreen(onBack: () -> Unit, onOpenSession: (String) -> 
             "事件触发后会在独立会话提交预设任务。需要批准的操作停下来等你。系统休眠时，电量和网络状态可能延后检查。",
             style = t.caption, color = c.text2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
         )
+        GroupCard {
+            ListRow("虚拟屏宏",subtitle="本机动作、断言和分支  ·  导入与导出",onClick={ macroPage=true })
+        }
         if (rules.isEmpty()) EmptyState("还没有触发器", subtitle = "例如连上 Wi-Fi 后，提醒我整理工作区。", icon = HIcons.Clock)
         else GroupCard {
             rules.forEachIndexed { index, rule ->

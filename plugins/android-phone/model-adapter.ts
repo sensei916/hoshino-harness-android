@@ -9,7 +9,7 @@ import {parseStepScript} from './steps.js';
 const rule = 'For direct virtual-screen work, a reply may consist only of a fenced `phone` code block. Use observe, or 1–20 lines of action and optional JSON arguments: open_app {"app":"..."}, tap {"ref":"e1"}, scroll {"direction":"down"}, back. Prefer short batches with expect conditions to cut round-trips. Wait for the returned observations. Use ordinary text for all other replies.';
 const readText = (blocks: readonly {type:string;text?:string}[]) => blocks.map(item => item.type==='text' ? item.text??'' : '').join('');
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'hoshino-phone-adapter': {kind:'hoshino-phone-adapter';form:'notice';summary:string};
   }
@@ -45,7 +45,9 @@ export function registerTextPhoneAdapter(ctx: Context) {
     }
     return next();
   });
-  ctx.on('agent/request-error',async ({agent,turn,failure,signal},next)=>{
+  ctx.on('agent/request-finish',async ({agent,turn,reason,signal},next)=>{
+    if(reason.kind!=='error')return next();
+    const failure=reason.failure;
     const options=ctx.mobilePolicy.options.get(agent.id);
     if(signal.aborted||fallback.has(agent)||options?.phoneAdapter!=='auto'||options.mode==='chat'||options.planMode||
         !/(?:tool|function).*(?:unsupported|not supported|unavailable)|does not support tools/i.test(String(failure.message??''))) return next();

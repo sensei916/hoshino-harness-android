@@ -6,6 +6,7 @@
 // 所以 m2.8 合进 phone_* 工具后金样会出现差异，PR 里一目了然。
 // 更新金样：UPDATE_PROMPT_GOLDEN=1 node --test test/prompt-surface.test.mjs（改了提示词或工具的 PR 要附上金样 diff 与大小变化）。
 import {test} from 'node:test';
+import {currentIdentity} from '../dist/node-host/src/runtime-identity.js';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
@@ -22,7 +23,7 @@ const goldenDir = join(here, 'prompt-surface');
 const update = process.env.UPDATE_PROMPT_GOLDEN === '1';
 
 /** 工具按名字分组（与 core-bridge HoshinoCapabilities / ToolKinds 的口径一致）。 */
-export const PHONE_TOOL = /^(phone_|get_device_info$|app_screenshot$|clipboard_|share_(text|file)$|system_shell$)/;
+export const PHONE_TOOL = /^(phone_|macro_|live_screen_|get_device_info$|app_screenshot$|clipboard_|share_(text|file)$|system_shell$)/;
 export const WEB_TOOL = /^web_/;
 
 export const CONFIGS = [
@@ -142,6 +143,7 @@ test('EV3 prompt surface golden for four tool configurations (original dsh, mock
       await new Promise(r => setTimeout(r, 100));
     }
     const request = mock.requests[before].body;
+    assert.ok(request.messages.some(m => m.role==='system' && JSON.stringify(m.content).includes(currentIdentity().statement)),config.id);
     results[config.id] = {config: {id: config.id, mode: config.mode, label: config.label}, ...normalize(surface(request, user), root)};
   }
 
@@ -175,4 +177,24 @@ test('EV3 prompt surface golden for four tool configurations (original dsh, mock
     assert.ok(budget, `no token budget for ${id} in budgets.json`);
     assert.ok(r.size.estimatedTokens <= budget.estimatedTokens, `${id}: ${r.size.estimatedTokens} estimated tokens > budget ${budget.estimatedTokens}`);
   }
+  // Exercise an actual projected DSH request after all four baseline comparisons.
+  const {sessionId}=await rpc('session/create',{cwd:workspace});
+  await control({sessionId,tier:'workspace-write',mode:'chat',planMode:false});
+  await rpc('session/selectModel',{sessionId,provider:'mock',model:'mock-model'});
+  const pin='请保留文件中的原始中文句号';
+  const saved=await fetch(base+'/mobile/control',{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json'},
+    body:JSON.stringify({action:'m4',request:{sessionId,op:'preferences',pin,trim:true}})});
+  assert.equal(saved.status,200);
+  assert.equal((await saved.json()).pin,pin);
+  const line='请简短问好。';
+  await rpc('session/prompt',{sessionId,requestId:crypto.randomUUID(),mode:'queue',content:[{type:'text',text:line}]});
+  for(const end=Date.now()+30000;!mock.requests.some(r=>JSON.stringify(r.body.messages).includes(line));){
+    if(Date.now()>end)throw Error('The pinned DSH request never reached the adapter');
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  const request=mock.requests.find(r=>JSON.stringify(r.body.messages).includes(line));
+  const wire=JSON.stringify(request.body.messages);
+  assert.equal(wire.split(pin).length,2,'only one pin per round, even across frozen option reroutes');
+  assert.equal(wire.split(line).length,2);
+  assert.ok(!JSON.stringify(results).includes(pin),'preferences must stay session-local');
 });

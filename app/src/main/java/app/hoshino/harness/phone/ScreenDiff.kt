@@ -85,7 +85,8 @@ object ScreenDiff {
     fun compute(prev: ScreenSnapshot?, cur: ScreenSnapshot): ScreenDelta {
         val a = prev?.let { ScreenCompressor.essential(it.elements) }.orEmpty()
         val b = ScreenCompressor.essential(cur.elements)
-        if (prev == null || prev.packageName != cur.packageName) return ScreenDelta(b, a, emptyList(), 0, true)
+        if (prev == null || prev.packageName != cur.packageName || prev.width != cur.width || prev.height != cur.height)
+            return ScreenDelta(b, a, emptyList(), 0, true)
         val before = a.associateBy { it.ref }
         val after = b.associateBy { it.ref }
         val added = b.filter { it.ref !in before }
@@ -109,7 +110,10 @@ object ScreenDiff {
     }
 
     fun differs(a: UiElement, b: UiElement, sx: Int = 0, sy: Int = 0): Boolean =
-        a.name != b.name || a.checked != b.checked || a.focused != b.focused || a.enabled != b.enabled || a.selected != b.selected || moved(a, b, sx, sy)
+        a.name != b.name || a.checked != b.checked || a.focused != b.focused || a.enabled != b.enabled ||
+            a.selected != b.selected || a.clickable != b.clickable || a.longClickable != b.longClickable ||
+            a.editable != b.editable || a.windowId != b.windowId || a.exactResourceId != b.exactResourceId ||
+            moved(a, b, sx, sy)
 
     /** Moved on its own: neither still in place nor moved together with the scrolled content. */
     fun moved(a: UiElement, b: UiElement, sx: Int, sy: Int): Boolean {
@@ -124,7 +128,8 @@ object ScreenDiff {
      */
     fun render(prev: ScreenSnapshot?, cur: ScreenSnapshot, delta: ScreenDelta = compute(prev, cur)): String {
         if (delta.full) return ScreenCompressor.render(cur)
-        if (delta.empty) return "screen ${cur.packageName ?: "unknown"} unchanged (${delta.unchanged} items, refs still valid)"
+        if (delta.empty && cur.keyboardShown == prev?.keyboardShown)
+            return "screen ${cur.packageName ?: "unknown"} unchanged (${delta.unchanged} items, refs still valid)"
         val head = "screen ${cur.packageName ?: "unknown"} update: +${delta.added.size} -${delta.removed.size} ~${delta.changed.size}, ${delta.unchanged} unchanged (refs still valid)" +
             (if (delta.shiftX != 0 || delta.shiftY != 0) " · scrolled content shifted by ${delta.shiftX},${delta.shiftY}" else "") +
             (if (cur.keyboardShown != prev?.keyboardShown) if (cur.keyboardShown) " · keyboard shown" else " · keyboard hidden" else "")

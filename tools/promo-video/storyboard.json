@@ -1,0 +1,217 @@
+{
+  "version": "0.4.0-m4.0",
+  "length": 96,
+  "fps": 60,
+  "chapters": [
+    {
+      "start": 0,
+      "end": 5,
+      "title": "开场",
+      "line": "手机上的工程，卡在哪一步？",
+      "shots": [
+        {
+          "start": 0,
+          "end": 2.4,
+          "subtitle": "代码改好了，谁来验收？",
+          "voice": "代码改好了，谁来验收？",
+          "key": "patch"
+        },
+        {
+          "start": 2.4,
+          "end": 5,
+          "subtitle": "次数用完，还得从头说一遍？",
+          "voice": "次数用完，还得从头说一遍？",
+          "key": "quota-stop"
+        }
+      ]
+    },
+    {
+      "start": 5,
+      "end": 15,
+      "title": "双核协作",
+      "line": "把两个引擎装进安卓",
+      "shots": [
+        {
+          "start": 5,
+          "end": 8.1,
+          "subtitle": "这是星野的安卓工作台。",
+          "voice": "这是星野的安卓工作台。",
+          "key": "intro"
+        },
+        {
+          "start": 8.1,
+          "end": 11.5,
+          "subtitle": "DeepSeek Harness 和 Codex",
+          "voice": "Deepseek Harness 和 Codex，",
+          "key": "cores"
+        },
+        {
+          "start": 11.5,
+          "end": 15,
+          "subtitle": "都装进了同一个安卓安装包。",
+          "voice": "都装进了同一个安卓安装包。",
+          "key": "dashboard"
+        }
+      ]
+    },
+    {
+      "start": 15,
+      "end": 33,
+      "title": "同一场对话",
+      "line": "写代码和操作手机，接着做",
+      "shots": [
+        {
+          "start": 15,
+          "end": 19.6,
+          "subtitle": "选好模型，常用的配置自动写好。",
+          "voice": "选好模型，常用的配置自动写好。",
+          "key": "core-select"
+        },
+        {
+          "start": 19.6,
+          "end": 24,
+          "subtitle": "一句话改代码，再让手机跑一遍。",
+          "voice": "一句话改代码，再让手机跑一遍。",
+          "key": "call"
+        },
+        {
+          "start": 24,
+          "end": 28.5,
+          "subtitle": "选了无审批，常规操作就不再逐条打断。",
+          "voice": "选了无审批，常规操作就不再逐条打断。",
+          "key": "phone"
+        },
+        {
+          "start": 28.5,
+          "end": 33,
+          "subtitle": "重复的步骤，录成一段本地宏。",
+          "voice": "重复的步骤，录成一段本地宏。",
+          "key": "macro"
+        }
+      ]
+    },
+    {
+      "start": 33,
+      "end": 53,
+      "title": "四个工坊",
+      "line": "从三维模型到成片",
+      "shots": [
+        {
+          "start": 33,
+          "end": 38,
+          "subtitle": "看这只陀螺，转一圈，再检查四个角度。",
+          "voice": "看这只陀螺，转一圈，再检查四个角度。",
+          "key": "turntable"
+        },
+        {
+          "start": 38,
+          "end": 43,
+          "subtitle": "剪完视频，抽出九帧，看看哪里不对。",
+          "voice": "剪完视频，抽出九帧，看看哪里不对。",
+          "key": "frames"
+        },
+        {
+          "start": 43,
+          "end": 48,
+          "subtitle": "网页切换三种尺寸，按钮能不能点，现场试。",
+          "voice": "网页切换三种尺寸，按钮能不能点，现场试。",
+          "key": "browser"
+        },
+        {
+          "start": 48,
+          "end": 53,
+          "subtitle": "后端也跑一遍，留下每次请求的结果。",
+          "voice": "后端也跑一遍，留下每次请求的结果。",
+          "key": "backend"
+        }
+      ]
+    },
+    {
+      "start": 53,
+      "end": 72,
+      "title": "交付验收",
+      "line": "让每项结论都有实测记录",
+      "shots": [
+        {
+          "start": 53,
+          "end": 57.6,
+          "subtitle": "把修改前后叠起来，拖一下就能比。",
+          "voice": "把修改前后叠起来，拖一下就能比。",
+          "key": "diff"
+        },
+        {
+          "start": 57.6,
+          "end": 62.2,
+          "subtitle": "八类任务分别验收，缺了证据，就留着待验。",
+          "voice": "八类任务分别验收，缺了证据，就留着待验。",
+          "key": "gate"
+        },
+        {
+          "start": 62.2,
+          "end": 66.8,
+          "subtitle": "遇到限额，自动尝试你配好的备用账号。",
+          "voice": "遇到限额，自动尝试你配好的备用账号。",
+          "key": "quota"
+        },
+        {
+          "start": 66.8,
+          "end": 72,
+          "subtitle": "查代码先看符号，长日志先看出错的几行。",
+          "voice": "查代码先看符号，长日志先看出错的几行。",
+          "key": "lens"
+        }
+      ]
+    },
+    {
+      "start": 72,
+      "end": 86,
+      "title": "连接电脑",
+      "line": "把渲染交给自己的电脑",
+      "shots": [
+        {
+          "start": 72,
+          "end": 76.2,
+          "subtitle": "电脑配对后，重活可以交给它。",
+          "voice": "电脑配对后，重活可以交给它。",
+          "key": "mesh"
+        },
+        {
+          "start": 76.2,
+          "end": 81,
+          "subtitle": "只传变化的文件块，渲染完再校验取回。",
+          "voice": "只传变化的文件块，渲染完再校验取回。",
+          "key": "render"
+        },
+        {
+          "start": 81,
+          "end": 86,
+          "subtitle": "手机上，常用的微工具随时打开。",
+          "voice": "手机上，常用的微工具随时打开。",
+          "key": "micro"
+        }
+      ]
+    },
+    {
+      "start": 86,
+      "end": 96,
+      "title": "接手包",
+      "line": "从一句话，到可核验的交付",
+      "shots": [
+        {
+          "start": 86,
+          "end": 91,
+          "subtitle": "源码、测试和校验清单，打成一个接手包。",
+          "voice": "源码，测试，和校验清单，打成一个接手包。",
+          "key": "capsule"
+        },
+        {
+          "start": 91,
+          "end": 96,
+          "subtitle": "星野工作台，把进度带在身边。",
+          "voice": "星野工作台，把进度带在身边。",
+          "key": "outro"
+        }
+      ]
+    }
+  ]
+}

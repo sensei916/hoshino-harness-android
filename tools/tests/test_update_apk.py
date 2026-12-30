@@ -19,6 +19,26 @@ RUNTIME = f'assets/kernel/{ABI}.txz'
 
 
 class RuntimePreflightTest(unittest.TestCase):
+    def test_m4_coexist_same_package_and_signer_only(self):
+        self.assertIn(gate.APP_ID + '.m4', gate.SUPPORTED_IDS)
+        self.assertNotIn('other.app', gate.SUPPORTED_IDS)
+        self.assertGreaterEqual(gate.MAX_TAR, 1024**3)
+        old = gate.Apk(gate.APP_ID + '.m4', 297, 'm4', ('a' * 64,), 'b' * 64, 'tar', 'b' * 64)
+        new = replace(old, version_code=298, fingerprint='c' * 64, tar_sha256='c' * 64)
+        self.assertEqual(gate.violations(old, new), [])
+        self.assertTrue(gate.violations(old, replace(new, package=gate.APP_ID)))
+        self.assertTrue(gate.violations(old, replace(new, signers=('d' * 64,))))
+
+    def test_use_newest_installed_stable_build_tools(self):
+        with tempfile.TemporaryDirectory() as home:
+            root = Path(home) / 'build-tools'
+            for ver in ('9.1.2', '36.0.0', '37.0.0', '38.0.0-rc1'):
+                target = root / ver
+                target.mkdir(parents=True)
+                for exe in ('aapt2', 'apksigner'):
+                    (target / exe).touch()
+            self.assertEqual(gate.find_build_tools(home), root / '37.0.0')
+
     def test_compression_changes_do_not_count_as_a_changed_runtime(self):
         raw = b'runtime tar payload' * 128
         buf = io.BytesIO()
@@ -65,6 +85,12 @@ class RuntimePreflightTest(unittest.TestCase):
                             gate.inspect(path, Path(d), ABI)
                     else:
                         self.assertEqual(gate.inspect(path, Path(d), ABI).fingerprint_mode, mode)
+                if mode:
+                    for signer in ('V2', 'V3.0', 'V3.1', 'V3.2'):
+                        with patch.object(gate.subprocess, 'check_output', side_effect=[
+                              signer + ' Signer: certificate SHA-256 digest: ' + '3' * 64,
+                              pkg_result.replace(gate.APP_ID, gate.APP_ID + '.m4')]):
+                            self.assertEqual(gate.inspect(path, Path(d), ABI).signers, ('3' * 64,))
 
 
 if __name__ == '__main__':

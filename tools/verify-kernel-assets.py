@@ -12,7 +12,7 @@ from zipfile import BadZipFile, ZipFile
 
 ABI_MACHINE = {'arm64-v8a': 183, 'x86_64': 62}
 NATIVE = ('libproot.so', 'libproot-loader.so', 'libtalloc.so', 'libandroid-shmem.so')
-MAX_TAR = 512 * 1024**2
+MAX_TAR = 3072 * 1024**2
 
 
 def sha256(stream, limit=None):
@@ -21,7 +21,7 @@ def sha256(stream, limit=None):
     while chunk := stream.read(1024 * 1024):
         total += len(chunk)
         if limit is not None and total > limit:
-            raise ValueError('Runtime is larger than 512 MiB decoded')
+            raise ValueError(f'Runtime is larger than {limit//1024**2} MiB decoded')
         h.update(chunk)
     if not total:
         raise ValueError('File is empty')
@@ -59,6 +59,18 @@ def verify(root, abi):
 
     with tarfile.open(txz, mode='r|xz') as runtime:
         required = {'usr/bin/node', 'opt/hoshino/libandroid-compat.so'}
+        if abi == 'arm64-v8a' and (root/'rootfs/workstation-apk-lock.json').exists():
+            required.update({'opt/codex/bin/codex','usr/bin/ffmpeg','usr/bin/ffprobe','usr/bin/rg','usr/bin/python3.12'})
+            if (root/'rootfs/voice_assets.py').exists():
+                for f,sha in [('model.int8.onnx','32e5f17cc9a77d480f8d94bda97b7cc7a40965b6651b35385813f561a74129c8'),
+                              ('tokens.txt','6fed8c6c248516f38e7faa19404b57413e8ce259f1cbc1fa4aebc86eac32fdfd')]:
+                    with require_file(assets/'voice'/f).open('rb') as source_voice:
+                        if sha256(source_voice)!=sha:raise ValueError('Voice hash mismatch: '+f)
+                required.add('usr/bin/openssl')
+            for model,expected_hash in [('det','d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9'),
+                                        ('rec','48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b')]:
+                with require_file(assets/'ocr'/f'ch_PP-OCRv4_{model}_infer.onnx').open('rb') as f:
+                    if sha256(f)!=expected_hash:raise ValueError('OCR hash mismatch: '+model)
         seen = set()
         for member in runtime:
             name = member.name.removeprefix('./')
@@ -70,7 +82,7 @@ def verify(root, abi):
                 verify_elf(native, abi, name)
             seen.add(name)
         if seen != required:
-            raise ValueError(f'{abi} runtime lacks Node or Android compatibility library')
+            raise ValueError(f'{abi} missing runtime binaries {required - seen}')
 
     for name in NATIVE:
         with require_file(root / 'app/src/main/jniLibs' / abi / name).open('rb') as native:

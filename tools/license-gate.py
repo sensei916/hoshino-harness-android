@@ -73,7 +73,10 @@ def parse_gradle_tree(text: str) -> set[tuple[str, str, str]]:
             continue
         if not re.match(r"^[\s|\\+`-]*[+\\]---", line):
             continue
-        m = COORD.search(line)
+        # A dependency substitution can change the entire coordinate, including the group.
+        # A version-only resolution still needs the left-hand coordinate.
+        replacement = line.rsplit("->", 1)[-1].strip() if "->" in line else ""
+        m = COORD.match(replacement) or COORD.search(line)
         if not m:
             continue
         group, artifact, version, upgraded = m.groups()
@@ -85,6 +88,12 @@ def parse_gradle_tree(text: str) -> set[tuple[str, str, str]]:
 
 
 def find_pom(cache: Path, group: str, artifact: str, version: str) -> Path | None:
+    # The two system-only builds are a file:// Maven repository, not copied into Gradle's remote cache.
+    if group == "dev.hoshino.platform" and artifact in {"activity", "okhttp"} and re.fullmatch(r"[0-9.]+-hoshino\.[0-9]+",version):
+        maven = Path(__file__).resolve().parents[1] / "vendor/platform/dev/hoshino/platform"
+        pom = maven / artifact / version / f"{artifact}-{version}.pom"
+        if pom.is_file() and pom.resolve() == pom:
+            return pom
     base = cache / group / artifact / version
     if not base.is_dir():
         return None

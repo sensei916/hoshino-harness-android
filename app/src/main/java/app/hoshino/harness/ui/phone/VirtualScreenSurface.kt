@@ -80,10 +80,11 @@ fun VirtualScreenSurface(
      */
     onResize: ((Float) -> Unit)? = null,
     onResizeEnd: () -> Unit = {},
+    laneController: PhoneController? = null,
 ) {
     val context = LocalContext.current
-    val controller = remember { PhoneController.of(context) }
-    val takeover = remember { InAppTakeover.of(context) }
+    val controller = remember(laneController, context) { laneController ?: PhoneController.of(context) }
+    val takeover = remember(controller) { InAppTakeover.forLane(controller) }
     val scope = rememberCoroutineScope()
     val shape by display.shape.collectAsState()
     val generation = display.generation
@@ -117,6 +118,7 @@ fun VirtualScreenSurface(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val slop = viewConfiguration.touchSlop
+                    val startGeneration = display.generation
                     val startT = transform()
                     val hit = startT.toDisplay(down.position.x, down.position.y)
                     val operate = !currentView && hit != null
@@ -160,7 +162,7 @@ fun VirtualScreenSurface(
                                 onZoom(PreviewZoom.pan(currentZoom, d.x, d.y, fit, size.width, size.height))
                             }
                         } else if (hit != null) {
-                            val (x, y) = transform().toDisplayClamped(p.position.x, p.position.y)
+                            val (x, y) = startT.toDisplayClamped(p.position.x, p.position.y)
                             xs += x; ys += y; ts += p.uptimeMillis - down.uptimeMillis
                         }
                         last = p.position
@@ -183,7 +185,8 @@ fun VirtualScreenSurface(
                             return@awaitEachGesture
                         }
                     }
-                    if (operate && taken && !multi && xs.isNotEmpty()) {
+                    if (operate && taken && !multi && xs.isNotEmpty() && display.generation == startGeneration &&
+                        controller.display.value === display && startT == transform()) {
                         val x0 = xs.first(); val y0 = ys.first()
                         when (gesture) {
                             PreviewGeometry.Gesture.Tap -> inject { controller.userTap(x0, y0) }

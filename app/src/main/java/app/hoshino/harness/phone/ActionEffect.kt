@@ -11,6 +11,11 @@ enum class Effect { done, place_changed, no_effect }
 data class ActionEffect(val effect: Effect, val treeBlind: Boolean, val limitReached: String? = null)
 
 object ActionEffects {
+    fun sameScreen(a: ScreenSnapshot, b: ScreenSnapshot): Boolean =
+        a.packageName == b.packageName && a.overlayPackages == b.overlayPackages &&
+            a.width == b.width && a.height == b.height && a.keyboardShown == b.keyboardShown &&
+            a.secure == b.secure && a.hash == b.hash && a.elements == b.elements
+
     /**
      * [frameChanged] (A-1): the wait after an action saw the picture change while the tree stayed the same (self-drawn
      * UI such as Flutter, games, mini programs). That is an effect, not `no_effect`.
@@ -21,7 +26,7 @@ object ActionEffects {
         val effect = when {
             before == null -> Effect.done
             before.packageName != after.packageName || before.overlayPackages != after.overlayPackages -> Effect.place_changed
-            before.hash == after.hash && before.texts == after.texts && !frameChanged -> Effect.no_effect
+            !frameChanged && sameScreen(before, after) -> Effect.no_effect
             else -> Effect.done
         }
         return ActionEffect(effect, blind, LimitNotice.find(before, after))

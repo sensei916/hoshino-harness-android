@@ -68,15 +68,17 @@ export function modelProfile(provider: Provider, id: string, protocol: ModelProf
   const model = provider.metadata?.models?.find(entry => entry.id === id);
   const declared = model?.maxOutput;
   const validOutput = typeof declared === "number" && Number.isSafeInteger(declared) && declared > 0;
-  const context = model?.contextLength;
+  const window = model?.contextLength;
+  // dsh needs a positive pressure threshold even at the lowest selectable ratio (0.3).
+  const context = typeof window === 'number' && Number.isSafeInteger(window) && window >= 4 ? window : 128000;
   const inferred = defaultOutput(provider.baseURL, id);
   return {
     family: modelFamily(provider.baseURL, id),
     protocol,
     localEndpoint: localModelEndpoint(provider.baseURL),
     vision: model?.vision ?? (defaultVision(id, protocol) ? true : undefined),
-    maxOutput: validOutput ? declared : Math.min(inferred, context && context > 0 ? Math.max(1, Math.floor(context / 2)) : inferred),
+    maxOutput: Math.min(validOutput ? declared : inferred, Math.floor(context / 2)),
     outputSource: validOutput ? "configured" : "family-default",
-    contextWindow: model?.contextLength,
+    contextWindow: context,
   };
 }

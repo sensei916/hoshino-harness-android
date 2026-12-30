@@ -4,6 +4,7 @@
     <!-- 按住说话：只在按住时录音，录音不保存（m2.10 语音输入）。 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -36,12 +37,27 @@
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
         </provider>
+        <activity android:name="app.hoshino.harness.ui.phone.AmbientRadarOverlay" android:label="星野 · 本机处理"
+            android:excludeFromRecents="true" android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <activity android:name="app.hoshino.harness.MainActivity" android:theme="@style/Theme.Hoshino.Starting" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
             <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="*/*" /></intent-filter>
         </activity>
         <!-- m2.26：悬浮卡「添加图片或文件」的透明蹦床。单独 taskAffinity + 不进最近任务：选完 finish 回到原来的 App，不把 Hoshino 主界面带到前台。 -->
-        <activity android:name="app.hoshino.harness.phone.AttachPickActivity" android:exported="false" android:taskAffinity="dev.hoshino.app.attach" android:excludeFromRecents="true" android:noHistory="false" android:launchMode="standard" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density" />
+        <activity android:name="app.hoshino.harness.phone.AttachPickActivity" android:exported="false" android:taskAffinity="${applicationId}.attach" android:excludeFromRecents="true" android:noHistory="false" android:launchMode="standard" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density" />
         <service android:name="app.hoshino.harness.assistant.ScreenAssistantService"
             android:exported="true" android:label="Hoshino 屏幕助手"
             android:permission="android.permission.BIND_VOICE_INTERACTION">
@@ -89,6 +105,10 @@
         <service android:name="app.hoshino.harness.phone.PhoneTaskService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User initiated on-device AI agent operating apps on a background virtual display" />
         </service>
+        <receiver android:name="app.hoshino.harness.core.MicroToolWidget" android:label="星野微工具" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/micro_tool_widget_info" />
+        </receiver>
         <receiver android:name="app.hoshino.harness.core.M2Widget" android:exported="false"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/m2_widget_info" /></receiver>
         <service android:name="app.hoshino.harness.phone.BallTileService" android:label="Hoshino 悬浮球" android:icon="@drawable/ic_hoshino_mark_mono" android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>

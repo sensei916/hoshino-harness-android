@@ -14,15 +14,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-/**
- * On-demand OCR models (PL1). Nothing is bundled and nothing is fetched in the background: the models are
- * downloaded only when the user taps "下载文字识别模型" in the phone setup wizard. Sources are pinned to one
- * immutable commit of the RapidOCR model repository (PaddleOCR PP-OCRv4 mobile exported to ONNX, Apache-2.0)
- * and every file is verified by SHA-256 before it is used; a mismatch deletes the file.
- *
- * Size cost (measured on the 1.22.0 AAR): ONNX Runtime adds ~6.6 MB to the arm64 APK (18.3 MB installed,
- * native libs are extracted), the two models are 15.6 MB downloaded once.
- */
+/** Bundled PP-OCRv4. Fallback network repair is only initiated by the user. */
 object OcrModels {
     data class Model(val name: String, val url: String, val sha256: String, val bytes: Long)
 
@@ -59,7 +51,7 @@ object OcrModels {
     }
 
     /** User-initiated download with SHA-256 verification. Returns null on success or a short error. */
-    suspend fun download(context: Context): String? = lock.withLock {
+    suspend fun download(context: Context, allowNetwork: Boolean = true): String? = lock.withLock {
         withContext(Dispatchers.IO) {
             _state.value = State.Downloading
             progress.value = 0f
@@ -71,6 +63,17 @@ object OcrModels {
                     val target = file(context, m)
                     if (target.length() == m.bytes && sha256(target) == m.sha256) { done += m.bytes; continue }
                     val tmp = File(target.path + ".part")
+                    val bundled = runCatching { context.assets.open("ocr/" + m.name) }.getOrNull()
+                    if (bundled != null) {
+                        bundled.use { input -> tmp.outputStream().use { done += input.copyTo(it) } }
+                        progress.value = done / total
+                        if (tmp.length() == m.bytes && sha256(tmp) == m.sha256) {
+                            check(tmp.renameTo(target)) { "rename failed" }
+                            continue
+                        }
+                        tmp.delete()
+                    }
+                    check(allowNetwork) { "本地模型缺失或校验失败" }
                     val conn = (URL(m.url).openConnection() as HttpURLConnection).apply { connectTimeout = 20_000; readTimeout = 60_000; instanceFollowRedirects = true }
                     try {
                         check(conn.responseCode == 200) { "HTTP ${conn.responseCode}" }
@@ -106,17 +109,31 @@ object OcrModels {
 
 /** Android adapter: Bitmap → ARGB pixels → [OcrPipeline]. One recognition at a time. */
 class OnnxOcr(det: String, rec: String) : PhoneOcr, AutoCloseable {
-    private val pipeline by lazy { OcrPipeline(det, rec, threads = minOf(4, Runtime.getRuntime().availableProcessors())) }
+    private val lazyPipeline = lazy { OcrPipeline(det, rec, threads = minOf(2, Runtime.getRuntime().availableProcessors())) }
+    private val pipeline by lazyPipeline
+    @Volatile private var closed = false
+    private val released = java.util.concurrent.atomic.AtomicBoolean()
+    private fun releaseIfClosed() {
+        if (closed && lazyPipeline.isInitialized() && released.compareAndSet(false,true)) pipeline.close()
+    }
     private val lock = Mutex()
-    override val ready: Boolean = true
+    override val ready: Boolean get() = !closed
 
-    override suspend fun recognize(bitmap: Bitmap): List<OcrLine> = lock.withLock {
+    override suspend fun recognize(bitmap: Bitmap): List<OcrLine> = try { lock.withLock {
+        if (closed) return@withLock emptyList()
         withContext(Dispatchers.Default) {
             val px = IntArray(bitmap.width * bitmap.height)
             bitmap.getPixels(px, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
             pipeline.run(px, bitmap.width, bitmap.height)
         }
-    }
+    } } finally { if (closed) close() }
 
-    override fun close() = pipeline.close()
+    override fun close() {
+        // An unopened model must not be initialized just to delete it.
+        closed = true
+        if (lock.tryLock()) {
+            try { releaseIfClosed() }
+            finally { lock.unlock() }
+        }
+    }
 }

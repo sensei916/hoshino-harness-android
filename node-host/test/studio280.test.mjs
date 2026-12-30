@@ -70,10 +70,10 @@ async function fixture(t,root){const workspace=join(root,'work');await mkdir(wor
  const ctx={androidBridge:{bootstrap:{workspace,home:root,selfHome:join(root,'user')},call:async()=>{calls++;if(onApprove)await onApprove();return{approved:approve};}},
   agents:{get:()=>undefined,currentInitiator:()=>active?{id:active}:undefined},on:(n,f)=>events.set(n,f),get:()=>undefined,
   hoshinoStudioIsolation:{ensure:async()=>{const dir=join(workspace,'copy');await mkdir(dir,{recursive:true});return dir;}},
-  workingDirectory:{ensure:async()=>workspace},systemPrompt:{section:p=>prompt=p},tools:{definitions:()=>[...tools.keys(),'read','write','bash'].map(name=>({name})),register:t=>tools.set(t.name,t)},
+  workingDirectory:{ensure:async()=>workspace},systemPrompt:{section:p=>prompt=p},tools:{getAll:()=>[...tools.keys(),'read','write','bash'].map(name=>({name})),register:t=>tools.set(t.name,t)},
   hoshinoUnified:{tap:(_ctx,n,f)=>hooks.set(n,f)},effect:()=>{},provide:(n,s)=>{if(n==='hoshinoCustomAi')svc=s;},logger:{warn(){}}};
  await apply(ctx);
- return{svc,ctrl:(op,extra={})=>svc.control({op,...extra}),tools,hooks,events,workspace,setActive:id=>active=id,prompt:()=>prompt.text({agent:active?{id:active}:undefined}),setApproval(v){approve=v;},duringApproval(fn){onApprove=fn;},calls:()=>calls};
+ return{svc,ctrl:(op,extra={})=>svc.control({op,...extra}),tools,hooks,events,workspace,setActive:id=>active=id,prompt:()=>svc.promptForSession(active??''),setApproval(v){approve=v;},duringApproval(fn){onApprove=fn;},calls:()=>calls};
 }
 
 test('native owner actions and actual registered model tools: manual diff approval and refusal never silently change config',async(t)=>{

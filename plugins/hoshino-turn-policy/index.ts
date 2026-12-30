@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { retryDelay, retryNotice } from './retry.js';
 import { ruleIntent, parseIntent, LOOKUP_TOOLS, INTENT_PROMPT, DISCUSS_DENIAL, DISCUSS_REMINDER, NUDGE, needsReadback, READBACK_TOOLS, SANDBOX_TOOLS, ADVICE, climb, signature, classify, isTransient, userReason, detail, type Intent } from './rules.js';
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'hoshino-turn-policy': { kind: 'hoshino-turn-policy' } & ContextFormed;
     'hoshino-guard': { kind: 'hoshino-guard' } & ContextFormed;
@@ -210,7 +210,7 @@ export function apply(ctx: Context) {
     const used = payload.step - 1;
     const recent = turnEvents(payload.agent.session);
     const lastCall = recent.filter(e => e.type === 'tool/call').at(-1);
-    if (lastCall && /^(write|edit|artifact|apply_patch|inspect_render|read_image|deliver_file)$/.test(lastCall.data.name)
+    if (lastCall && /^(write|edit|artifact|apply_patch|ast_edit|inspect_render|read_image|deliver_file)$/.test(lastCall.data.name)
         && recent.some(e => e.type === 'tool/result' && e.data.message.toolCallId === lastCall.data.callId && !e.data.message.isError)) return decision;
     if (max !== undefined && max >= 10 && [0.5, 0.75].some(r => Math.floor(max * r) === used))
       return { ...decision, messages: [...decision.messages, notice('hoshino-turn-policy', `step check ${used}/${max}`, NUDGE.progress(used, max))] };
@@ -242,6 +242,17 @@ export function apply(ctx: Context) {
       steer('empty', 'empty reply', NUDGE.empty);
       return;
     }
+    const current=unified.sessions?.current(agent.id);
+    // A terminal sandbox-budget receipt is already the final instruction for this step.
+    // A statement such as “预算已用完” must not steer the model back into another tool call.
+    if(current?.driver==='A'&&current.pendingCheck&&current.policyStep===undefined&&
+       s.sandboxMs<settings.guard.sandboxBudgetMs&&!s.nudges.has('phone-proof')&&
+       current.retries<6&&/(?:已|完成|成功|sent|done|success)/i.test(answer)&&
+       !/(?:未|无法|尚|could not|cannot|unverified)/i.test(answer)){
+      current.retries++;
+      steer('phone-proof','操作结果未核实',current.pendingCheck+'。仅报告可核验的结果，不能把输入回执视为业务成功。');
+      return;
+    }
     const human = humanText(events);
     if (settings.turnPolicy.language && human && !s.nudges.has('language')) {
       const m = mismatch(human, answer);
@@ -264,7 +275,9 @@ export function apply(ctx: Context) {
   });
 
   // ---------------------------------------------------------------- RT16: retry transient failures briefly, then let the fallback route take over.
-  tap('agent/request-error', async (payload: any, next: () => Promise<any>) => {
+  tap('agent/request-finish', async (payload: any, next: () => Promise<any>) => {
+    if (payload.reason?.kind !== 'error') return next();
+    payload = { ...payload, failure:payload.reason.failure, provider:payload.config?.provider };
     const { agent, failure, signal } = payload;
     if (signal.aborted) return next();
     // RT11 (empty reply): dsh reports a completed response with no content as EMPTY_RESPONSE before any assistant message

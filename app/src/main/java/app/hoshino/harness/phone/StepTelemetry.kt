@@ -19,8 +19,9 @@ data class StepTiming(val resolveMs: Long, val actMs: Long, val waitMs: Long, va
 }
 
 /** Summary of one series of milliseconds. Percentiles use the nearest-rank method (always an observed value). */
-data class MsSummary(val n: Int, val p50: Long?, val p90: Long?, val min: Long?, val max: Long?, val mean: Double?) {
+data class MsSummary(val n: Int, val p50: Long?, val p90: Long?, val min: Long?, val max: Long?, val mean: Double?, val p95: Long? = null) {
     fun json(): JSONObject = JSONObject().put("n", n).put("p50", p50 ?: JSONObject.NULL).put("p90", p90 ?: JSONObject.NULL)
+        .put("p95", p95 ?: JSONObject.NULL)
         .put("min", min ?: JSONObject.NULL).put("max", max ?: JSONObject.NULL).put("mean", mean?.let { Math.round(it * 10) / 10.0 } ?: JSONObject.NULL)
 }
 
@@ -37,7 +38,7 @@ object StepStats {
 
     fun summarize(values: Collection<Long>): MsSummary {
         if (values.isEmpty()) return MsSummary(0, null, null, null, null, null)
-        return MsSummary(values.size, percentile(values, 50.0), percentile(values, 90.0), values.min(), values.max(), values.sum().toDouble() / values.size)
+        return MsSummary(values.size, percentile(values, 50.0), percentile(values, 90.0), values.min(), values.max(), values.sum().toDouble() / values.size, percentile(values, 95.0))
     }
 
     /**
@@ -72,7 +73,7 @@ class StepTelemetry(private val capacity: Int = DEFAULT_CAPACITY) {
 
     @Synchronized fun recent(): List<Sample> = samples.toList()
 
-    /** P50/P90 of the recent steps per phase, and `open_app` separately (it dominates a run when it is slow). */
+    /** P50/P90/P95 of the recent steps per phase, and `open_app` separately (it dominates a run when it is slow). */
     fun summary(): JSONObject {
         val all = recent()
         val ok = all.filter { it.ok }

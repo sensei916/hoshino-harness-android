@@ -132,7 +132,7 @@ data class PreviewTransform(val srcW: Int, val srcH: Int, val viewW: Int, val vi
 
     /** View point → display pixel, or null outside the picture (in the letterbox bars). */
     fun toDisplay(tx: Float, ty: Float): Pair<Int, Int>? {
-        if (!valid) return null
+        if (!valid || !tx.isFinite() || !ty.isFinite()) return null
         val rx = tx - viewport.x
         val ry = ty - viewport.y
         if (rx < 0 || ry < 0 || rx > viewport.w || ry > viewport.h) return null

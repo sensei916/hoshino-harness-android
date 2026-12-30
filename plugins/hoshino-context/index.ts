@@ -3,6 +3,9 @@
 import type { Context } from '../../node-host/src/platform.js';
 import { join } from 'node:path';
 import type {} from '../hoshino-unified/index.js';
+import {offer,appendOnly} from './catalog.js';
+import {ContextLens} from './lens.js';
+import {AuditOnly} from './cache-guard.js';
 import { caches } from './state.js';
 import { isOverflowFailure, isUntrustedTool, wrapUntrusted, UNTRUSTED_RULE, recordRequest, hitRate, sha } from './core.js';
 import { settings, loadSettings, saveSettings, cacheOf, budgetOf, outcomesOf, notify, DEFAULT_SETTINGS, type ContextSettings } from './state.js';
@@ -15,6 +18,7 @@ import type {} from '@deepseek-ai/dsh-system-prompt';
  * never import this plugin's files (EV4 architecture guard, node-host/test/architecture.test.mjs).
  */
 export interface HoshinoContextService {
+  readonly lens: ContextLens;
   readonly settings: ContextSettings;
   budgetOf: typeof budgetOf;
   outcomesOf: typeof outcomesOf;
@@ -23,32 +27,56 @@ export interface HoshinoContextService {
 declare module '@deepseek-ai/cordis' { interface Context { hoshinoContext: HoshinoContextService } }
 
 export const name = 'hoshino-context';
-export const inject = ['androidBridge', 'agents', 'webServer', 'connection', 'hoshinoUnified'];
+export const inject = ['androidBridge', 'agents', 'llm', 'webServer', 'connection', 'hoshinoUnified'];
 
 const textBlocks = (content: readonly any[]) => content.filter(b => b?.type === 'text').map(b => String(b.text)).join('\n');
 
 export async function apply(ctx: Context) {
   const kernel = ctx.hoshinoUnified;
   const unregister = [
-    kernel.component('prefix-ledger', 'prefix', '前缀稳定性与缓存命中账本（系统提示 / 工具定义指纹）', ['plugins/hoshino-context/core.ts', 'plugins/hoshino-context/index.ts'], { status: () => { let requests = 0, cached = 0, input = 0, breaks = 0; for (const c of caches.values()) { requests += c.requests; cached += c.cachedTokens; input += c.inputTokens; breaks += c.prefixBreaks.length; } return { sessions: caches.size, requests, cacheHitRate: input ? Math.round(cached / input * 100) / 100 : null, prefixBreaks: breaks }; } }),
+    kernel.component('prefix-ledger', 'prefix', '前缀稳定性与缓存命中账本（系统提示 / 工具定义指纹）', ['plugins/hoshino-context/core.ts', 'plugins/hoshino-context/index.ts'], { status: () => { let requests = 0, cached = 0, input = 0, breaks = 0; for (const c of caches.values()) { requests += c.requests; cached += c.cachedTokens; input += c.inputTokens+c.cachedTokens+c.cacheWriteTokens; breaks += c.prefixBreaks.length; } return { sessions: caches.size, requests, cacheHitRate: input ? Math.round(cached / input * 100) / 100 : null, prefixBreaks: breaks }; } }),
     kernel.component('compaction', 'lifecycle', '自动压缩（原版引擎 + 原话保留）', ['plugins/hoshino-context/compaction.ts']),
   ];
   ctx.effect(() => () => { unregister.forEach(f => f()); });
   const bootstrap = ctx.androidBridge.bootstrap;
   await loadSettings(bootstrap.selfHome ?? join(bootstrap.home, 'hoshino'));
-  ctx.provide('hoshinoContext', { settings, budgetOf, outcomesOf, notify } satisfies HoshinoContextService);
+  ctx.provide('hoshinoCatalog',{offer,appendOnly});
+  const lens=new ContextLens(ctx);
+  const audit=new AuditOnly(join(bootstrap.selfHome??join(bootstrap.home,'hoshino'),'audit'));
+  ctx.on('tools/pre-execute',async(exec:any,next:()=>Promise<any>)=>{lens.start(exec);return next();});
+  // DSH 0.4 snapshots are frozen. A projected copy re-enters the public waterfall once.
+  // The symbol survives shallow copies (schema repair, quota failover), never JSON/wire transport.
+  const projected=Symbol('context-projected');
+  ctx.on('llm/stream',(options:any,next)=>{
+    if(!options[projected]&&!options.purpose&&options.sessionId&&Array.isArray(options.messages)){
+      const messages=lens.preferences.project(String(options.sessionId),options.messages);
+      // A late DSH section can become a user-role reminder on pi-ai compatible APIs.
+      // Use the request-level system string, before the old chat and any tool blocks.
+      // Keep it out of the event log so updates never replay a prior build's stamp.
+      const stamp=ctx.androidBridge.release.statement;
+      const system=options.system?.includes(stamp)?options.system:[stamp,options.system].filter(Boolean).join('\n\n');
+      if(messages!==options.messages||system!==options.system){
+        return ctx.llm.stream({...options,messages,system,[projected]:true});
+      }
+    }
+    try{lens.record(options);}catch{}
+    return next();
+  },{prepend:true});
+  ctx.provide('hoshinoContext', { lens, settings, budgetOf, outcomesOf, notify } satisfies HoshinoContextService);
 
   // ---------------------------------------------------------------- CX5: one stable rule + wrap external content once.
   ctx.on('system-prompt/assemble', async (assembly: any, _context: any, next: () => Promise<any>) => {
-    if (settings.untrusted.enabled) assembly.sections.push({ name: 'hoshino-untrusted', text: UNTRUSTED_RULE, interpolate: false });
+    if (settings.untrusted.enabled) assembly.sections.push({ order: 525, name: 'hoshino-untrusted', text: UNTRUSTED_RULE, interpolate: false });
     return next();
   });
   ctx.on('tools/post-execute', async (exec: any, result: any, next: () => Promise<any>) => {
+    lens.trace(exec,result);
     const decision = await next();
     if (!settings.untrusted.enabled || result.isError || decision?.kind !== 'accept' || decision.value !== undefined) return decision;
     if (!isUntrustedTool(exec.name, settings.untrusted.extraTools)) return decision;
     const content = (decision.content ?? result.content) as any[];
     if (!Array.isArray(content) || !content.some(b => b?.type === 'text' && b.text)) return decision;
+    ctx.fiber.task(()=>audit.record(String(exec.agent?.id??''),String(exec.name),Buffer.byteLength(textBlocks(content))).catch(()=>{}));
     return { ...decision, content: content.map(b => b?.type === 'text' && b.text ? { ...b, text: wrapUntrusted(String(b.text), exec.name) } : b) };
   });
 
@@ -75,7 +103,9 @@ export async function apply(ctx: Context) {
 
   // ---------------------------------------------------------------- CX2: providers that report overflow in their own words.
   const overflowTried = new Map<string, number>();
-  ctx.on('agent/request-error', async (payload: any, next: () => Promise<any>) => {
+  ctx.on('agent/request-finish', async (payload: any, next: () => Promise<any>) => {
+    if (payload.reason?.kind !== 'error') return next();
+    payload = { ...payload, failure:payload.reason.failure, provider:payload.config?.provider };
     const { agent, failure, signal } = payload;
     // Canonical CONTEXT_WINDOW_EXCEEDED is owned by the original engine; we only cover unclassified wording.
     if (signal.aborted || failure.code === 'CONTEXT_WINDOW_EXCEEDED' || !isOverflowFailure(failure)) return next();
@@ -109,14 +139,15 @@ export async function apply(ctx: Context) {
     const cache = cacheOf(sessionId);
     const engine = ctx.get('compaction') as any;
     return {
+      lens:lens.status(sessionId),taintAction:audit.taintAction,
       cache: { requests: cache.requests, inputTokens: cache.inputTokens, cachedTokens: cache.cachedTokens, cacheWriteTokens: cache.cacheWriteTokens, hitRate: hitRate(cache), prefixBreaks: cache.prefixBreaks.slice(-10), compactions: cache.compactions },
       compaction: { loaded: !!engine, strategy: settings.compaction.strategy, modelSummaries: engine?.modelSummaries ?? 0, ruleSummaries: engine?.ruleSummaries ?? 0 },
       budget: budgetOf(sessionId),
       outcomes: outcomesOf(sessionId).slice(-10),
     };
   };
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/mobile/context', handler: async (req: any, res: any) => {
-    if (req.method !== 'POST' || 'rejection' in ctx.connection.admit(req)) { res.writeHead(403).end(); return; }
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/mobile/context', auth: 'required', handler: async (req: any, res: any, peer: unknown) => {
+    if (req.method !== 'POST' || !peer) { res.writeHead(403).end(); return; }
     try {
       let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 262144) throw Error('Request too large'); }
       const input = JSON.parse(raw || '{}') as { action?: string; sessionId?: string; settings?: unknown };

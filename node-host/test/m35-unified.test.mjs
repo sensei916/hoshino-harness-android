@@ -41,12 +41,12 @@ test('switches persist and notify watchers', async () => {
   assert.equal(b.get('x'), false); assert.deepEqual(seen, [true, false]);
 });
 
-test('layer registry snapshot lists six layers, components, live status and switch state', () => {
+test('layer registry snapshot lists eight layers, components, live status and switch state', () => {
   const reg = new LayerRegistry(); const sw = new Switches(); sw.define('r', 'R', false);
   reg.register({ id: 'c1', layer: 'dialect', title: 'T', files: ['f.ts'], landed: true, switch: 'r', status: () => ({ n: 1 }) });
   reg.register({ id: 'c2', layer: 'signals', title: 'U', files: [], landed: false, status: () => { throw new Error('bad'); } });
   const snap = reg.snapshot(sw);
-  assert.equal(snap.length, 6);
+  assert.equal(snap.length, 8);
   assert.deepEqual(snap.find(l => l.id === 'dialect').components[0], { id: 'c1', title: 'T', landed: true, files: ['f.ts'], switch: 'r', enabled: false, live: { n: 1 } });
   assert.match(snap.find(l => l.id === 'signals').components[0].live.error, /bad/);
   assert.throws(() => reg.register({ id: 'x', layer: 'nope', title: '', files: [], landed: true }), /Unknown layer/);

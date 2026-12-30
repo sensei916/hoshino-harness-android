@@ -46,9 +46,12 @@ const rows: Row[] = [];
 const deferredRows: Row[] = [];
 const row = (id: string, pkg = id, config?: object, inject?: string[]) => (/^(subagent|tool-subagent|goal|tool-goal|schedule|tool-schedule)/.test(id)?deferredRows:rows).push({ id, name: `@deepseek-ai/dsh-${pkg}`, ...(config && {config}), ...(inject && {inject}) });
 row('timer', '../cordis-plugin-timer'); rows[0]!.name = '@deepseek-ai/cordis-plugin-timer';
-for (const id of ['llm', 'session', 'session-projection', 'agent', 'tools', 'working-directory', 'commands', 'llm-retry', 'jobs-local']) row(id);
-row('native-tool-executor','tool-executor-native');
+for (const id of ['llm', 'session-store', 'session-data-persisted', 'session-projection', 'agent', 'tools', 'working-directory', 'commands', 'llm-retry', 'jobs-local']) row(id);
+
+row('tool-registry-native');
 row('token-meter');
+row('auxiliary-model');
+row('session-search-sqlite','session-search-sqlite',{warmup:true,warmupDelayMs:200,queryWaitMs:1800});
 row('agent-default-model', 'agent-default-model', { provider: 'unconfigured', model: 'unconfigured' });
 row('session-title', 'session-title', { fallbackMaxWords: 5, fallbackMaxBytes: 40, maxTitleBytes: 80 });
 row('agent-loop', 'agent-loop', { agents: [] });
@@ -56,7 +59,7 @@ row('system-prompt', 'system-prompt', { personaPrefix: 'You are Hoshino on Andro
 row('filesystem', 'fs-local', { cwd: bootstrap.workspace });
 row('sandbox', 'sandbox-local');
 row('sandbox-policy', 'sandbox-policy', { mode: 'danger-full-access', workspaceRoot: bootstrap.workspace });
-row('tool-fs', 'tool-fs', { read: true, write: true, edit: true, readImage: true });
+row('tool-fs', 'tool-fs', { read: true, write: true, edit: true, readImage: true, applyPatch:false });
 row('sessions', 'session-persistence-jsonl', { root: resolve(bootstrap.home, 'sessions'), compression: 'none' });
 row('session-checkpoint-policy');
 row('attachment-local');
@@ -66,7 +69,7 @@ row('storage-domain', 'storage-domain', { backend: 'json' }); row('workspace');
 rows.push({ id: 'subprocess', name: resolve(plugins, 'android-subprocess', 'index.js') });
 row('shell-env');
 row('shell', 'bash-local', { cwd: bootstrap.workspace, timeoutMs: 120000, maxTimeoutMs: 600000, maxOutputBytes: 64000, maxSpillBytes: 67108864 });
-row('tool-bash', 'tool-bash', { enableRunInBackground: false, promoteOnTimeout: false });
+row('tool-bash', 'tool-bash', { enableRunInBackground: true, promoteOnTimeout: true });
 row('terminals', 'terminal');
 row('terminal-bash', 'terminal-bash', { shellPath: '/bin/bash', timeoutMs: 120000 });
 row('skills', 'skill');
@@ -74,17 +77,17 @@ rows.push({ id:'skill-filesystem',name:resolve(plugins,'android-skills','index.j
 row('tool-skill');
 row('tool-todo','tool-todo',{allowParallelInProgress:true});
 row('subagent');row('subagent-spawn-in-process');row('subagent-fork-in-process');
-row('tool-subagent','tool-subagent',{provider:'spawn',toolName:'subagent',maxDepth:3});
+row('tool-subagent','tool-subagent',{provider:'spawn',toolName:'subagent',maxDepth:3,modelSelection:true,modelDiscovery:true});
 row('tool-subagent-fork','tool-subagent',{provider:'fork',toolName:'fork_agent',maxDepth:3});
 row('tool-subagent-control');
 row('goal');row('goal-round-driver');row('tool-goal');
 row('schedule');row('tool-schedule');
-row('typert', 'typert-registry'); row('remote-access', 'api-remote-access');
+row('typert', 'typert-registry'); row('typert-loader'); row('remote-access', 'api-remote-access');
 row('webserver', 'host-webserver', { host: '127.0.0.1', port: 0 });
 row('connection', 'client-connection', {}, ['webServer']);
 row('typert-gateway', 'api-gateway');
 row('file-upload', 'client-file-upload');
-row('session-controller', 'api-session-controller', { nativeOpen: false });
+row('session-controller', 'api-session-controller', {});
 row('workspace-controller', 'api-workspace-controller');
 row('terminal-controller', 'api-terminal-controller', { shell: { path: '/bin/bash', name: 'bash', args: ['--noprofile', '--norc', '-i'] }, unattendedTimeoutMs: 0 });
 // M3.5 unified kernel layer: loads first so every later plugin registers its hooks and components through it.
@@ -102,10 +105,10 @@ rows.push({ id: 'hoshino-workflows', name: resolve(plugins, 'hoshino-workflows',
 rows.push({ id: 'hoshino-reasoning', name: resolve(plugins, 'hoshino-reasoning', 'index.js') });
 // WP9-B context & loop quality: original dsh packages (locked version, unmodified) + Hoshino plugins.
 row('compaction-tool-result-pruner'); row('compaction-image-offload');
-rows.push({ id: 'compaction', name: resolve(plugins, 'hoshino-context', 'compaction.js'), config: { thresholdRatio: 0.7, headroomTokens: 4096, maxTokens: 8192, retainRatio: 0.16, compactionRetries: 1, maxOverflowRetries: 1 } });
+rows.push({ id: 'compaction', name: resolve(plugins, 'hoshino-context', 'compaction.js'), config: { thresholdRatio: 0.7, headroomTokens: 4096, maxTokens: 8192, retainRatio: 0.16, maxOverflowRetries: 1 } });
 row('command-compact'); row('repeat-tool-reminder', 'repeat-tool-reminder', { thresholds: [3, 5, 8], exclude: ['todo_write', 'ask_user'] }); row('tool-call-timeout-policy');
 row('time-context', 'time-context', { refreshIntervalMs: 300000, ...(((tz) => { try { return tz ? (new Intl.DateTimeFormat('en', { timeZone: tz }), { timeZone: tz }) : {}; } catch { return {}; } })((bootstrap as { timeZone?: string }).timeZone)) });
-for (const id of ['hoshino-context', 'hoshino-squad', 'hoshino-custom-ai', 'hoshino-intelligent-ui', 'hoshino-turn-policy', 'hoshino-delivery-gate', 'hoshino-code-intel', 'hoshino-outcome', 'hoshino-stability']) rows.push({ id, name: resolve(plugins, id, 'index.js') });
+for (const id of ['hoshino-quota-router', 'hoshino-context', 'hoshino-squad', 'hoshino-custom-ai', 'hoshino-intelligent-ui', 'hoshino-turn-policy', 'hoshino-delivery-gate', 'hoshino-code-intel', 'hoshino-outcome', 'hoshino-stability','hoshino-token-diet','hoshino-studio-3d','hoshino-studio-media','hoshino-browser-cdp','hoshino-backend-debug','hoshino-mesh','hoshino-overnight-director','hoshino-hive-mesh','hoshino-net-lab','hoshino-db-studio','hoshino-patch-engine','hoshino-memory-local','hoshino-codex-native','hoshino-craft-loop']) rows.push({ id, name: resolve(plugins, id, 'index.js') });
 const configPath = resolve(bootstrap.home, 'mobile.cordis.yml');
 await writeFile(configPath, JSON.stringify(rows));
 let bootContext: Context | undefined;
@@ -125,8 +128,7 @@ for (const key of ['agents', 'sessionController', 'connection', 'webServer', 'mo
 }
 const inputPath=resolve(dirname(fileURLToPath(import.meta.url)),'../../self-input.json');
 if(process.argv.includes('--self-document-only')) {await writeSelfDocs(ctx,[...rows,...deferredRows],resolve(selfHome,'self'),inputPath);await ctx.fiber.dispose();process.exit(0);}
-await bridge.call('ready', ctx.get('mobileApi'));
-bridge.markReady();
+
 // M3.5 beta.2 LazyPluginManifest: modules off the first screen load on first use (a call to one of their tools, the
 // kernel_activate tool) or in an idle warm-up when their tools must stay visible / their timers must run. A failed load
 // keeps its real error in kernel_status and is reported to the caller; nothing is swallowed.
@@ -143,13 +145,18 @@ const lazyGroup=(id:string,title:string,prefix:RegExp,tools:string[],warm:'idle'
   }});
 };
 lazyGroup('subagents','子代理池（spawn / fork / 控制）',/^(subagent|tool-subagent)/,['subagent','fork_agent','list_subagent_models','interrupt_agent','list_agents','send_message'],'idle');
-lazyGroup('schedule','定时调度',/^(schedule|tool-schedule)/,['schedule_create','schedule_list','schedule_update','schedule_delete'],'idle');
+lazyGroup('schedule','定时调度',/^(schedule|tool-schedule)/,['schedule_create','schedule_list','schedule_edit','schedule_view'],'idle');
 lazyGroup('goals','长目标（目标与回合驱动）',/^(goal|tool-goal)/,['create_goal','get_goal','update_goal'],'never');
-setTimeout(()=>{void(async()=>{
-  const outcome=await lazy.warm();
-  for(const o of outcome) if(!o.ok) console.error('hoshino: lazy module '+o.id+' failed to warm up: '+String(o.error).slice(0,200));
-  await writeSelfDocs(ctx,[...rows,...deferredRows],resolve(selfHome,'self'),inputPath);
-})().catch(error=>console.error('hoshino: idle warm-up failed: '+(error instanceof Error?error.message:String(error)).slice(0,200)));},1000).unref();
-const shutdown = async () => { await ctx.fiber.dispose(); await keepAliveDispatcher?.close?.().catch(() => undefined); process.exit(0); };
+// Commit always-visible tool declarations before admitting a first user turn.
+// 0.4 converts a mid-turn tool load into a new user-role reminder after tool output.
+const outcome=await lazy.warm();
+for(const o of outcome)if(!o.ok)console.error('hoshino: tool group failed to warm up: '+o.id);
+// Publish the live identity before accepting a restored session's first request.
+await writeSelfDocs(ctx,[...rows,...deferredRows],resolve(selfHome,'self'),inputPath)
+  .catch(()=>console.error('hoshino: runtime manual refresh unavailable'));
+await bridge.call('ready', ctx.get('mobileApi'));
+bridge.markReady();
+ctx.fiber.task(async()=>{try{await ctx.get('hoshinoMissions')?.boot();}catch{ctx.logger.warn('夜间任务扫描失败，请检查本地任务数据库');}});
+const shutdown = async () => { bridge.close(); await ctx.fiber.dispose(); await keepAliveDispatcher?.close?.().catch(() => undefined); process.exit(0); };
 process.once('SIGTERM', () => void shutdown());
 process.once('SIGINT', () => void shutdown());

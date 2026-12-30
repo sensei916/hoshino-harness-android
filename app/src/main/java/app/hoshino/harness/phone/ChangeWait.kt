@@ -76,10 +76,13 @@ object ChangeWait {
             val stable = if (prev == null || cur == null) prev == null && cur == null else !FrameMath.differs(prev, cur)
             if (quiet && stable && frameChanged) return Result(true, false, true, true, now() - start)
             if (now() >= deadline) return Result(frameChanged || tree, tree, frameChanged, quiet && stable, now() - start)
-            if (eventsSinceAction != null && !tree && !frameChanged && stable && now() - start >= noEventCapMs && eventsSinceAction() == 0L) {
-                return Result(false, false, false, true, now() - start)
-            }
             wait = if (quiet) POLL_MS else minOf(POLL_MS, QUIET_MS - quietFor).coerceAtLeast(MIN_SLEEP_MS)
+            if (eventsSinceAction != null && !tree && !frameChanged && stable && eventsSinceAction() == 0L) {
+                // Wake at the silent-input checkpoint even when the quiet window shifted the poll cadence.
+                val left = noEventCapMs - (now() - start)
+                if (left <= 0) return Result(false, false, false, true, now() - start)
+                wait = minOf(wait, left)
+            }
             prev = cur
         }
     }

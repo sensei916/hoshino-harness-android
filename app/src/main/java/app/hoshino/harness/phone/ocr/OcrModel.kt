@@ -1,5 +1,7 @@
 package app.hoshino.harness.phone.ocr
 
+import app.hoshino.harness.phone.PxRect
+import app.hoshino.harness.phone.TapGeometry
 import app.hoshino.harness.phone.UiElement
 
 /** One recognised line in pixels of the image it came from. */
@@ -48,10 +50,12 @@ object OcrMerge {
     const val MAX_LINES = 120
 
     fun merge(tree: List<UiElement>, lines: List<OcrLine>, width: Int, height: Int): List<UiElement> {
-        fun norm(v: Int, size: Int) = if (size <= 0) 0 else (v.toLong() * 999 / size).toInt().coerceIn(0, 999)
         fun key(s: String) = s.filterNot { it.isWhitespace() }.lowercase()
         val added = lines.asSequence()
             .filter { it.confidence >= MIN_CONFIDENCE && it.text.isNotBlank() }
+            .map { it.copy(left = maxOf(0, it.left), top = maxOf(0, it.top),
+                right = minOf(width, it.right), bottom = minOf(height, it.bottom)) }
+            .filter { it.left < it.right && it.top < it.bottom }
             .filter { line ->
                 val k = key(line.text)
                 tree.none { e ->
@@ -61,9 +65,10 @@ object OcrMerge {
             }
             .take(MAX_LINES)
             .map { l ->
+                val pixels = PxRect(l.left, l.top, l.right - l.left, l.bottom - l.top)
                 UiElement(
                     role = "OcrText", name = l.text.trim(),
-                    bounds = listOf(norm(l.left, width), norm(l.top, height), norm(l.right, width), norm(l.bottom, height)),
+                    bounds = TapGeometry.bounds(pixels, width, height), pixels = pixels,
                     px = l.cx, py = l.cy, ocr = true,
                 )
             }.toList()

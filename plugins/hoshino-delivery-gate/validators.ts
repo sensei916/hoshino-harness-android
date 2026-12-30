@@ -50,9 +50,14 @@ export async function ownedApi(server:Server,suite:ApiSuite,record:Receipt,signa
     await new Promise<void>((yes,no)=>{server.once('error',no);server.listen({port:0,host:'127.0.0.1',signal},()=>{server.off('error',no);yes();});});
     bound=true;const addr=server.address();if(!addr||typeof addr==='string'||addr.address!=='127.0.0.1')throw Error('No verified private listener');const port=addr.port;
     for(const [k,c] of [['cold-start',suite.health],['api-normal',suite.normal],['api-invalid',suite.invalid],['api-boundary',suite.boundary]] as const){
-      try{record(k,true,await testCase(port,c,signal));}catch(e){record(k,false,short(e));}
+      const receipt=(ok:boolean,d:string)=>{
+        record(k,ok,d);
+        record(k.replace('-','_') as Check,ok,d);
+        if(k==='cold-start')record('health_probe',ok,d);
+      };
+      try{receipt(true,await testCase(port,c,signal));}catch(e){receipt(false,short(e));}
     }
-  }finally{if(bound){await new Promise<void>((y,n)=>{server.close(e=>e&&(e as NodeJS.ErrnoException).code!=='ERR_SERVER_NOT_RUNNING'?n(e):y());server.closeAllConnections();});record('cleanup',!server.listening,'Owned project listener closed');}}
+  }finally{if(bound){await new Promise<void>((y,n)=>{server.close(e=>e&&(e as NodeJS.ErrnoException).code!=='ERR_SERVER_NOT_RUNNING'?n(e):y());server.closeAllConnections();});record('process_cleanup',!server.listening,'Dedicated in-process listener closed');record('cleanup',!server.listening,'Owned project listener closed');}}
 }
 export async function verifyStaticServer(src:string,record:Receipt,signal:AbortSignal,entry:string){
   const bytes=Buffer.from(src);const srv=createServer((rq,rs)=>{if(rq.method!=='GET'||rq.url!=='/'){rs.writeHead(404).end();return;}rs.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});rs.end(bytes);});

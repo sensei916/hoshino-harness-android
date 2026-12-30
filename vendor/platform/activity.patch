@@ -1,0 +1,8 @@
+--- a/androidx/activity/result/contract/ActivityResultContracts.kt
++++ b/androidx/activity/result/contract/ActivityResultContracts.kt
+@@ -632,4 +632 @@
+-            internal const val GMS_ACTION_PICK_IMAGES =
+-                "com.google.android.gms.provider.action.PICK_IMAGES"
+-            internal const val GMS_EXTRA_PICK_IMAGES_MAX =
+-                "com.google.android.gms.provider.extra.PICK_IMAGES_MAX"
++            // Hoshino: only standard Android and system fallback pickers.

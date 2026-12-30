@@ -13,9 +13,17 @@ internal object KernelImage {
         "opt/hoshino/node-host/node_modules/@deepseek-ai/dsh-app-boot/package.json",
     )
 
-    fun complete(root: File): Boolean = bootFiles.all { name ->
-        val file = File(root, name)
-        file.isFile && file.length() > 0L
+    private val workstationFiles = listOf(
+        "opt/codex/bin/codex", "usr/bin/rg", "usr/bin/ffmpeg", "usr/bin/ffprobe", "usr/bin/python3.12",
+        "opt/hoshino/node-host/dist/codex-native-mcp.js", "opt/hoshino/node-host/dist/node-host/src/codex-native-mcp.js",
+        "opt/hoshino/node-host/dist/plugins/hoshino-codex-native/index.js",
+    )
+
+    fun complete(root: File): Boolean {
+        fun populated(name: String) = File(root, name).let { it.isFile && it.length() > 0L }
+        val workstation = File(root, "opt/hoshino/workstation-packages.json").exists() ||
+            File(root, "opt/codex").isDirectory
+        return bootFiles.all(::populated) && (!workstation || workstationFiles.all(::populated))
     }
 
     fun matches(root: File, fingerprint: String): Boolean {

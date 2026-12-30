@@ -1,7 +1,8 @@
 // M3.5 unified kernel: the one process-wide instance every Hoshino plugin registers with.
 // It lives at module scope so any plugin can import it regardless of Cordis load order; the hoshino-unified Cordis
-// plugin binds it to dsh's original seams (tools/pre-execute, tools/post-execute, agent/request-error,
+// plugin binds it to dsh's original seams (tools/pre-execute, tools/post-execute, agent/request-finish,
 // agent/turn-stopping) and exposes it as the `hoshinoUnified` service plus the kernel_status / kernel_switch tools.
+import type { Sessions } from './sessions.js';
 import { LazyPluginManifest } from './lazy.js';
 import { HookBus, LayerRegistry, LeaseTable, OpLedger, SeamTaps, Switches, type LayerId, type SeamBinder, type TapSeam } from './core.js';
 
@@ -27,6 +28,7 @@ class UnifiedKernel {
   readonly lazy = new LazyPluginManifest();
   readonly executors = new Map<string, Executor>();
   seams?: ExecutorSeams;
+  sessions?: Sessions;
   bound = false;
   registerExecutor(e: Executor) { this.executors.set(e.id, e); return () => { this.executors.delete(e.id); }; }
   /** Register dsh-seam middleware through the kernel, bound on the caller's own context (same position, same disposal). */

@@ -1,10 +1,12 @@
+import type {} from '../hoshino-delivery-gate/index.js';
+import {liveTools} from './live-stream.js';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment';
 import type { Context } from '../../node-host/src/platform.js';
 import type {} from '../android-policy/index.js';
 import {askPhoneExecutor,registerTextPhoneAdapter} from './model-adapter.js';
 import { READ_TOOLS, readArgs } from './read.js';
-import { checkSteps, parseStepScript, phoneError, phoneStatusText, render, runSteps, stepFor, withUnlockWait, PHONE_PROMPT, NO_APPROVAL_PHONE_PROMPT, type Data } from './steps.js';
+import { checkSteps, parseStepScript, phoneError, phoneStatusText, render, runSteps, repeatMoving, stepFor, withUnlockWait, PHONE_PROMPT, NO_APPROVAL_PHONE_PROMPT, type Data } from './steps.js';
 
 /**
  * Phone control tools (m2.8). Every tool is a thin client of the Android single execution entry
@@ -20,6 +22,7 @@ export const name = 'android-phone';
 export const inject = ['tools', 'androidBridge', 'attachments', 'llm', 'systemPrompt', 'agents', 'mobilePolicy'];
 
 const target = {ref: {type: 'string'}, target: {type: 'string'}, x: {type: 'number'}, y: {type: 'number'}};
+const tapTarget = {...target, resource_id: {type: 'string'}};
 /**
  * dsh-tools rejects an object schema without an explicit additionalProperties (JsonSchemaError at defineTool). Before m2.9
  * `expect` and the phone_do_steps items had none, so apply() threw, the optional android-phone entry "did not activate"
@@ -27,7 +30,7 @@ const target = {ref: {type: 'string'}, target: {type: 'string'}, x: {type: 'numb
  * (node-host/test/m29-phone-tools.test.mjs boots the kernel and checks the tool list the model receives).
  * 287: keep nested property descriptions minimal because EXPECT_SCHEMA and target repeat across 10+ phone tools.
  */
-export const EXPECT_SCHEMA = {type: 'object', additionalProperties: false, description: 'Post-action wait: text/gone/app/quiet/timeout_ms',
+export const EXPECT_SCHEMA = {type: 'object', additionalProperties: false, description: '等待条件：text/gone/app/quiet/timeout_ms',
   properties: {text: {type: 'string'}, gone: {type: 'string'}, app: {type: 'string'}, quiet: {type: 'boolean'}, timeout_ms: {type: 'number'}}};
 export const STEP_SCHEMA = {type: 'object', additionalProperties: false, properties: {
   action: {type: 'string', enum: ['tap', 'long_press', 'type', 'clear', 'scroll', 'swipe', 'back', 'key', 'open_app', 'wait']},
@@ -36,10 +39,24 @@ export const STEP_SCHEMA = {type: 'object', additionalProperties: false, propert
 const expect = {expect: EXPECT_SCHEMA};
 const PHONE_INTENT_RE = /虚拟屏|玩机|手机|应用权限|自动化|工作流|\b(?:phone|android|mcp|automate|workflow)\b|(?:打开|启动|切到|切换到|进入|去|用|在)\s*(?:微信|QQ|抖音|淘宝|支付宝|小红书|微博|B站|哔哩哔哩|美团|饿了么|京东|拼多多|钉钉|飞书|高德|百度地图|网易云|知乎|快手|豆瓣|咸鱼|闲鱼|携程|12306|设置|相册|短信|电话|日历|闹钟|时钟|通讯录|应用|App\b)|(?:发微信|发短信|发消息|回消息|打电话|点外卖|刷视频|截屏|截图|点一下|点击屏幕|滑动屏幕)|\b(?:open|launch)\s+(?:wechat|tiktok|douyin|taobao|alipay|settings|app)\b/i;
 
+export async function phoneImageInput(ctx: Context, exec: any, requireDeclaration = false): Promise<boolean> {
+  // The B executor, including pure B, consumes the image independently of the local DSH model.
+  if (!requireDeclaration && ctx.get?.('hoshinoUnified')?.sessions?.current(exec.agent?.id)?.driver === 'B') return true;
+  const route = exec.agent?.session?.requestHeader?.()?.config;
+  const provider = route?.provider ?? exec.agent?.options?.provider;
+  const model = route?.model ?? exec.agent?.options?.model;
+  return !!(provider && model && (await ctx.llm.resolveModelInfo(provider, model, exec.signal)).inputModalities?.includes('image'));
+}
+
 export function apply(ctx: Context): void {
   registerTextPhoneAdapter(ctx);
   // m2.10: steps / find / collect wait for unlock on Android; re-call transparently while it answers waiting_unlock.
-  const call = withUnlockWait((method: string, body: Data, signal?: AbortSignal) => ctx.androidBridge.call<Data>(method, body, signal));
+  const call = withUnlockWait((method: string, body: Data, signal?: AbortSignal) => {
+    if (body.dispatch_id && body.action !== 'stop') {
+      ctx.get?.('hoshinoUnified')?.sessions?.trackDispatch(body.sessionId, body.dispatch_id);
+    }
+    return ctx.androidBridge.call<Data>(method, body, signal);
+  });
   const approve = (action: Data, signal?: AbortSignal) => ctx.androidBridge.call<{approved: boolean; remember?: boolean}>('approve', action, signal);
   const sid = (exec: {agent?: {id: string}}) => exec.agent?.id ?? '';
   // 286/m2.9.2: hoshino-m2 owns the approval policy (default `none`); fall back to true only when mobileM2 reports noApproval.
@@ -52,6 +69,7 @@ export function apply(ctx: Context): void {
   const text = (name: string, description: string, parameters: Data, run: (args: Data, exec: any) => Promise<string>, concurrencySafe = false) =>
     ctx.tools.register(defineTool({name, description, parameters: parameters as any, ...(concurrencySafe ? {isConcurrencySafe: () => true} : {}), output: {schema: {type: 'string'}, render: (_, value) => [{type: 'text', text: value}]}, execute: run as any}));
 
+  const live=liveTools(ctx,call,approve,noApproval,text,phoneImageInput);
   text('phone_status', 'Phone readiness and diagnosis (helper, accessibility, OCR, SDK, lock, step P50/P90) with setup steps.', {}, async (_, exec) => {
     const r = await call('phone', {action: 'diagnose', sessionId: sid(exec)}, exec.signal);
     if (r.ok === false && r.error) throw new Error(phoneError(r));
@@ -72,8 +90,8 @@ export function apply(ctx: Context): void {
   text('phone_finish', 'Release the agent display when done (restores muted apps).', {}, (_, exec) => phone('release', {}, exec));
 
   const single: Array<[string, string, string, Data]> = [
-    ['phone_tap', 'tap', 'Tap ref/target or 0..999 x,y on virtual screen.', {...target, ...expect}],
-    ['phone_long_press', 'long_press', 'Long-press ref/target or 0..999 x,y.', {...target, ...expect}],
+    ['phone_tap', 'tap', 'Tap ref/target/resource_id or screen x,y 0..999.', {...tapTarget, ...expect}],
+    ['phone_long_press', 'long_press', 'Hold ref/target/resource_id or screen x,y 0..999.', {...tapTarget, ...expect}],
     ['phone_type_text', 'type', 'Type text into ref/target/focused field (x,y taps first; enter=true submits).', {...target, text: {type: 'string', required: true}, enter: {type: 'boolean'}, ...expect}],
     ['phone_clear_text', 'clear', 'Clear a text field (ref/target/x,y or focused).', {...target}],
     ['phone_scroll', 'scroll', 'Scroll list (ref) or screen: direction up/down/left/right.', {...target, direction: {type: 'string', required: true}, ...expect}],
@@ -84,8 +102,8 @@ export function apply(ctx: Context): void {
     ['phone_wait', 'wait', 'Wait until text appears/disappears, app is in front, or screen is quiet.', {expect: {...EXPECT_SCHEMA, required: true}}],
   ];
   for (const [tool, action, description, parameters] of single) text(tool, description, parameters, async (a, exec) => render(await runSteps(call, approve, sid(exec), checkSteps([stepFor(action, a)]), undefined, exec.signal, undefined, noApproval(sid(exec)))));
-  text('phone_do_steps', 'Batch 1..20 actions or script on virtual screen (returns updated screen diff). Prefer multi-step batches with expect; goal uses dual executor.',
-    {observation_id:{type:'string'}, steps: {type: 'array', items: STEP_SCHEMA}, script: {type:'string'}, goal: {type:'string'}, app_label: {type: 'string'}},
+  text('phone_do_steps', 'Batch 1..20 steps/script with expect → diff. Full-screen x,y 0..999. goal: dual executor.',
+    {lane:{type:'number'},observation_id:{type:'string'}, steps: {type: 'array', items: STEP_SCHEMA}, script: {type:'string'}, goal: {type:'string'}, app_label: {type: 'string'}},
     async (a, exec) => {
       // The unified layer (hoshino-stability) already drops empty optionals; keep the tool itself honest without it too.
       const given = (v: unknown) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0);
@@ -94,6 +112,23 @@ export function apply(ctx: Context): void {
       let steps: Data[];
       let proof = given(a.observation_id) ? String(a.observation_id) : undefined;
       const bypass = noApproval(sid(exec));
+      if(supplied[0]==='script' && /^(repeat_tap|reconcile|verify_next)\s/.test(a.script)){
+        const sessions=ctx.get('hoshinoUnified')?.sessions;
+        const owner=sessions?.current(sid(exec));
+        if(!sessions||!owner)throw Error('未绑定会话');
+        const command=JSON.parse(a.script.slice(a.script.indexOf(' ')+1));
+        if(a.script.startsWith('verify_next ')){
+          sessions.verifyNext(owner,command.id);
+          return render({verify_next:command.id});
+        }
+        if(a.script.startsWith('reconcile ')){
+          sessions.reconcile(owner,command.id,command.prefix);
+          return render({reconciled:true,prefix:command.prefix});
+        }
+        if(!owner.moving||owner.driver==='291')throw Error('仅在用户明确要求连续点击移动目标时可用');
+        return render(await repeatMoving(call,approve,sid(exec),command,owner.user,exec.signal,bypass,
+          count=>sessions.checkpoint(owner,count)));
+      }
       if(supplied[0]==='goal'){
         const selected=ctx.mobilePolicy.options.get(sid(exec));
         if(selected?.phoneAdapter!=='dual'||!selected.phoneExecutor?.provider||!selected.phoneExecutor.model)throw Error('请先启用双模型并选择执行模型');
@@ -102,7 +137,17 @@ export function apply(ctx: Context): void {
         proof = view.observation_id;
         steps=checkSteps(await askPhoneExecutor(ctx,String(a.goal),render(view),selected.phoneExecutor,exec.signal));
       } else steps=supplied[0]==='steps' ? checkSteps(a.steps) : parseStepScript(String(a.script));
-      return render(await runSteps(call, approve, sid(exec), steps, given(a.app_label) ? String(a.app_label) : undefined, exec.signal, proof, bypass));
+      const send:typeof call=(m,b,s)=>call(m,{...b,...(a.lane!=null?{lane:a.lane}:{})},s);
+      const gate=ctx.get?.('hoshinoDeliveryGate');
+      const ticket=gate&&exec.agent?gate.begin(exec.agent):null;
+      const result=await runSteps(send, approve, sid(exec), steps, given(a.app_label) ? String(a.app_label) : undefined, exec.signal, proof, bypass);
+      if(gate&&ticket){
+        const end=result.delivery;
+        gate.record(ticket,'target_pkg_verified',end?.package===true&&steps.at(-1)?.expect?.app===result.app,'末步前台包名核验');
+        gate.record(ticket,'state_postcondition',end?.state===true&&result.completed===true&&!!result.observation_id,'末步 UI 断言与观测编号');
+        gate.record(ticket,'audit_recorded',end?.audit===true,'本地脱敏记录已写入');
+      }
+      return render(live.remember(sid(exec),steps,result));
     });
 
   // WP-4 (B-1): query / extract / find / collect loop on the phone and return once (read.ts validates first).
@@ -114,8 +159,7 @@ export function apply(ctx: Context): void {
     async execute(_, exec) {
       const mode = ctx.mobilePolicy.options.get(sid(exec))?.phoneAdapter;
       if (mode === 'semantic' || mode === 'structured') throw Error('当前虚拟屏模式只传文字，请使用 phone_observe');
-      const route = exec.agent?.session.requestHeader()?.config; const provider = route?.provider ?? exec.agent?.options.provider; const model = route?.model ?? exec.agent?.options.model;
-      if (!provider || !model || !(await ctx.llm.resolveModelInfo(provider, model, exec.signal)).inputModalities?.includes('image')) throw new Error('Current model does not declare image input; use phone_observe');
+      if (!await phoneImageInput(ctx, exec)) throw new Error('Current model does not declare image input; use phone_observe');
       const image = await call('phone', {action: 'screenshot', sessionId: sid(exec), force: true}, exec.signal);
       if (image.ok === false) throw new Error(phoneError({error: 'screenshot failed', ...image}));
       return JSON.stringify(await ctx.attachments.saveImage({data: Buffer.from(String(image.data), 'base64'), mediaType: 'image/jpeg', name: 'phone-screen.jpg'}));
@@ -124,7 +168,7 @@ export function apply(ctx: Context): void {
 
   ctx.tools.register(defineTool({
     name:'phone_view',
-    description:'Observe virtual screen text; auto adds a compact/cropped image only on sparse screens when vision-capable (skips duplicate unchanged frames); visual requests an image.',
+    description:'Read virtual screen. Auto adds images on sparse screens. Crop rect_999 = full-screen [left,top,right,bottom].',
     parameters:{mode:{type:'string',enum:['semantic','auto','visual']},full:{type:'boolean'}},
     isConcurrencySafe: () => true,
     output:{
@@ -138,10 +182,7 @@ export function apply(ctx: Context): void {
       const adapter=ctx.mobilePolicy.options.get(sid(exec))?.phoneAdapter;
       const mode=adapter==='semantic'||adapter==='structured'?'semantic':args.mode??(adapter==='visual'?'visual':'auto');
       if(mode==='semantic'||view.secure||view.needs_user||view.chooser||(mode==='auto'&&Number(view.actionable_nodes)>2&&!(Number(view.unchanged_actions)>=2)))return {text};
-      const route=exec.agent?.session.requestHeader()?.config;
-      const provider=route?.provider??exec.agent?.options.provider;
-      const model=route?.model??exec.agent?.options.model;
-      if(!provider||!model||!(await ctx.llm.resolveModelInfo(provider,model,exec.signal)).inputModalities?.includes('image'))return {text};
+      if(!await phoneImageInput(ctx,exec))return {text};
       const frame=await call('phone',{action:'screenshot',sessionId:sid(exec),marked:true,observation_id:view.observation_id,region_protocol:1,force:args.full===true},exec.signal);
       if(frame.ok===false)return {text};
       const visual = frame.visual_evidence;

@@ -57,11 +57,21 @@ export function toolSnapshot(catalog: ToolSchema[], mode: TaskMode, selected: Se
 }
 // DSH supplies this optional hint when a transient delegate becomes available.
 // Keep the durable prefix unchanged, but preserve the hint on the affected request.
-const DELEGATION_HINT = 'Start independent delegations with `fork_agent` or `subagent` together in one assistant message and continue useful work while they run. When only waiting for their results remains, end your turn instead of sleeping or polling; the next result starts a new turn.';
+const HINT_PREFIX = 'Start independent delegations with `fork_agent` or `subagent` together in one assistant message and continue useful work while they run. ';
+const HINT_WAIT = 'When only waiting for their results remains, end your turn instead of sleeping or polling; the next result starts a new turn.';
+const HINT_COLLECT = ' Collect the subagent results required to complete the task before giving the user a final answer.';
+
+function transientHint(text: string): boolean {
+  if (!text.startsWith(HINT_PREFIX)) return false;
+  // Upstream 0.4 adds an adjustable count and a completion sentence.
+  const rest = text.slice(HINT_PREFIX.length).replace(/^The concurrency limit of all the subagents is \d+\. /, '');
+  return rest === HINT_WAIT || rest === HINT_WAIT + HINT_COLLECT;
+}
 export function splitVolatileSystemHint(system: string): { durable: string; hint?: string } {
-  const paragraphs = system.split('\n\n');
-  if (!paragraphs.includes(DELEGATION_HINT)) return { durable: system };
-  return { durable: paragraphs.filter(paragraph => paragraph !== DELEGATION_HINT).join('\n\n'), hint: DELEGATION_HINT };
+  const durable: string[] = [], hint: string[] = [];
+  for (const block of system.split('\n\n')) (transientHint(block) ? hint : durable).push(block);
+  if (!hint.length) return { durable: system };
+  return { durable: durable.join('\n\n'), hint: hint.join('\n\n') };
 }
 
 function prefersEnglish(messages: readonly RequestMessage[]): boolean {
@@ -142,7 +152,7 @@ export function receiptSummary(messages: readonly RequestMessage[]): string | un
     success++;
     facts.observe(call.name, call.arguments, value);
     // Don't infer a file change from model-written arguments or from a dry run.
-    if (call.name === 'apply_patch' && value.ok === true && typeof value.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(value.sha256)
+    if ((call.name === 'apply_patch' || call.name === 'ast_edit') && value.ok === true && typeof value.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(value.sha256)
         && typeof value.file_path === 'string') {
       try {
         if (JSON.parse(call.arguments)?.file_path !== value.file_path) continue;

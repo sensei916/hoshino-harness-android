@@ -66,5 +66,7 @@ test('sibling page cannot satisfy the delivery: screenshots both before and afte
  assert.equal(svc.record(bad,'desktop',true,'captured wrong sibling again'),false);assert.equal(svc.record(svc.begin(a,root),'mobile',true,'omitted file'),false);
  assert.throws(()=>svc.begin(a,root,join(root,'sub/sibling.html')),/parent directory/);
  const good=svc.begin(a,root,join(root,'target.html'));for(const k of visual)assert.equal(svc.record(good,k,true,'correct target observation'),true);
+ await stop();assert.equal(svc.snapshot(a).status.state,'REPAIR','v1 screenshots cannot stand in for v2 animation and three viewports');
+ for(const k of matrix.web.slice(2))assert.equal(svc.record(good,k,true,'fixture on exact target'),true);
  await stop();assert.equal(svc.snapshot(a).status.state,'PASS');assert.equal(svc.snapshot(a).proof.desktop.source,join(root,'target.html'));
 });

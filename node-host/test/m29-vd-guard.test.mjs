@@ -132,8 +132,12 @@ test('mode allow-lists: legacy lists never hide phone_*, [] means all except cha
   assert.equal(modeAllows({id: 'custom', tools: ['read']}, 'write'), false);
   assert.equal(modeAllows({id: 'chat', tools: []}, 'phone_launch_app'), false);
   assert.equal(modeAllows({id: 'standard', tools: []}, 'write'), true);
-  assert.deepEqual(inactiveBuiltinPlugins(['phone_launch_app', 'system_shell', 'app_screenshot', 'get_device_info', 'self_doctor', 'phone_tweak', 'mcp_servers', 'reasoning_level', 'm3_workflows']), []);
-  assert.deepEqual(inactiveBuiltinPlugins(['system_shell', 'app_screenshot', 'get_device_info', 'self_doctor', 'phone_tweak', 'mcp_servers', 'reasoning_level', 'm3_workflows']), [{plugin: 'android-phone', missingTool: 'phone_launch_app'}]);
+  const live = ['phone_launch_app', 'system_shell', 'app_screenshot', 'get_device_info', 'self_doctor', 'phone_tweak', 'mcp_servers', 'reasoning_level', 'm3_workflows', 'artifact_log_read', 'codegraph_query', 'model3d_build', 'media_probe', 'browser_verify', 'service_launch', 'compute_mesh'];
+  assert.deepEqual(inactiveBuiltinPlugins(live), []);
+  assert.deepEqual(inactiveBuiltinPlugins(live.filter(t=>t!=='phone_launch_app')),
+    [{plugin:'android-phone',missingTool:'phone_launch_app'}]);
+  assert.deepEqual(inactiveBuiltinPlugins(live.filter(t=>t!=='browser_verify')),
+    [{plugin:'hoshino-browser-cdp',missingTool:'browser_verify'}]);
 });
 
 test('self-document boot registry (npm run build output) lists the phone_* tools of the android-phone plugin', async () => {

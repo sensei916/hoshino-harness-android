@@ -105,7 +105,23 @@ def refresh_host(abi):
     pack(target,abi,target,CACHE/f'{abi}.tgz',refresh=True)
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--lock',action='store_true');parser.add_argument('--abi',choices=ABIS,action='append');parser.add_argument('--proot-only',action='store_true');parser.add_argument('--rootfs-only',action='store_true');parser.add_argument('--refresh-host',action='store_true');parser.add_argument('--extend-host',action='store_true');parser.add_argument('--repack-local',action='store_true');args=parser.parse_args()
+    import pathlib,sys
+    parser=argparse.ArgumentParser();parser.add_argument('--lock',action='store_true');parser.add_argument('--abi',choices=ABIS,action='append');parser.add_argument('--proot-only',action='store_true');parser.add_argument('--rootfs-only',action='store_true');parser.add_argument('--refresh-host',action='store_true');parser.add_argument('--extend-host',action='store_true');parser.add_argument('--repack-local',action='store_true')
+    parser.add_argument('--full-workstation',action='store_true')
+    parser.add_argument('--part2',action='store_true',help='校验并预置 M4.5 离线普通话语音模型')
+    parser.add_argument('--bundle-codex',choices=['0.180.0'])
+    parser.add_argument('--from-apk',type=pathlib.Path)
+    args=parser.parse_args()
+    if args.full_workstation:
+        if args.abi != ['arm64-v8a'] or args.bundle_codex is None:parser.error('use --abi arm64-v8a --bundle-codex 0.180.0')
+        if args.lock or args.proot_only or args.refresh_host or args.repack_local or args.extend_host:parser.error('incompatible legacy flags')
+        if args.part2:
+            from voice_assets import stage
+            stage(fetch=True)
+        from workstation import prepare
+        prepare(args.abi[0],args.bundle_codex,args.from_apk)
+        sys.exit(0)
+    if args.part2 or args.bundle_codex or args.from_apk:parser.error('requires --full-workstation')
     if args.refresh_host and (args.lock or args.proot_only or args.rootfs_only): parser.error('--refresh-host cannot update runtime dependencies')
     if args.rootfs_only and (args.lock or args.proot_only): parser.error('--rootfs-only cannot update proot')
     CACHE.mkdir(parents=True,exist_ok=True)

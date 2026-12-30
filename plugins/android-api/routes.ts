@@ -46,7 +46,7 @@ function modelEntry(p: Provider, id: string, responses: boolean) {
       completionCompat && family === 'openai' && efforts ? { compat: { supportsReasoningEffort: true, maxTokensField: 'max_completion_tokens' } } :
       completionCompat && efforts ? { compat: { supportsReasoningEffort: true } } :
       responses && p.type === 'openai-codex' ? { compat: { supportsMaxOutputTokens: false } } : {}),
-    contextWindow: model?.contextLength && model.contextLength > 0 ? model.contextLength : 128000,
+    contextWindow: profile.contextWindow,
     maxTokens: profile.maxOutput,
 
   };

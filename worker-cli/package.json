@@ -1,0 +1,13 @@
+{
+  "name": "hoshino-worker",
+  "version": "0.4.0-m4.5",
+  "description": "Owner-paired Hoshino Compute Mesh worker for private hosts",
+  "type": "module",
+  "bin": {"hoshino-worker":"worker.mjs"},
+  "engines": {"node": ">=24.22.3"},
+  "license": "MIT",
+  "files": ["worker.mjs","lib","relay/hoshino-relay.c","README.md","LICENSE"],
+  "scripts": {"prepack":"node prepare.mjs"},
+  "bundleDependencies": ["noise-handshake"],
+  "dependencies": {"noise-handshake":"4.2.1"}
+}

@@ -26,7 +26,10 @@ test('WP9-B context & loop quality on the original kernel', { timeout: 600000 },
     if (req.headers.authorization !== 'Bearer ctx-callback-secret') { res.writeHead(401).end(); return; }
     let raw = ''; for await (const b of req) raw += b; const body = JSON.parse(raw || '{}');
     let result = {};
-    if (req.url === '/providers') result = [{ id: 'ctx', type: 'openai-compatible', baseURL: `http://127.0.0.1:${mockPort}/v1/chat/completions`, apiKey: 'KEY_CTX', models: ['ctx-model','ctx-alt'], metadata: { models: ['ctx-model','ctx-alt'].map(id=>({ id, contextLength: 40000, maxOutput: 1024, reasoning: false })) } }];
+    if (req.url === '/providers') result = [{ id: 'ctx', type: 'openai-compatible', baseURL: `http://127.0.0.1:${mockPort}/v1/chat/completions`, apiKey: 'KEY_CTX', models: ['ctx-model','ctx-alt','deepseek-flash'], metadata: { models: [
+      ...['ctx-model','ctx-alt'].map(id=>({ id, contextLength: 40000, maxOutput: 1024, reasoning: false })),
+      { id: 'deepseek-flash', contextLength: 128000, maxOutput: 393216, reasoning: false },
+    ] } }];
     if (req.url === '/credential') result = { value: canary, source: 'test-memory' };
     if (req.url === '/approve') { approvals.push(body); result = { approved: true }; }
     if (req.url === '/context-notice') notices.push(body);
@@ -52,7 +55,7 @@ test('WP9-B context & loop quality on the original kernel', { timeout: 600000 },
     const json = await response.json(); assert.equal(json.result.ok, true, JSON.stringify(json)); return json.result.value;
   };
   const context = async (body, status = 200) => { const r = await fetch(`${base}/mobile/context`, { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); assert.equal(r.status, status, await r.clone().text()); return r.json(); };
-  assert.equal((await fetch(`${base}/mobile/context`, { method: 'POST', body: '{}' })).status, 403, 'context control requires the authenticated cookie');
+  assert.equal((await fetch(`${base}/mobile/context`, { method: 'POST', body: '{}' })).status, 401, 'context control requires the authenticated cookie');
   const socket = new WebSocket(base.replace('http', 'ws') + '/api/remote.mux', { headers: { Cookie: cookie } }); await once(socket, 'open'); t.after(() => socket.terminate());
   const { sessionId } = await rpc('session/create', { cwd: workspace });
   await rpc('session/selectModel', { sessionId, provider: 'ctx', model: 'ctx-model' });
@@ -206,6 +209,17 @@ test('WP9-B context & loop quality on the original kernel', { timeout: 600000 },
   assert.equal(configFailure.end.data.reason.kind,'error');
   assert.equal(mock.requests.filter(r=>r.kind==='main'&&r.human.includes('fatal-fixture')).at(-1).body.model,'ctx-model');
   assert.ok(!mock.requests.some(r=>r.kind==='main'&&r.human.includes('fatal-fixture')&&r.body.model==='ctx-alt'));
+
+  // 290: reuse a live session so dsh runs its model-switch pressure check.
+  await routing({});
+  await rpc('session/selectModel', { sessionId, provider: 'ctx', model: 'deepseek-flash' });
+  const priorSummaries = summaries().length;
+  const switched = await prompt('switch-budget-fixture 你好');
+  assert.equal(switched.end.data.reason.kind, 'completed', JSON.stringify(switched.end));
+  const wire = mock.requests.filter(r => r.kind === 'main').at(-1).body;
+  assert.equal(wire.model, 'deepseek-flash');
+  assert.equal(wire.max_tokens ?? wire.max_completion_tokens, 64000);
+  assert.equal(summaries().length, priorSummaries, 'short history needs no extra summary');
 
   // ---- no credential in logs or durable files; outcome records persisted
   assert.ok(!logs.includes(canary) && !logs.includes(info.token));

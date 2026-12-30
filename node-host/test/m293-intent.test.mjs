@@ -90,7 +90,20 @@ async function gate({ legacyPreference = false, discuss = 'remind' } = {}) {
   const pre = handlers.get('tools/pre-execute');
   const call = async name => { let ran = false; const out = await pre({ agent, name, arguments: '{}', signal: new AbortController().signal }, async () => { ran = true; return { kind: 'allow' }; }); return ran ? 'ran' : out; };
   const say = text => events.push(msg(text));
-  const audit = async () => { await new Promise(r => setTimeout(r, 50)); return (await readFile(join(root, 'audit', 'intent.jsonl'), 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(l => JSON.parse(l)); };
+  // The two asynchronous appends may still be queued under compiler / CI load.
+  const audit = async () => {
+    const deadline = performance.now() + 2000;
+    while (true) {
+      const raw = await readFile(join(root, 'audit', 'intent.jsonl'), 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return '';
+      });
+      const lines = raw.trim().split('\n').filter(Boolean);
+      if ((lines.length >= 2 && raw.endsWith('\n')) || performance.now() >= deadline)
+        return lines.map(l => JSON.parse(l));
+      await new Promise(r => setTimeout(r, 10));
+    }
+  };
   return { call, say, audit, done: () => rm(root, { recursive: true, force: true }) };
 }
 

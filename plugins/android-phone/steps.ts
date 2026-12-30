@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 // Pure orchestration of phone steps and one-shot approvals; no Cordis imports so it can be unit-tested.
 export type Data = Record<string, any>;
 export type Call = (method: string, body: Data, signal?: AbortSignal) => Promise<Data>;
@@ -107,7 +108,7 @@ export async function runSteps(
 }
 
 /** Actions that change the agent display and therefore wait at Android's lock gate (PhoneController.awaitUnlock). */
-export const LOCK_GATED: ReadonlySet<string> = new Set(['steps', 'find', 'collect']);
+export const LOCK_GATED: ReadonlySet<string> = new Set(['steps', 'find', 'collect', 'macro_run']);
 /** Safety cap on transparent re-calls; Android itself fails with `locked` after 10 minutes in total. */
 export const MAX_UNLOCK_RECALLS = 12;
 
@@ -122,7 +123,9 @@ export function withUnlockWait(call: Call): Call {
   return async (method, body, signal) => {
     if (method !== 'phone' || !LOCK_GATED.has(String(body.action))) return call(method, body, signal);
     if (signal?.aborted) throw Error('phone session stopped');
-    const onAbort = () => { void call('phone', {action: 'stop', sessionId: body.sessionId}).catch(() => undefined); };
+    const dispatch_id = randomUUID();
+    body = {...body, dispatch_id};
+    const onAbort = () => { void call('phone', {action: 'stop', sessionId: body.sessionId, dispatch_id}).catch(() => undefined); };
     signal?.addEventListener('abort', onAbort, {once: true});
     try {
       for (let i = 0; ; i++) {
@@ -156,7 +159,7 @@ export function phoneError(r: Data): string {
 export function stepFor(action: string, args: Data): Data {
   const pick = (...keys: string[]) => Object.fromEntries(keys.filter(k => args[k] !== undefined && args[k] !== null).map(k => [k, args[k]]));
   switch (action) {
-    case 'tap': case 'long_press': return {action, ...pick('ref', 'target', 'x', 'y', 'expect')};
+    case 'tap': case 'long_press': return {action, ...pick('ref', 'target', 'resource_id', 'x', 'y', 'expect')};
     case 'type': return {action, ...pick('ref', 'target', 'x', 'y', 'text', 'enter', 'expect')};
     case 'clear': return {action, ...pick('ref', 'target', 'x', 'y')};
     case 'scroll': return {action, ...pick('ref', 'target', 'direction', 'expect')};
@@ -229,4 +232,37 @@ export function phoneStatusText(r: Data): string {
   const steps = r.ready === false || r.locked === true ? phoneSetupSteps(r) : [];
   if (!steps.length) return render({...summary, next: r.ready === false ? 'Phone control is not ready; ask the user to open 设置 → 设置手机操作.' : 'Ready. Open apps with phone_launch_app (background virtual display, created on demand).'});
   return render({...summary, setup: '设置 → 设置手机操作', next: steps});
+}
+
+// Extended script command. The runner still owns target resolution, retry, expect, and every individual input.
+export async function repeatMoving(call:Call,approve:Approve,sid:string,request:Data,user:string,
+  signal:AbortSignal,bypass:boolean,checkpoint:(n:number)=>void){
+  const {target,app,count}=request;
+  if(typeof target!=='string'||!target.trim()||!user.includes(target)||typeof app!=='string'||!app.trim()||
+     !Number.isInteger(count)||count<2||count>1000||!new RegExp('(?:^|[^0-9])'+count+'\\s*(?:次|times?\\b)','i').test(user))
+    throw Error('重复点击需要明确的目标、包名和用户指定次数');
+  let done=0;
+  let previous:string|undefined;
+  while(done<count){
+    signal.throwIfAborted();
+    const batch=Array.from({length:Math.min(MAX_STEPS,count-done)},()=>({action:'tap',target}));
+    const scoped:Call=(method,body,s)=>call(method,body.action==='steps'
+      ? {...body,moving_app:app,moving_previous:previous}:body,s);
+    const result=await runSteps(scoped,approve,sid,batch,undefined,signal,undefined,bypass);
+    const rows:Data[]=result.results;
+    let prefix=0;
+    for(const row of rows){
+      if(!row.ok||row.met===false||/received; no visible change|no_effect/.test(row.detail??''))break;
+      prefix++;
+    }
+    if(prefix===rows.length && prefix>0 && result.effect==='no_effect')prefix--;
+    done+=prefix;
+    if(result.ok===false||result.completed!==true||prefix!==batch.length||!result.moving_last||result.effect==='no_effect'){
+      return {...result,completed:false,local_prefix:done,stopped_at:done};
+    }
+    previous=result.moving_last;
+    if(done===count)return {...result,local_prefix:done};
+    checkpoint(done);
+  }
+  throw Error('Invalid count');
 }

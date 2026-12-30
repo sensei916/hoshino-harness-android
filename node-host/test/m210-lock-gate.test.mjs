@@ -63,3 +63,19 @@ test('aborting the tool call while Android waits tells Android to stop the stale
   assert.equal(seen[1].sessionId, 's9');
   assert.equal(seen[1].signal, false, 'the stop itself is not tied to the aborted signal');
 });
+
+test('unlock retries and stop use the same dispatch id, independent calls never share it', async () => {
+  const seen = [];
+  const ac = new AbortController();
+  const call = withUnlockWait(async (_, body) => {
+    seen.push(body.dispatch_id);
+    if (seen.length === 1) return waiting;
+    if (seen.length === 2) ac.abort();
+    return {ok:true};
+  });
+  await call('phone', {action:'find',sessionId:'s'}, ac.signal);
+  await call('phone', {action:'find',sessionId:'s'});
+  assert.ok(seen[0]);
+  assert.deepEqual(seen.slice(0,3), Array(3).fill(seen[0]));
+  assert.notEqual(seen[3],seen[0]);
+});

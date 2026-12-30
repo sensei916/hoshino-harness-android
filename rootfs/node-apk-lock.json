@@ -1,34 +1,38 @@
 {
   "arm64-v8a": {
-    "version": "24.18.1-r0",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/nodejs-24.18.1-r0.apk",
-    "sha256": "c8d2a5fe776d0f5f3d8fd0ea41312317a0dc1d56ecd00c59ffadfc2d6c486f90",
-    "bytes": 19196521,
+    "version": "24.24.0-r0",
+    "sha256": "0ece66751795f6be4646dab49eafe8ed8ef95cb9b579bd794f348d775d8db6ea",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/nodejs-24.24.0-r0.apk",
+    "bytes": 17996548,
     "headers": {
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/nodejs-dev-24.18.1-r0.apk",
-      "sha256": "437023e0737e4d8fa25c6eafcda0e4a4996e25364ffdb70b0e18163e74d3b7cb",
-      "bytes": 310161
+      "version": "24.24.0-r0",
+      "sha256": "43864e66bdb8f2a38a0aa4e78b17c66e39e14dde9f8f0e2f0a35e3979908796d",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/nodejs-dev-24.24.0-r0.apk",
+      "bytes": 311422
     },
     "developmentLibraries": {
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/nodejs-libs-24.18.1-r0.apk",
-      "sha256": "70bd5da60434610e377a5295067c18f0a81faed941a82efaf58497b8816fe5a5",
-      "bytes": 17249371
+      "version": "24.24.0-r0",
+      "sha256": "bd5f2d42cab30596b89bf5f0201195384287034f7ddc062105a1ec79284c9fb8",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/nodejs-libs-24.24.0-r0.apk",
+      "bytes": 18192719
     }
   },
   "x86_64": {
-    "version": "24.18.1-r0",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/nodejs-24.18.1-r0.apk",
-    "sha256": "3c78c9bc8a1d52cc18e79f94120d69ae7705dab1d77054dfa040a064bf344b87",
-    "bytes": 19753406,
+    "version": "24.24.0-r0",
+    "sha256": "5c7746b02974ff91309ca112a5cb46921900440d90967b6d8dc88da98524cf60",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/nodejs-24.24.0-r0.apk",
+    "bytes": 18601289,
     "headers": {
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/nodejs-dev-24.18.1-r0.apk",
-      "sha256": "4a94bcd128342729942424d00474e50b929a2ddc50db7d3b3f1b47ae190ac996",
-      "bytes": 310201
+      "version": "24.24.0-r0",
+      "sha256": "3445759399a4131ba873c8414de61964d7bfbec9e6d3e4c1f8e3646cf416f1d0",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/nodejs-dev-24.24.0-r0.apk",
+      "bytes": 311466
     },
     "developmentLibraries": {
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/nodejs-libs-24.18.1-r0.apk",
-      "sha256": "1dbf92b7022c5793508d8fc180e5783545bb2e87287cb2dd5e614b41c769a93b",
-      "bytes": 17835268
+      "version": "24.24.0-r0",
+      "sha256": "2381d576ebe2dce6d218acac9f074a70d3639fe44b47d9273af68101fc3149c4",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/nodejs-libs-24.24.0-r0.apk",
+      "bytes": 18808778
     }
   }
 }

@@ -28,8 +28,8 @@ test('real bundled TS language service: semantic error, exact definition/referen
 });
 test('unsupported language does not issue a false zero diagnostics PASS',async t=>{const p=await setup(t);await writeFile(join(p,'src.py'),'x = 1');const d=await inspect(p,{operation:'diagnostics',path:'src.py'});assert.equal(d.available,false);assert.equal(d.complete,false);});
 
-test('all four tool definitions register against real upstream schema DSL with closed nested patch schema',async()=>{
+test('all six tool definitions register against real upstream schema DSL with closed nested patch schema',async()=>{
  const {apply}=await import('../dist/plugins/hoshino-code-intel/index.js'),names=[];
- apply({androidBridge:{bootstrap:{workspace:'/unused'}},hoshinoUnified:{component:()=>()=>{}},provide(){},effect(){},tools:{register(t){names.push(t.name)}}});
- assert.deepEqual(names,['apply_structured_patch','project_symbol_index','lsp_diagnostics','repo_map_snapshot']);
+ apply({androidBridge:{bootstrap:{workspace:'/unused',home:'/unused',safeMode:true}},hoshinoUnified:{component:()=>()=>{}},provide(){},effect(){},tools:{register(t){names.push(t.name)}}});
+ assert.deepEqual(names,['codegraph_query','codegraph_refresh','apply_structured_patch','project_symbol_index','lsp_diagnostics','repo_map_snapshot']);
 });

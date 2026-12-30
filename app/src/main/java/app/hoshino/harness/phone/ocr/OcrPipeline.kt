@@ -22,6 +22,9 @@ class OcrPipeline(detModel: String, recModel: String, threads: Int = 4) : AutoCl
     private val env = OrtEnvironment.getEnvironment()
     private val options = OrtSession.SessionOptions().apply {
         setIntraOpNumThreads(threads)
+        setInterOpNumThreads(1)
+        addConfigEntry("session.intra_op.allow_spinning", "0")
+        addConfigEntry("session.inter_op.allow_spinning", "0")
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
     }
     private val det = env.createSession(detModel, options)

@@ -1,85 +1,7 @@
 package app.hoshino.harness.phone
 
+import kotlinx.coroutines.withTimeoutOrNull
 import java.security.MessageDigest
-
-/** What the runner needs from a screen. The Android implementation reads accessibility windows of the agent display. */
-interface PhonePort {
-    val exactExpect: Boolean get() = false
-    /** Fresh read with stable refs. */
-    suspend fun read(): ScreenSnapshot
-    /** Executes one action on the already-resolved [target] (null for point/back/key/open_app/scroll without target). */
-    suspend fun perform(step: PhoneStep, target: UiElement?): ActionOutcome
-    /** Suspends until the UI changes (accessibility event) or [timeoutMs] passes; true when something changed. */
-    suspend fun awaitChange(timeoutMs: Long): Boolean
-    /** Suspends until no UI change for [quietMs] or [timeoutMs]; true when it became quiet. */
-    suspend fun waitQuiet(quietMs: Long, timeoutMs: Long): Boolean
-    fun now(): Long
-
-    /**
-     * A-1: captures the tree hash and frame signature, subscribes to UI events of this display, and only then runs
-     * [block] (the action and the wait after it) while the subscription is active, so the first events caused by
-     * the action are never lost and the wait compares with the screen as it was **before** the action.
-     *
-     * The default is for ports that cannot watch (test fakes): it has no "before" baseline and falls back to
-     * waiting for quiet after the action, i.e. the pre-WP-1 behaviour. [AndroidPhoneScreen] overrides it.
-     */
-    suspend fun <T> watch(block: suspend (ChangeProbe) -> T): T = block(object : ChangeProbe {
-        override suspend fun awaitStableChange(): ChangeWait.Result {
-            val t = now()
-            waitQuiet(StepRunner.QUIET_MS, StepRunner.SETTLE_MAX_MS)
-            return ChangeWait.Result(changed = true, treeChanged = true, frameChanged = false, settled = true, waitedMs = now() - t)
-        }
-        override fun events(): Long = 0
-        override suspend fun awaitEventAfter(seen: Long, timeoutMs: Long): Boolean = awaitChange(timeoutMs)
-    })
-}
-
-/** The "before" baseline and event clock of one action ([PhonePort.watch]). */
-interface ChangeProbe {
-    /** Waits by the [ChangeWait] rules and says whether the screen changed compared with before the action. */
-    suspend fun awaitStableChange(): ChangeWait.Result
-    /** Number of UI events seen since the subscription (before the action). */
-    fun events(): Long
-    /** Suspends until more than [seen] events were seen, or [timeoutMs]; true on a new event. Never misses an event that arrived after [seen] was read. */
-    suspend fun awaitEventAfter(seen: Long, timeoutMs: Long): Boolean
-}
-
-/** [openedInMs]: open_app only (A-5), from the launch request until the app was usable (or the wait ended). */
-data class ActionOutcome(val ok: Boolean, val detail: String? = null, val openedInMs: Long? = null)
-
-/** 286/m2.9.2: receives each stop that no-approval / free mode let through (reason like "payment", package). */
-fun interface NoApprovalBypass { fun record(reason: String, packageName: String?) }
-
-/** Approval for one irreversible step, issued by the policy in the kernel and consumed exactly once. */
-fun interface ApprovalGate { fun consume(fingerprint: String): Boolean }
-
-data class PendingApproval(val index: Int, val step: String, val action: IrrevAction, val matched: String, val fingerprint: String, val packageName: String?)
-
-/**
- * [timing]: where the step's time went (A-7); null when the step stopped before acting.
- * [change]: A-1 verdict of the wait after the action compared with the screen before it; null for steps that waited
- * for an expectation instead, for `wait` steps and for steps that did not act.
- */
-data class StepResult(
-    val index: Int, val step: String, val ok: Boolean, val detail: String? = null, val waitedMs: Long = 0, val met: Boolean? = null,
-    val timing: StepTiming? = null, val change: ChangeWait.Result? = null, val openedInMs: Long? = null,
-)
-
-data class StepsResult(
-    val results: List<StepResult>,
-    val stoppedAt: Int?,
-    val reason: String?,
-    val pending: PendingApproval? = null,
-    val chooser: Chooser? = null,
-    val needsUser: NeedsUser? = null,
-    val screen: ScreenSnapshot? = null,
-    /** Milliseconds of the read before the first step (A-7). */
-    val initialReadMs: Long = 0,
-) {
-    val completed: Boolean get() = stoppedAt == null
-    /** Some acted step changed only the picture (self-drawn UI): [ActionEffects] must not call that no_effect. */
-    val frameChanged: Boolean get() = results.any { it.change?.frameChanged == true }
-}
 
 /**
  * Runs 1..20 known steps in a row without asking the model between them. Each step resolves its target on
@@ -97,6 +19,7 @@ class StepRunner(
     private val noApproval: NoApprovalBypass? = null,
     private val stopRequested: () -> String? = { null },
     private val enforceGates: Boolean = false,
+    private val macro:Boolean=false,
 ) {
     private val gated: Boolean get() = enforceGates && noApproval == null
 
@@ -107,25 +30,31 @@ class StepRunner(
     private suspend fun timedRead(): ScreenSnapshot { val t = port.now(); try { return port.read() } finally { readMs += port.now() - t } }
     private suspend fun timedWaitQuiet(quietMs: Long, timeoutMs: Long): Boolean { val t = port.now(); try { return port.waitQuiet(quietMs, timeoutMs) } finally { waitMs += port.now() - t } }
     private suspend fun timedAwaitEvent(probe: ChangeProbe, seen: Long, timeoutMs: Long): Boolean { val t = port.now(); try { return probe.awaitEventAfter(seen, timeoutMs) } finally { waitMs += port.now() - t } }
-    private suspend fun timedStableChange(probe: ChangeProbe): ChangeWait.Result { val t = port.now(); try { return probe.awaitStableChange() } finally { waitMs += port.now() - t } }
+    private suspend fun timedStableChange(probe: ChangeProbe, capMs: Long): ChangeWait.Result {
+        val t = port.now()
+        try { return probe.awaitStableChange(capMs) } finally { waitMs += port.now() - t }
+    }
 
-    private class Acted(val outcome: ActionOutcome, val started: Long, val acted: Long, val met: Boolean?, val screen: ScreenSnapshot?, val change: ChangeWait.Result?)
+    private class Acted(val outcome: ActionOutcome, val started: Long, val actMs: Long, val settled: Settled?)
 
     suspend fun run(steps: List<PhoneStep>, appLabel: String? = null): StepsResult {
         val results = mutableListOf<StepResult>()
         // 287: skip redundant pre-launch port.read() (which triggers blank-display OCR on cold start) when
         // free mode begins with open_app; open_app does not resolve against the current screen.
+        stopRequested()?.let { return StepsResult(results, 0, it, null, null, null, null, 0L, null) }
         val firstRead = port.now()
         var screen: ScreenSnapshot? = if (!gated && steps.firstOrNull()?.kind == StepKind.open_app) null else port.read()
+        val initialScreen = screen
         val initialReadMs = port.now() - firstRead
         fun result(done: List<StepResult>, stoppedAt: Int?, reason: String?, pending: PendingApproval? = null, chooser: Chooser? = null, needsUser: NeedsUser? = null, screen: ScreenSnapshot? = null) =
-            StepsResult(done, stoppedAt, reason, pending, chooser, needsUser, screen, initialReadMs)
-        for ((i, step) in steps.withIndex()) {
+            StepsResult(done, stoppedAt, reason, pending, chooser, needsUser, screen, initialReadMs, initialScreen)
+        for ((i, original) in steps.withIndex()) {
             val stepStart = port.now()
             readMs = 0L; waitMs = 0L
             stopRequested()?.let { return result(results, i, it, screen = screen) }
-            if (screen == null && step.kind != StepKind.open_app) screen = timedRead()
+            if (screen == null && original.kind != StepKind.open_app) screen = timedRead()
             val cur = screen
+            val step = if(macro && cur!=null)MacroVm.repair(original,cur) else original
             if (gated && cur != null) {
                 SystemScreens.chooser(cur, appLabel)?.let { c ->
                     val picking = step.kind == StepKind.tap && (step.ref != null && c.options.any { it.ref == step.ref } || step.target != null)
@@ -136,6 +65,7 @@ class StepRunner(
                 is Resolved.Fail -> return result(results + StepResult(i, step.describe(), false, r.why), i, r.why, screen = cur)
                 is Resolved.Ok -> r.element
             }
+            val irreversible = cur?.let { IrreversibleDetector.classify(step, it, target) }
             if ((enforceGates || noApproval != null) && cur != null) {
                 if (step.kind == StepKind.type && (target?.password == true || (target == null && cur.elements.any { it.focused && it.password }))) {
                     if (noApproval != null) noApproval.record("password", cur.packageName)
@@ -145,7 +75,7 @@ class StepRunner(
                     if (noApproval != null) noApproval.record(n.reason, cur.packageName)
                     else return result(results, i, "needs_user", needsUser = n, screen = cur)
                 }
-                IrreversibleDetector.classify(step, cur, target)?.let { hit ->
+                irreversible?.let { hit ->
                     if (noApproval != null) noApproval.record("irreversible:" + hit.action.name, cur.packageName)
                     else {
                         if (hit.action == IrrevAction.pay) return result(results, i, "payment", needsUser = NeedsUser("payment", "payment is always done by the user: ${hit.matched}"), screen = cur)
@@ -154,25 +84,22 @@ class StepRunner(
                     }
                 }
             }
-            val nextStep = steps.getOrNull(i + 1)
-            // A-1: subscribe and take the "before" baseline first, then act and wait inside the same subscription.
+            // One subscription and one timeout for the entire step, including any alternate input.
             val a = port.watch { probe ->
-                val started = port.now()
-                val outcome = stopRequested()?.let { ActionOutcome(false,it) } ?: port.perform(step, target)
-                val acted = port.now()
-                if (!outcome.ok) Acted(outcome, started, acted, null, null, null)
-                else { val s = settle(step, probe, outcome, cur, nextStep); Acted(outcome, started, acted, s.met, s.screen, s.change) }
+                act(step, target, cur, steps.getOrNull(i + 1), probe, irreversible != null)
             }
-            val (outcome, started, acted) = Triple(a.outcome, a.started, a.acted)
-            if (!outcome.ok) {
-                val timing = StepTiming(started - stepStart, acted - started, 0, 0, acted - stepStart)
-                return result(results + StepResult(i, step.describe(), false, outcome.detail, timing = timing, openedInMs = outcome.openedInMs), i, outcome.detail ?: "action failed", screen = runCatching { port.read() }.getOrNull() ?: cur)
-            }
-            val met = a.met
-            val afterStep = a.screen!!
-            screen = afterStep
+            val outcome = a.outcome
             val end = port.now()
-            results += StepResult(i, step.describe(), true, outcome.detail, end - started, met, StepTiming(started - stepStart, acted - started, waitMs, readMs, end - stepStart), a.change, outcome.openedInMs)
+            val timing = StepTiming(a.started - stepStart, a.actMs, waitMs, readMs, end - stepStart)
+            val met = a.settled?.met
+            results += StepResult(i, step.describe(), outcome.ok, outcome.detail, end - a.started, met, timing,
+                a.settled?.change, outcome.openedInMs)
+            if (!outcome.ok) {
+                return result(results, i, outcome.detail ?: "action failed",
+                    screen = a.settled?.screen ?: runCatching { port.read() }.getOrNull() ?: cur)
+            }
+            val afterStep = a.settled!!.screen
+            screen = afterStep
             if (met == false) return result(results, i, "expectation not met within ${step.expect?.timeoutMs}ms", screen = afterStep)
             if (gated) {
                 SystemScreens.needsUser(afterStep)?.let { n -> if (i < steps.lastIndex) return result(results, i + 1, "needs_user", needsUser = n, screen = afterStep) }
@@ -189,6 +116,83 @@ class StepRunner(
     }
 
     private class Settled(val met: Boolean?, val screen: ScreenSnapshot, val change: ChangeWait.Result?)
+
+    /** Each accepted route can advance only once, even if a port reports an unexpected transport. */
+    private fun alternate(
+        attempt: PhoneStep, route: TapRoute, target: UiElement?, before: ScreenSnapshot, irreversible: Boolean,
+    ): TapRoute? {
+        if (irreversible || port.exactExpect || before.secure || attempt.retry == TapRoute.Hold ||
+            target?.let { it.password || !it.enabled || it.editable || it.checked != null || it.selected } == true)
+            return null
+        return when {
+            attempt.kind == StepKind.long_press -> if (route == TapRoute.Node) TapRoute.Hold else null
+            attempt.kind != StepKind.tap -> null
+            attempt.retry == null && (route == TapRoute.Node || route == TapRoute.Point) -> TapRoute.Gesture
+            route == TapRoute.Gesture && target?.longClickable == true && !TapGeometry.isPoint(attempt) -> TapRoute.Hold
+            else -> null
+        }
+    }
+
+    private suspend fun act(
+        step: PhoneStep, target: UiElement?, before: ScreenSnapshot?, next: PhoneStep?,
+        probe: ChangeProbe, irreversible: Boolean,
+    ): Acted {
+        if (before != null && (step.kind == StepKind.tap || step.kind == StepKind.long_press)) {
+            TapGeometry.point(step, target, before.width, before.height)?.let { probe.trackTap(it.first, it.second) }
+        }
+        val started = port.now()
+        var actMs = 0L
+        var deadline = Long.MAX_VALUE
+        var attempt = step
+        var routes = ""
+        while (true) {
+            val t = port.now()
+            val out = stopRequested()?.let { ActionOutcome(false, it) } ?: if (attempt.retry == null)
+                port.perform(attempt, target)
+            else withTimeoutOrNull(deadline - t) { port.perform(attempt, target) }
+                ?: ActionOutcome(false, "tap retry timed out")
+            val acted = port.now()
+            actMs += acted - t
+            if (!out.ok) return Acted(out, started, actMs, null)
+            if (attempt.retry == null) deadline = acted + (step.expect?.timeoutMs ?: ChangeWait.CAP_MS)
+            val route = out.tapRoute
+            val retry = if (route != null && before != null) alternate(attempt, route, target, before, irreversible) else null
+            val checkAt = if (retry != null && step.expect != null)
+                acted + noEventCap(before) else Long.MAX_VALUE
+            val s = settle(step, probe, out, before, next, deadline, checkAt)
+            if (route == null || before == null) return Acted(out, started, actMs, s)
+            routes = if (routes.isEmpty()) route.name else "$routes→${route.name}"
+            stopRequested()?.let { return Acted(ActionOutcome(false, it), started, actMs, s) }
+            val changed = s.change?.changed == true || !ActionEffects.sameScreen(before, s.screen)
+            // Quiet alone also holds when the input never arrived.
+            val expected = s.met == true && step.expect?.let { it.text != null || it.gone != null || it.app != null } == true
+            val visual = !changed && !expected && probe.visualChange()
+            val confirmed = changed || visual || expected
+            val duration = if (retry == TapRoute.Hold) AndroidPhoneScreen.LONG_PRESS_MS else AndroidPhoneScreen.TAP_MS
+            if (!confirmed && retry != null && port.now() + duration + ChangeWait.POLL_MS <= deadline &&
+                !probe.clickAcknowledged() && probe.events() == 0L && SystemScreens.needsUser(before) == null &&
+                (resolve(step, s.screen) as? Resolved.Ok)?.element == target) {
+                attempt = step.copy(retry = retry)
+                continue
+            }
+            // An early checkpoint must not shorten the caller's explicit expectation timeout.
+            val final = if (s.met == false && port.now() < deadline)
+                settle(step, probe, out, before, next, deadline, Long.MAX_VALUE) else s
+            val change = when {
+                s.change != null -> s.change.copy(changed = changed || visual, waitedMs = waitMs,
+                    treeChanged = s.change.treeChanged || changed && !s.change.changed,
+                    frameChanged = s.change.frameChanged || visual)
+                visual -> ChangeWait.Result(true, false, true, true, waitMs)
+                else -> null
+            }
+            val result = when {
+                confirmed || s.met == false -> if (attempt.retry == null) out else out.copy(detail = routes)
+                probe.clickAcknowledged() -> out.copy(detail = "$routes received; no visible change")
+                else -> out.copy(ok = false, detail = "no_effect: $routes unconfirmed")
+            }
+            return Acted(result, started, actMs, Settled(final.met, final.screen, change))
+        }
+    }
 
     /**
      * 287: when a multi-step batch has no explicit `expect` on step i, but step i+1 requires a new target
@@ -220,8 +224,10 @@ class StepRunner(
         outcome: ActionOutcome,
         before: ScreenSnapshot?,
         nextStep: PhoneStep?,
+        deadline: Long,
+        checkAt: Long,
     ): Settled {
-        val e = step.expect ?: step.takeIf { it.kind == StepKind.wait }?.expect
+        val e = step.expect
         if (e == null) {
             val readyForNext = nextPrecondition(before, nextStep)
             // 287: openApp() already ran LaunchReady and verified the app is in front & interactive;
@@ -236,7 +242,6 @@ class StepRunner(
             }
             if (readyForNext != null) {
                 val waitStart = port.now()
-                val deadline = waitStart + ChangeWait.CAP_MS
                 var firstHash: Long? = before?.hash
                 while (true) {
                     val seen = probe.events()
@@ -248,7 +253,7 @@ class StepRunner(
                     }
                     if (stopRequested() != null) return Settled(null, s, null)
                     val now = port.now()
-                    val noEventCap = if ((before ?: s).elements.any { it.clickable && !it.ocr }) 700L else ChangeWait.NO_EVENT_CAP_MS
+                    val noEventCap = noEventCap(before ?: s)
                     if (now >= deadline || (seen == 0L && now - waitStart >= noEventCap && s.hash == firstHash)) {
                         val changed = before == null || s.hash != before.hash || s.packageName != before.packageName || s.texts != before.texts
                         return Settled(null, s, ChangeWait.Result(changed = changed, treeChanged = changed, frameChanged = false, settled = false, waitedMs = waitMs))
@@ -256,26 +261,26 @@ class StepRunner(
                     timedAwaitEvent(probe, seen, minOf(deadline - now, NEXT_STEP_POLL_MS))
                 }
             }
-            val change = timedStableChange(probe)
+            val change = timedStableChange(probe, (deadline - port.now()).coerceAtLeast(0))
             return Settled(null, timedRead(), change)
         }
-        val deadline = port.now() + e.timeoutMs
         while (true) {
             // Read the event count before reading the screen: an event that lands after the read wakes the wait below.
             val seen = probe.events()
+            val until = if (seen == 0L) minOf(checkAt, deadline) else deadline
+            val s: ScreenSnapshot
             if (e.quiet) {
-                val quiet = timedWaitQuiet(QUIET_MS, (deadline - port.now()).coerceAtLeast(0))
-                val s = timedRead()
+                val quiet = timedWaitQuiet(QUIET_MS, (until - port.now()).coerceAtLeast(0))
+                s = timedRead()
                 if (quiet && conditionsMet(e, s)) return Settled(true, s, null)
             } else {
-                val s = timedRead()
+                s = timedRead()
                 if (conditionsMet(e, s) && (!port.exactExpect || e.text == null ||
                     s.elements.count { it.name == e.text && it.enabled && !it.ocr } == 1)) return Settled(true, s, null)
                 if (gated && (SystemScreens.chooser(s) != null || SystemScreens.needsUser(s) != null)) return Settled(null, s, null)
             }
-            if (stopRequested() != null) return Settled(false,timedRead(),null)
-            val left = deadline - port.now()
-            if (left <= 0) return Settled(false, timedRead(), null)
+            val left = until - port.now()
+            if (left <= 0 || stopRequested() != null) return Settled(false, s, null)
             timedAwaitEvent(probe, seen, left)
         }
     }
@@ -284,6 +289,9 @@ class StepRunner(
         const val QUIET_MS = 400L
         const val SETTLE_MAX_MS = 2_500L
         const val NEXT_STEP_POLL_MS = 100L
+
+        internal fun noEventCap(s: ScreenSnapshot?) =
+            if (s?.elements?.any { it.clickable && !it.ocr } == true) 700L else ChangeWait.NO_EVENT_CAP_MS
 
         /**
          * A step the agent must not take on this screen whatever the approval mode: typing or clearing on any screen that
@@ -320,31 +328,6 @@ class StepRunner(
         sealed interface Resolved { data class Ok(val element: UiElement?) : Resolved; data class Fail(val why: String) : Resolved }
 
         /** Finds the element a step acts on. Text targets prefer exact, then contained, then clickable; ambiguity fails. */
-        fun resolve(step: PhoneStep, s: ScreenSnapshot): Resolved {
-            step.ref?.let { r ->
-                return s.byRef(r)?.let { Resolved.Ok(it) } ?: Resolved.Fail("$r is not on the current screen; read the screen again")
-            }
-            step.resourceId?.let { id ->
-                val matches = s.elements.filter { it.exactResourceId == id && it.enabled }
-                val target = matches.singleOrNull() ?: return Resolved.Fail("Resource $id is missing or ambiguous")
-                return Resolved.Ok(target)
-            }
-            step.target?.let { t ->
-                val n = t.filterNot(Char::isWhitespace).lowercase()
-                fun key(e: UiElement) = e.name.filterNot(Char::isWhitespace).lowercase()
-                val exact = s.elements.filter { key(it) == n }
-                val pool = exact.ifEmpty { s.elements.filter { key(it).contains(n) && n.isNotEmpty() } }
-                if (pool.isEmpty()) return Resolved.Fail("no element shows \"$t\"")
-                val preferred = pool.filter { it.clickable || it.editable }.ifEmpty { pool }
-                val distinct = preferred.distinctBy { "${it.cx / 20},${it.cy / 20}" }
-                if (distinct.size > 1 && exact.size != 1) return Resolved.Fail("\"$t\" matches ${distinct.size} elements: " + distinct.take(5).joinToString { "${it.ref} \"${it.name.take(20)}\"" })
-                return Resolved.Ok(distinct.first())
-            }
-            if (step.x != null && step.y != null && step.kind != StepKind.swipe) {
-                val under = s.elements.filter { e -> e.bounds.size == 4 && step.x in e.bounds[0]..e.bounds[2] && step.y in e.bounds[1]..e.bounds[3] }
-                return Resolved.Ok(under.filter { it.clickable || it.editable }.minByOrNull { (it.bounds[2] - it.bounds[0]) * (it.bounds[3] - it.bounds[1]) })
-            }
-            return Resolved.Ok(null)
-        }
+        fun resolve(step: PhoneStep, s: ScreenSnapshot): Resolved = StepTargetResolver.resolve(step, s)
     }
 }

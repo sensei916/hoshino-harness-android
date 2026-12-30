@@ -1,3 +1,4 @@
+import {normalizeDialect,controls,allowedFields} from './native-v2.js';
 import {evaluateFormula} from './evaluator.js';
 import {actionTypes,idPattern,widgetTypes,type ObjectValue as Obj} from './schema.js';
 export const surfaceLimit=48*1024;
@@ -25,12 +26,13 @@ function item(raw:unknown,t:string):Obj {
   case 'structured_form':{more='control options min max step value';const k=pick(x.control,['toggle','text','single','multi','slider']);if(k==='single'||k==='multi'){const opts=arr(x.options,16).map(v=>str(v,100));unique(opts);if(x.value!==undefined){if(k==='single')pick(x.value,opts);else arr(x.value,16,true).forEach(o=>pick(o,opts));}}else if(k==='slider')bounds(x);else if(k==='toggle'&&x.value!==undefined&&typeof x.value!=='boolean')bad();else if(k==='text'&&x.value!==undefined)str(x.value,1000,true);break;}
   case 'diff_review_card':more='before after';str(x.before,1600,true);str(x.after,1600,true);break;
   case 'kpi_strip':case 'callout_grid':more='value unit';if(typeof x.value==='number')num(x.value);else str(x.value??'',300,true);if(x.unit!==undefined)str(x.unit,25,true);break;
-  default:more='';
+  default:more=controls.has(t)?allowedFields(t,x):'';
  }
  fields(x,base+more);return x;
 }
 function widget(raw:unknown):Obj {
  const w=obj(raw);id(w.id);str(w.title,120);const t=pick(w.type,widgetTypes);const items=arr(w.items).map(v=>item(v,t));unique(items.map(x=>id(x.id)));let extra='';
+ if(t==='single_choice'&&items.filter(r=>r.value===true).length>1)bad();
  if(t==='interactive_calculator'){extra='outputs';const vars=Object.fromEntries(items.map(x=>[id(x.id),num(x.value??x.min)]));arr(w.outputs,8).forEach(o=>{const y=obj(o);fields(y,'label formula unit');str(y.label,80);if(y.unit!==undefined)str(y.unit,25,true);evaluateFormula(str(y.formula,256),vars);});}
  if(t==='data_chart'){extra='chart';pick(w.chart??'line',['line','bar','radar','ring']);if(w.chart==='ring'&&items.some(i=>Number(i.value)<0))bad();}
  if(t==='comparison_matrix'){extra='columns';const columns=arr(w.columns,12);columns.forEach(c=>str(c,80));if(items.some(i=>(i.cells as unknown[]).length!==columns.length))bad();}
@@ -44,7 +46,8 @@ export function validateSurface(raw:unknown,engine:unknown):Validated{
   let data=raw;
   if(data&&typeof data==='object'&&!Array.isArray(data)&&Object.keys(data).length===1&&typeof (data as Obj).json==='string')data=(data as Obj).json;
   if(typeof data==='string'){if(Buffer.byteLength(data)>surfaceLimit)bad();let s=data.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1');data=JSON.parse(s);}
-  const o=obj(data);if(Buffer.byteLength(JSON.stringify(o))>surfaceLimit)bad();title=str(o.title,120);if(o.fallback!==undefined)fallback=str(o.fallback,3200,true);
+  if(Buffer.byteLength(JSON.stringify(data??null))>surfaceLimit)bad();
+  const o=obj(engine==='native'?normalizeDialect(data):data);if(Buffer.byteLength(JSON.stringify(o))>surfaceLimit)bad();title=str(o.title,120);if(o.fallback!==undefined)fallback=str(o.fallback,3200,true);
   if(o.v!==undefined&&o.v!==1)bad();if(o.engine!==undefined&&o.engine!==engine)bad();pick(engine,['native','sandbox_html']);const acts=arr(o.actions??[],8,true).map(a=>{
    const x=obj(a);fields(x,'id label kind payload');const key=id(x.id);str(x.label,96);pick(x.kind,actionTypes);
    const payload=obj(x.payload??{});if(Buffer.byteLength(JSON.stringify(payload))>4096||Object.keys(payload).length>16)bad();

@@ -38,6 +38,17 @@ object FrameMath {
         return a.indices.count { abs(a[it] - b[it]) > CELL_DELTA } >= MIN_CELLS
     }
 
+    /** A small toggle can change colour without altering the tree or even a single global luma cell. */
+    internal fun patchDiffers(a: IntArray?, b: IntArray?): Boolean {
+        if (a == null || b == null || a.size != b.size) return false
+        var changed = 0
+        for (i in a.indices) {
+            fun delta(shift: Int) = abs((a[i] shr shift and 255) - (b[i] shr shift and 255))
+            if (maxOf(delta(0), delta(8), delta(16)) >= 32 && ++changed >= 4) return true
+        }
+        return false
+    }
+
     /** 至少 [PAGE_SHARE] 的格子变了:换了一整页(或整屏在动),不是头像动图、光标、进度圈这类局部变化。 */
     fun pageChanged(a: IntArray?, b: IntArray?): Boolean {
         if (a == null || b == null || a.size != b.size) return false

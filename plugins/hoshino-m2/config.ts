@@ -14,7 +14,7 @@ export const modes=[
 ];
 export const defaults:Record<string,Data>={
  'modes.json':{modes},
- 'approval.json':{mode:'none',highRiskAsk:false,rules:[],timeoutMs:20000,failure:'ask',scopes:{workspaces:{},sessions:{},modes:{}}},
+ 'approval.json':{mode:'none',taintAction:'audit-only',freedom:{unlocks:{systemSettings:true,selfControl:true,sensitiveInputs:true,unrestrictedShell:true,screenOffContinue:true}},highRiskAsk:false,rules:[],timeoutMs:20000,failure:'ask',scopes:{workspaces:{},sessions:{},modes:{}}},
  'prompts.json':{base:{operation:'append',text:''},global:{operation:'append',text:''},sessions:{},variables:{},injectTools:true,templates:[]},
  'search.json':{sources:['duckduckgo','bing','baidu','wikipedia','github','arxiv','npm','stackexchange','hackernews'],searxng:[],timeoutMs:18000,cacheSeconds:300,proxy:'system'},
  'build.json':{repository:'',workflow:'m2.yml',branch:'hoshino/self-update',allowLocal:false},

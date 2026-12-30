@@ -1,116 +1,218 @@
-// M3.5 layer 6: optional external executor — a thin client for a Codex App Server the user runs themselves.
-// Nothing is bundled into the APK. The user points Hoshino at either
-//   - a WebSocket the app server listens on (for example on their own computer on the same network), or
-//   - an executable already installed inside the on-device Linux environment (spawned as `<bin> app-server`, stdio).
-// One protocol version is accepted (PROTOCOL below). thread / turn / item events become unified progress, approval
-// requests become the app's one approval sheet, the connection is closed after an idle period, and every finished
-// turn can be written as a portable handoff record (hoshino-m2/handoff.ts) so work moves between executors at turn
-// boundaries.
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { classifyEndpoint, DriverProtocolError, type DriverInputItem, type DriverOptions,
+  verifyLocalExecutable, allowedForDriver, isSupportedVersion, MIN_SERVER_VERSION, redactError,
+  type ExecutorHooks, type TurnResult, type ItemSummary } from './driver-protocol.js';
+import { wsTransport } from './driver-transport.js';
+import { DriverProbe } from './driver-probe.js';
+import { labelOf } from './driver-messages.js';
 
-export const PROTOCOL = 'codex-app-server/v2';
-/** The only server→client requests we answer; anything else is refused with JSON-RPC -32601 and reported. */
-export const APPROVAL_METHODS: Record<string, 'command' | 'file'> = {
-  'item/commandExecution/requestApproval': 'command',
-  'item/fileChange/requestApproval': 'file',
-};
-export interface ItemSummary { id: string; type: string; status?: string; text?: string; command?: string; exitCode?: number; files?: string[] }
-export interface ExecutorHooks {
-  approve(request: { kind: 'command' | 'file'; command?: string; cwd?: string; reason?: string; files?: string[] }): Promise<boolean>;
-  progress(line: string): void;
-}
-export interface TurnResult { threadId: string; turnId: string; status: string; message: string; items: ItemSummary[]; refused: string[] }
-
-interface Transport { send(line: string): void; onLine(fn: (line: string) => void): void; onClose(fn: (why: string) => void): void; close(): void }
-
-function stdioTransport(bin: string, cwd: string): Transport {
-  const child: ChildProcessWithoutNullStreams = spawn(bin, ['app-server'], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
-  let buffer = ''; const lines: Array<(l: string) => void> = []; const closes: Array<(w: string) => void> = []; let stderr = '';
-  child.stdout.setEncoding('utf8').on('data', (d: string) => { buffer += d; for (let i = buffer.indexOf('\n'); i >= 0; i = buffer.indexOf('\n')) { const l = buffer.slice(0, i); buffer = buffer.slice(i + 1); if (l.trim()) lines.forEach(f => f(l)); } });
-  child.stderr.setEncoding('utf8').on('data', (d: string) => { stderr = (stderr + d).slice(-600); });
-  child.on('error', e => closes.forEach(f => f('无法启动：' + e.message)));
-  child.on('exit', code => closes.forEach(f => f(`进程退出（${code}）${stderr ? '：' + stderr.trim().slice(-200) : ''}`)));
-  return { send: l => child.stdin.write(l + '\n'), onLine: f => lines.push(f), onClose: f => closes.push(f), close: () => child.kill() };
-}
-function wsTransport(url: string): Transport {
-  const WS = (globalThis as any).WebSocket; if (!WS) throw new Error('This runtime has no WebSocket client.');
-  const ws = new WS(url); const lines: Array<(l: string) => void> = []; const closes: Array<(w: string) => void> = []; const queue: string[] = [];
-  ws.onopen = () => { for (const l of queue.splice(0)) ws.send(l); };
-  ws.onmessage = (e: any) => { for (const l of String(e.data).split('\n')) if (l.trim()) lines.forEach(f => f(l)); };
-  ws.onclose = (e: any) => closes.forEach(f => f(`连接关闭（${e?.code ?? ''}）`));
-  ws.onerror = () => closes.forEach(f => f('连接失败，请确认电脑上的服务已启动且同一网络可达'));
-  return { send: l => ws.readyState === 1 ? ws.send(l) : queue.push(l), onLine: f => lines.push(f), onClose: f => closes.push(f), close: () => ws.close() };
+export function secureServer(endpoint: string, cwd: string, token = '', preferredToolStyle?: 'typed' | 'flat') {
+  const cls = classifyEndpoint(endpoint);
+  if (cls.kind === 'remote-wss') {
+    if (!token || /\s/.test(token)) throw new DriverProtocolError('B 远端 wss:// 连接需要独立访问令牌', 'TRANSPORT');
+    return new CodexAppServer(endpoint, cwd, 600_000, (_ep, opts) => wsTransport(endpoint, token, opts), preferredToolStyle);
+  }
+  if (cls.kind === 'local-ws') {
+    if (token && /\s/.test(token)) throw new DriverProtocolError('访问令牌不能包含空白字符', 'TRANSPORT');
+    return new CodexAppServer(endpoint, cwd, 600_000, (_ep, opts) => wsTransport(endpoint, token || undefined, opts), preferredToolStyle);
+  }
+  throw new DriverProtocolError(cls.reason ?? 'B 远端连接需要独立认证的 wss 地址', 'TRANSPORT');
 }
 
-export class CodexAppServer {
-  private transport?: Transport;
-  private nextId = 1;
-  private pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
-  private listeners = new Set<(method: string, params: any) => void>();
-  private idleTimer?: NodeJS.Timeout;
-  private closedReason = '';
-  serverInfo: any;
-  lastUsed = 0;
-  constructor(readonly endpoint: string, private readonly cwd: string, private readonly idleMs = 10 * 60_000, private readonly makeTransport?: (endpoint: string) => Transport) {}
-  get connected() { return !!this.transport; }
-
-  async connect(hooks: ExecutorHooks) {
-    if (this.transport) return this.serverInfo;
-    const t = this.makeTransport ? this.makeTransport(this.endpoint) : /^wss?:\/\//.test(this.endpoint) ? wsTransport(this.endpoint) : stdioTransport(this.endpoint, this.cwd);
-    this.transport = t; this.closedReason = '';
-    t.onClose(why => { this.closedReason = why; this.transport = undefined; for (const p of this.pending.values()) p.reject(new Error(why)); this.pending.clear(); });
-    t.onLine(line => void this.dispatch(line, hooks));
+export class CodexAppServer extends DriverProbe {
+  async drive(goal: string | DriverInputItem[], options: DriverOptions) {
+    if (this.lane || this.transport) throw new DriverProtocolError('每个 B 回合须使用独立连接', 'TRANSPORT');
+    if (!this.makeTransport) {
+      const cls = classifyEndpoint(this.endpoint);
+      if (!cls.eligibleForB) throw new DriverProtocolError(cls.reason ?? 'B 需要本机程序、回环或加密认证连接', 'TRANSPORT');
+      if (cls.kind === 'local-stdio') await verifyLocalExecutable(this.endpoint);
+    }
+    if (options.tools.some(t => !allowedForDriver(t.name))) {
+      throw new DriverProtocolError('驱动不可递归调用或暴露受限宿主工具', 'UNSUPPORTED_PROTOCOL');
+    }
+    options.signal.throwIfAborted();
+    const stop = new AbortController();
+    let finish!: (s: string) => void, fail!: (e: Error) => void;
+    const done = new Promise<string>((ok, no) => { finish = ok; fail = no; });
+    void done.catch(() => {});
+    const lane: NonNullable<CodexAppServer['lane']> = {
+      thread: '',
+      options,
+      stop,
+      finish,
+      fail,
+      message: '',
+      streamed: '',
+      calls: new Map(),
+    };
+    this.lane = lane;
+    let interruptDeadline: NodeJS.Timeout | undefined;
+    let notified = '', interrupted = false;
+    const interrupt = () => {
+      const turnId = lane.turn || notified;
+      if (!turnId || interrupted) return;
+      interrupted = true;
+      void this.request('turn/interrupt', { threadId: lane.thread, turnId }, 5000).catch(() => {});
+      if (!lane.turn) this.close(); // resolve the hung start RPC
+    };
+    const cancel = () => {
+      const error = new DriverProtocolError('B 已中止，未决动作须先核实', 'ABORTED');
+      fail(error);
+      stop.abort(error);
+      if (lane.turn || notified) interrupt();
+      else if (!lane.thread) this.close();
+      else interruptDeadline = setTimeout(() => this.close(), 1000);
+    };
+    options.signal.addEventListener('abort', cancel, { once: true });
+    const timer = setTimeout(() => {
+      const error = new DriverProtocolError('B 回合超时，未决动作须先核实', 'TRANSPORT');
+      fail(error);
+      stop.abort(error);
+      if (lane.turn || notified) interrupt();
+      else this.close();
+    }, options.timeoutMs ?? 30 * 60_000);
+    timer.unref?.();
     try {
-      this.serverInfo = await this.request('initialize', { clientInfo: { name: 'hoshino', title: 'Hoshino', version: '0.3.2' } }, 20_000);
-      this.notify('initialized', {});
-    } catch (error) { this.close(); throw new Error('外部执行器握手失败（需要 ' + PROTOCOL + '）：' + (error as Error).message); }
-    this.touch(); return this.serverInfo;
-  }
-  private touch() { this.lastUsed = Date.now(); clearTimeout(this.idleTimer); this.idleTimer = setTimeout(() => this.close(), this.idleMs); this.idleTimer.unref?.(); }
-  close() { clearTimeout(this.idleTimer); const t = this.transport; this.transport = undefined; t?.close(); }
-
-  private notify(method: string, params: unknown) { this.transport?.send(JSON.stringify({ method, params })); }
-  request<T = any>(method: string, params: unknown, timeoutMs = 60_000): Promise<T> {
-    const t = this.transport; if (!t) return Promise.reject(new Error(this.closedReason || 'Not connected'));
-    const id = this.nextId++;
-    return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(method + ' timed out')); }, timeoutMs);
-      this.pending.set(id, { resolve: v => { clearTimeout(timer); resolve(v); }, reject: e => { clearTimeout(timer); reject(e); } });
-      t.send(JSON.stringify({ method, id, params }));
-    });
-  }
-  private async dispatch(line: string, hooks: ExecutorHooks) {
-    let m: any; try { m = JSON.parse(line); } catch { return; }
-    if (m.id !== undefined && !m.method) {
-      const p = this.pending.get(m.id); if (!p) return; this.pending.delete(m.id);
-      if (m.error) p.reject(new Error(String(m.error.message ?? 'error'))); else p.resolve(m.result); return;
+      const hello = await this.connect({ approve: async () => false, progress: options.progress }, true);
+      const ver = isSupportedVersion(hello?.userAgent, hello?.cliVersion, hello?.serverInfo);
+      if (!ver.ok) {
+        throw new DriverProtocolError(`未验证的 App Server 版本（需要 >= ${MIN_SERVER_VERSION}）`, 'UNSUPPORTED_PROTOCOL');
+      }
+      stop.signal.throwIfAborted();
+      const config = { approvalPolicy: 'never', sandbox: 'read-only' };
+      const devInstructions = options.developerInstructions ||
+        'Phone tools, phone files and phone commands run only via the supplied dynamic tools. Built-ins run on the server in read-only mode. Verify effects using readback. Never replay an unverified action.';
+      let opened: any;
+      if (options.threadId) {
+        try {
+          opened = await this.request('thread/resume', { ...config, threadId: options.threadId, developerInstructions: devInstructions });
+        } catch (error) {
+          const msg = redactError(error);
+          if (/not found|unknown thread|no such thread|missing thread/i.test(msg)) {
+            throw new DriverProtocolError('B 线程已不存在：' + msg, 'THREAD_NOT_FOUND');
+          }
+          throw new DriverProtocolError('B 续接线程失败：' + msg, 'TRANSPORT');
+        }
+      } else {
+        const startedThread = await this.startThreadWithCompat(
+          { ...config, developerInstructions: devInstructions },
+          options.tools.map(t => ({
+            name: t.name,
+            description: '[Android host] ' + t.description,
+            inputSchema: t.parameters,
+          })),
+          60_000,
+          false,
+        );
+        opened = startedThread.opened;
+      }
+      if (opened?.approvalPolicy !== 'never') {
+        throw new DriverProtocolError(`B 服务端强制审批策略，已拒绝`, 'APPROVAL_FORCED');
+      }
+      if (!opened?.thread?.id || (options.threadId && opened.thread.id !== options.threadId)) {
+        throw new DriverProtocolError('B 线程标识不兼容', 'UNSUPPORTED_PROTOCOL');
+      }
+      stop.signal.throwIfAborted();
+      lane.thread = opened.thread.id;
+      options.bind?.(lane.thread);
+      stop.signal.throwIfAborted();
+      const input: DriverInputItem[] = Array.isArray(goal) ? goal : [{ type: 'text', text: goal }];
+      this.startNotice = (thread, turn) => {
+        if (thread !== lane.thread || notified || opened.thread.turns?.some?.((t: any) => t.id === turn)) return;
+        notified = turn;
+        if (stop.signal.aborted) interrupt();
+      };
+      const started = await this.request('turn/start', { threadId: lane.thread, input });
+      this.startNotice = undefined;
+      lane.turn = started?.turn?.id;
+      if (!lane.turn) throw new DriverProtocolError('B 缺少回合标识', 'UNSUPPORTED_PROTOCOL');
+      if (stop.signal.aborted) cancel();
+      const status = await done;
+      if (status !== 'completed') {
+        const detail = lane.turnError ? `：${lane.turnError}` : '';
+        throw new DriverProtocolError(`B 回合未完成（${status}${detail}），请先核实未决操作`, 'TURN_FAILED');
+      }
+      return {
+        threadId: lane.thread,
+        turnId: lane.turn,
+        status,
+        message: lane.message || lane.streamed,
+        calls: lane.calls.size,
+      };
+    } catch (error) {
+      if (stop.signal.reason instanceof DriverProtocolError) throw stop.signal.reason;
+      throw error;
+    } finally {
+      this.startNotice = undefined;
+      clearTimeout(interruptDeadline);
+      clearTimeout(timer);
+      options.signal.removeEventListener('abort', cancel);
+      stop.abort();
+      this.lane = undefined;
+      this.close();
+      // A tool that ignores cancellation must not hold the B worker indefinitely.
+      if (lane.calls.size) {
+        let limit: NodeJS.Timeout | undefined;
+        try {
+          await Promise.race([
+            Promise.allSettled([...lane.calls.values()].map(x => x.response)),
+            new Promise<void>(resolve => { limit = setTimeout(resolve, 1000); }),
+          ]);
+        } finally { clearTimeout(limit); }
+      }
     }
-    if (m.method && m.id !== undefined) {
-      const kind = APPROVAL_METHODS[m.method];
-      if (!kind) { this.transport?.send(JSON.stringify({ id: m.id, error: { code: -32601, message: 'Not supported by Hoshino (' + PROTOCOL + ')' } })); this.listeners.forEach(f => f('hoshino/refused', { method: m.method })); return; }
-      const p = m.params ?? {};
-      let ok = false;
-      try { ok = await hooks.approve({ kind, command: Array.isArray(p.command) ? p.command.join(' ') : p.command, cwd: p.cwd, reason: p.reason, files: p.changes ? Object.keys(p.changes) : undefined }); }
-      catch { ok = false; }
-      this.transport?.send(JSON.stringify({ id: m.id, result: { decision: ok ? 'accept' : 'decline' } }));
-      return;
-    }
-    if (m.method) { this.touch(); this.listeners.forEach(f => f(m.method, m.params ?? {})); }
   }
 
-  /** Start (or continue) a thread and run one turn to completion. */
-  async runTurn(goal: string, hooks: ExecutorHooks, opts: { threadId?: string; cwd?: string; signal?: AbortSignal; timeoutMs?: number } = {}): Promise<TurnResult> {
-    await this.connect(hooks);
-    const threadId = opts.threadId ?? (await this.request('thread/start', { cwd: opts.cwd ?? this.cwd }))?.thread?.id;
+  /** Start (or continue) a thread and run one turn to completion (legacy external_executor delegation). */
+  async runTurn(
+    goal: string,
+    hooks: ExecutorHooks,
+    opts: { threadId?: string; cwd?: string; signal?: AbortSignal; timeoutMs?: number } = {},
+  ): Promise<TurnResult> {
+    opts.signal?.throwIfAborted();
+    const abortSetup = () => this.close();
+    opts.signal?.addEventListener('abort', abortSetup, { once: true });
+    let threadId = opts.threadId;
+    const previousTurns = new Set<string>();
+    try {
+      await this.connect(hooks);
+      opts.signal?.throwIfAborted();
+      if (!threadId || hooks.noApproval) {
+        const opened = await this.request(threadId ? 'thread/resume' : 'thread/start', {
+          ...(threadId ? { threadId } : { cwd: opts.cwd ?? this.cwd }),
+          ...(hooks.noApproval ? { approvalPolicy: 'never' } : {}),
+        });
+        if (hooks.noApproval && opened?.approvalPolicy !== 'never') throw new DriverProtocolError('外部委派要求无审批', 'APPROVAL_FORCED');
+        if (threadId && threadId !== opened?.thread?.id) throw Error('外部委派线程不匹配');
+        threadId = opened?.thread?.id;
+        if (Array.isArray(opened?.thread?.turns)) for (const t of opened.thread.turns) previousTurns.add(t?.id);
+      }
+    } finally {
+      opts.signal?.removeEventListener('abort', abortSetup);
+    }
     if (!threadId) throw new Error('Server did not return a thread id.');
-    const items = new Map<string, ItemSummary>(); const refused: string[] = []; let message = '';
+    const items = new Map<string, ItemSummary>();
+    const refused: string[] = [];
+    let message = '';
     let turnId = '';
+    opts.signal?.throwIfAborted();
+    let cleanup!: () => void;
+    let cancelDeadline: NodeJS.Timeout | undefined;
+    let notified = '', interrupted = false;
+    const interrupt = () => {
+      const id = turnId || notified;
+      if (!id || interrupted) return;
+      interrupted = true;
+      void this.request('turn/interrupt', { threadId, turnId: id }).catch(() => undefined);
+    };
     const done = new Promise<string>((resolve, reject) => {
       const listener = (method: string, p: any) => {
+        if (method === 'hoshino/closed') { reject(new Error('外部执行器连接中断')); return; }
         if (p?.threadId && p.threadId !== threadId) return;
+        if (turnId && (p?.turnId ?? p?.turn?.id) && (p.turnId ?? p.turn.id) !== turnId) return;
         if (method === 'hoshino/refused') { refused.push(p.method); return; }
         if (method === 'item/started' || method === 'item/completed') {
-          const it = p.item ?? {}; const s: ItemSummary = { id: String(it.id ?? ''), type: String(it.type ?? ''), status: method === 'item/completed' ? 'completed' : 'running' };
+          const it = p.item ?? {};
+          const s: ItemSummary = { id: String(it.id ?? ''), type: String(it.type ?? ''), status: method === 'item/completed' ? 'completed' : 'running' };
           if (it.command) s.command = Array.isArray(it.command) ? it.command.join(' ') : String(it.command);
           if (typeof it.exitCode === 'number') s.exitCode = it.exitCode;
           if (Array.isArray(it.changes)) s.files = it.changes.map((c: any) => String(c.path ?? '')).filter(Boolean);
@@ -121,13 +223,50 @@ export class CodexAppServer {
         if (method === 'turn/completed') { this.listeners.delete(listener); resolve(String(p.turn?.status ?? 'completed')); }
       };
       this.listeners.add(listener);
-      opts.signal?.addEventListener('abort', () => { this.listeners.delete(listener); if (turnId) void this.request('turn/interrupt', { threadId, turnId }).catch(() => undefined); reject(new Error('Cancelled')); }, { once: true });
-      setTimeout(() => { this.listeners.delete(listener); reject(new Error('Turn timed out')); }, opts.timeoutMs ?? 30 * 60_000).unref?.();
+      const cancel = () => {
+        this.listeners.delete(listener);
+        if (!turnId && !notified) {
+          cancelDeadline = setTimeout(() => { reject(new Error('Cancelled')); this.close(); }, 1000);
+          return;
+        }
+        interrupt();
+        reject(new Error('Cancelled'));
+        if (!turnId) this.close();
+      };
+      this.startNotice = (thread, turn) => {
+        if (thread !== threadId || notified || previousTurns.has(turn)) return;
+        notified = turn;
+        if (opts.signal?.aborted) cancel();
+      };
+      opts.signal?.addEventListener('abort', cancel, { once: true });
+      const timer = setTimeout(() => reject(new Error('Turn timed out')), opts.timeoutMs ?? 30 * 60_000);
+      timer.unref?.();
+      cleanup = () => {
+        clearTimeout(timer);
+        this.startNotice = undefined;
+        clearTimeout(cancelDeadline);
+        opts.signal?.removeEventListener('abort', cancel);
+        this.listeners.delete(listener);
+      };
     });
-    const started = await this.request('turn/start', { threadId, input: [{ type: 'text', text: goal }] });
-    turnId = String(started?.turn?.id ?? '');
-    const status = await done;
-    return { threadId, turnId, status, message, items: [...items.values()], refused };
+    try {
+      const start = this.request('turn/start', { threadId, input: [{ type: 'text', text: goal }] })
+        .then(started => {
+          turnId = String(started?.turn?.id ?? '');
+          if (opts.signal?.aborted) {
+            interrupt();
+            throw Error('Cancelled');
+          }
+        });
+      const [, status] = await Promise.all([start, done]);
+      return { threadId, turnId, status, message, items: [...items.values()], refused };
+    } finally {
+      cleanup();
+    }
   }
 }
-const labelOf = (s: ItemSummary) => s.type === 'commandExecution' ? '运行命令 ' + (s.command ?? '').slice(0, 80) : s.type === 'fileChange' ? '修改文件 ' + (s.files ?? []).slice(0, 3).join('、') : s.type === 'agentMessage' ? '回复' : s.type || '步骤';
+export { SERVER_VERSION, MIN_SERVER_VERSION, PROTOCOL, allowedForDriver, type EndpointKind,
+  type EndpointClassification, type GateCheck, type DriverProbeResult, type DriverErrorCode,
+  DriverProtocolError, type DriverInputItem, type ToolResponse, type DriverOptions, APPROVAL_METHODS,
+  type ItemSummary, type ExecutorHooks, type TurnResult, redactError, classifyEndpoint,
+  verifyLocalExecutable, parseServerVersion, compareSemver, isSupportedVersion } from './driver-protocol.js';

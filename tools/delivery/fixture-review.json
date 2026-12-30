@@ -1,0 +1,214 @@
+{
+  ".github/workflows/dsh-upgrade.yml": {
+    "matchingLineHashes": [
+      "0c65e30dd692b6e4b50009891a556e9a56d4e5fea2ae044bb5dea2b65ea4371f"
+    ],
+    "reason": "Model-provider CI placeholder"
+  },
+  "app/src/main/java/app/hoshino/harness/ui/chat/ChatMessageList.kt": {
+    "matchingLineHashes": [
+      "5a29c43beff470c5a5cf8b57997ae5dd9bf03058aa07a63f7b85427e4603ebe8"
+    ],
+    "reason": "Kotlin Compose qualified identifier"
+  },
+  "app/src/test/java/app/hoshino/harness/market/MarketNetTest.kt": {
+    "matchingLineHashes": [
+      "80caf943578e08fc0ed19791bb26dd34f91ae3f0a69a494bfde868f1bd56ddda"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "app/src/test/java/app/hoshino/harness/mcp/McpConfigTest.kt": {
+    "matchingLineHashes": [
+      "ef18587a58a2f57a7b92040fd8a746a6a15c7cb01bc8d7c7c588e63b795211fc"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "app/src/test/java/app/hoshino/harness/mcp/McpDirectoryTest.kt": {
+    "matchingLineHashes": [
+      "53357e967d810aad606ff0ad08beca97f2964ed723a4b084999523182c51800f"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "core-bridge/src/test/java/dev/hoshino/bridge/AndroidCallbackServerTest.kt": {
+    "matchingLineHashes": [
+      "8b57319162671dc8cb8f82c0cce49ac830bcf44b3201c4f33353e3d5cd1b56b2"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "core-bridge/src/test/java/dev/hoshino/bridge/KernelNetworkTest.kt": {
+    "matchingLineHashes": [
+      "29d14f959c0d7a5fccab410641f5332802ec4fce671eb62618a755879c44c9fe"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "core-bridge/src/test/java/dev/hoshino/bridge/ProviderLiveTestTest.kt": {
+    "matchingLineHashes": [
+      "cf6cebd64d2b68fdebf67c63c1f0d31941b4d04bbaa6060c3c1dc2cf82b685e8"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "core-bridge/src/test/java/dev/hoshino/bridge/WebSearchProbeTest.kt": {
+    "matchingLineHashes": [
+      "fc086cd8d8ec3d33dc1fe8411ab9c0f4e7c298bb79cdc0cedc8fe13109894e4d"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "core-bridge/src/test/java/dev/hoshino/bridge/voice/TranscriberTest.kt": {
+    "matchingLineHashes": [
+      "bb78a2370de173f892f79494f9b90cc638b81019f1eb1262c65167a3ba7a752c"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/scenarios/executor-socket.mjs": {
+    "matchingLineHashes": [
+      "b8d210dc318a699c71272e9a9a09399641369d04e736b64bffde97d780fbed29"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/scenarios/gpt-entry.mjs": {
+    "matchingLineHashes": [
+      "85249f406eaa0934c0c5793f61dfc272e2b71fa6cfac26c1b1a34b5f981ee9d6"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/scenarios/relay-fallbacks.mjs": {
+    "matchingLineHashes": [
+      "f765e700df1739e1e563bcd89fa2471774c2bbb4167b3819c0ba8549faf656f4"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/chatgpt-route.test.mjs": {
+    "matchingLineHashes": [
+      "42e596be66053e732ce48c89c5e8d7f0d346e47eab0a8640c78eba11d5453429",
+      "4ec3fb52d03c29aa30b321a1cbd64fdb749b45ec06f075e84f52b90ab24aa81c",
+      "6e60aebf50a942f1b44b292365cd577215cde07de0cfb873693999056bdaea57"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/context-loop-kernel.test.mjs": {
+    "matchingLineHashes": [
+      "8c09e8f25a56b998690a70b25ff46b6a7d7e58fb97ecb6e2945fec64874b1870"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/gemini-native-kernel.test.mjs": {
+    "matchingLineHashes": [
+      "344ed2eb3b05812382b815ed8e38113c38dae3fd273173167fdfe3831c0736a8",
+      "53659e6891a06ca09fb41e07084beaf49f40520549963d23693694c2226e62f5"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/hosted-search.test.mjs": {
+    "matchingLineHashes": [
+      "22653b918d2818a64fb67d8da518d2e15f275732c5a73e50f8c803542c9cf30a"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/kernel.test.mjs": {
+    "matchingLineHashes": [
+      "4ec3fb52d03c29aa30b321a1cbd64fdb749b45ec06f075e84f52b90ab24aa81c"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/m2.test.mjs": {
+    "matchingLineHashes": [
+      "67d1e95a239783fe4e2aa836e707893c683fb03da03a319659cd2242cd7088a4"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/m210-steer-stream.test.mjs": {
+    "matchingLineHashes": [
+      "8c09e8f25a56b998690a70b25ff46b6a7d7e58fb97ecb6e2945fec64874b1870"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/m231-mcp.test.mjs": {
+    "matchingLineHashes": [
+      "0685e4256b54e213f90391e0c23377e7843586325e3f9003474570f3f3188a01",
+      "07a998f69fd3c98b9fe6415b09979f2a37aaa98580b8e2873461a7ed309bd26e",
+      "7d7c9428b2b0d8ed0dc6e995a824c6ed76825977d548caae7ccf8dae369a8ae0",
+      "c0a60ea77422025ed75dd24c0cf5c6fe3b629da513ff844150cebac3a4cf9adf"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/m29-phone-tools.test.mjs": {
+    "matchingLineHashes": [
+      "4ec3fb52d03c29aa30b321a1cbd64fdb749b45ec06f075e84f52b90ab24aa81c"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/m3-ga.test.mjs": {
+    "matchingLineHashes": [
+      "2fced5f3766f1bd21e96bd03eb751e87bedaba9e90b1a02f8edc17bea3b964e0",
+      "6ecb56d7264e0fa273a85b43d1295fe8d1f4b823f3a5a1e7a71e965cb0ba22a0",
+      "8d284bcc7e68de054d96a5ee0fe6530da8d381a19831591d6ebb46fbbe9bd573",
+      "acfbe3b0efbe03250b3555c1bc7eb16a2a8445c995fe9a45df56ebbebb8489d8"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/m35-beta3.test.mjs": {
+    "matchingLineHashes": [
+      "4cce3e7a7ab19a8ff13d7791534ace85429b0ad7fd4e8743fa9c71e4c81e6bf3"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/model-phase-media-kernel.test.mjs": {
+    "matchingLineHashes": [
+      "330a64a8c5b0f9b4c768e2b666725cfee599fc87f0b0d16124d4c643d8afe8ff",
+      "d1d65b202ad97bf5a2a0aa5bf3e88c559bf8d203384338aa656c7bbbfc2d604a",
+      "e7f8b6514ba25a4413d8c9f7ba14761460951bb1ce48e53bdb4a8ee4f9c0940a"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/phase1-diagnostics.test.mjs": {
+    "matchingLineHashes": [
+      "e6fcfdf73ba1c8c8fbbdb9a281608c849a31b2dfddfc5e445e736030a0d11d2f"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/prompt-surface.test.mjs": {
+    "matchingLineHashes": [
+      "5b25ad5d593798a82d6a2cab1dadb4402bc111b71270582ed1f91b2a62146e18",
+      "ae9e3a8c0107a53b2f9efb65f0fe7be0af846691725fed43820dd92a28f96834"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/real-provider.test.mjs": {
+    "matchingLineHashes": [
+      "11051e7e690c33be7d1a8f07d6ff7992db3311bf6634032b16040b9dbd82eddb",
+      "4f5db11643ac393e2bfd0000176e00f929e96ab9ec42a388f27d6f8c2f84ae85"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/rtk-pipe.test.mjs": {
+    "matchingLineHashes": [
+      "011d8820f13736856eb30c80fcbc2932731e8da81d81e5cb9affe2f4e404876d"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/skill-save.test.mjs": {
+    "matchingLineHashes": [
+      "8022b17a9d102c4a700c0279ffb6febf71a6d545c0b6e40560197d4af963acdb",
+      "c4dc4e30bb5a2f6d7fd53e1ae21c94becb985653f6ef3ff8f0fdf677c9706b8f"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/studio280.test.mjs": {
+    "matchingLineHashes": [
+      "547fe4420a0963b912a8f8863d1dd34fbcf5fba59697c6d2f670b3c4ee9ead70"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/workflow-kernel.test.mjs": {
+    "matchingLineHashes": [
+      "53659e6891a06ca09fb41e07084beaf49f40520549963d23693694c2226e62f5"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  },
+  "node-host/test/workflow-workbench.test.mjs": {
+    "matchingLineHashes": [
+      "6c4145998e25f2b2d4ae8376ec0a67b3f9b858527809c33e3f0a2dc8a435c0e3"
+    ],
+    "reason": "Synthetic test input or local assertion"
+  }
+}

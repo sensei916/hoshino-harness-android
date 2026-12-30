@@ -29,7 +29,7 @@ internal class VisualDelta private constructor(
     fun sameAs(previous: VisualDelta?): Boolean =
         previous != null && width == previous.width && height == previous.height && tiles.contentEquals(previous.tiles)
 
-    fun crop(previous: VisualDelta?, elements: List<UiElement>): PxRect? {
+    fun dirty(previous: VisualDelta?, pad: Int = 0): PxRect? {
         if (previous == null || width != previous.width || height != previous.height) return null
         var x0 = COLS; var y0 = ROWS; var x1 = 0; var y1 = 0
         for (i in tiles.indices) if (tiles[i] != previous.tiles[i]) {
@@ -37,10 +37,19 @@ internal class VisualDelta private constructor(
             y0 = min(y0,i/COLS); y1 = max(y1,i/COLS+1)
         }
         if (x1 <= x0 || y1 <= y0) return null
-        var left = x0*width/COLS
-        var top = y0*height/ROWS
-        var right = (x1*width+COLS-1)/COLS
-        var bottom = (y1*height+ROWS-1)/ROWS
+        val left = max(0,x0*width/COLS-pad)
+        val top = max(0,y0*height/ROWS-pad)
+        val right = min(width,(x1*width+COLS-1)/COLS+pad)
+        val bottom = min(height,(y1*height+ROWS-1)/ROWS+pad)
+        return PxRect(left,top,right-left,bottom-top)
+    }
+
+    fun crop(previous: VisualDelta?, elements: List<UiElement>): PxRect? {
+        val rect = dirty(previous) ?: return null
+        var left = rect.x
+        var top = rect.y
+        var right = rect.x + rect.w
+        var bottom = rect.y + rect.h
         val node = elements.singleOrNull { it.enabled && it.interactive && !it.ocr &&
             it.px in left until right && it.py in top until bottom } ?: return null
         if (node.name.isBlank() || node.bounds.size != 4 || node.password) return null

@@ -7,16 +7,13 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.os.BatteryManager
 import android.service.notification.StatusBarNotification
 import androidx.work.BackoffPolicy
-import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import app.hoshino.harness.core.DshHarnessClient
 import app.hoshino.harness.core.Hoshino
@@ -162,6 +159,7 @@ internal class LocalTriggers private constructor(private val context: Context) {
     }
 
     @Synchronized fun sample(state: DeviceTriggerState) {
+        runCatching { TriggerBus.of(context).sample(state) }
         val local = java.time.LocalDateTime.now()
         for (rule in rules().filter { it.enabled }) {
             if (rule.kind == TriggerKind.Daily) {
@@ -184,6 +182,7 @@ internal class LocalTriggers private constructor(private val context: Context) {
 
     @Synchronized fun notice(packageId: String, title: CharSequence?, text: CharSequence?) {
         val matchText = "${title?.toString().orEmpty()}\n${text?.toString().orEmpty()}".take(2048)
+        runCatching { TriggerBus.of(context).text(MacroEvent.Notice,packageId,matchText) }
         for (rule in rules().filter { it.enabled && it.matchesNotice(packageId, matchText) }) queue(rule, manual = false)
     }
 
@@ -315,7 +314,7 @@ internal class LocalTriggers private constructor(private val context: Context) {
                 override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = signal()
                 override fun onLost(network: Network) = signal()
             })
-            Hoshino.appScope.launch(Dispatchers.IO) { runCatching { of(app).restoreQueue() } }
+            Hoshino.appScope.launch(Dispatchers.IO) { runCatching { of(app).restoreQueue() };runCatching { TriggerBus.of(app).restore() } }
         }
 
         fun posted(context: Context, notice: StatusBarNotification) {
@@ -325,29 +324,5 @@ internal class LocalTriggers private constructor(private val context: Context) {
                 ?: notice.notification.extras?.getCharSequence(android.app.Notification.EXTRA_TEXT)
             Hoshino.appScope.launch(Dispatchers.IO) { runCatching { of(context).notice(notice.packageName, title, text) } }
         }
-    }
-}
-
-internal fun deviceState(context: Context): DeviceTriggerState {
-    val connection = context.getSystemService(ConnectivityManager::class.java)
-    val wifi = runCatching {
-        connection?.getNetworkCapabilities(connection.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ?: false
-    }.getOrNull()
-    val battery = context.getSystemService(BatteryManager::class.java)
-    val percentage = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 }
-    return DeviceTriggerState(wifi, percentage, battery?.isCharging)
-}
-
-class DeviceSampleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        LocalTriggers.of(applicationContext).sample(deviceState(applicationContext))
-        return Result.success()
-    }
-}
-
-class TriggerDispatchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        val id = inputData.getString("id") ?: return Result.failure()
-        return if (LocalTriggers.of(applicationContext).dispatch(id, runAttemptCount)) Result.success() else Result.retry()
     }
 }

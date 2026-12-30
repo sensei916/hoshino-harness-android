@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -28,11 +29,15 @@ class ManualTakeover(private val clock: () -> Long = System::currentTimeMillis) 
     private var note: String? = null
 
     val aiMayAct: Boolean get() = _active.value == null
+    /** A take-and-return during a wait still invalidates the pending automatic tap. */
+    @Volatile var generation = 0L
+        private set
 
     /** Starts a takeover; false when one is already running. */
     @Synchronized
     fun begin(sessionId: String?, appBefore: String?): Boolean {
         if (_active.value != null) return false
+        generation++
         _active.value = Session(sessionId, clock(), appBefore)
         return true
     }
@@ -60,10 +65,13 @@ class ManualTakeover(private val clock: () -> Long = System::currentTimeMillis) 
     fun takeNote(): String? = note.also { note = null }
 
     /** Suspends the agent while a takeover is active, at most [timeoutMs]. */
-    suspend fun awaitAiAllowed(timeoutMs: Long): Wait {
+    suspend fun awaitAiAllowed(timeoutMs: Long, cancelled: StateFlow<String?>? = null): Wait {
         if (_active.value == null) return Wait(allowed = true, waited = false)
-        val ok = withTimeoutOrNull(timeoutMs) { _active.first { it == null } } != null || _active.value == null
-        return Wait(allowed = ok, waited = true)
+        withTimeoutOrNull(timeoutMs) {
+            if (cancelled == null) _active.first { it == null }
+            else combine(_active, cancelled) { active, reason -> active == null || reason != null }.first { it }
+        }
+        return Wait(allowed = _active.value == null && cancelled?.value == null, waited = true)
     }
 
     companion object {

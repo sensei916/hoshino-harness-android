@@ -1,3 +1,4 @@
+import {wireText} from './wire-text.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -70,7 +71,7 @@ test('original DSH composes REST, MCP structured output, local filesystem and na
           res.writeHead(200,{'Content-Type':'text/event-stream'});
           return res.end(format({role:'assistant',...data},null)+format({},hasResult?'stop':'tool_calls')+'data: [DONE]\n\n');
         }
-        const last=body.messages.toReversed().find(m=>m.role==='user'&&typeof m.content==='string'&&m.content.match(/^workflow (normal|huge|wait)$/))?.content;
+        const last=body.messages.toReversed().filter(m=>m.role==='user').map(wireText).find(text=>/^workflow (normal|huge|wait)$/.test(text));
         const hasResult=body.messages.at(-1)?.role==='tool';
         if(hasResult&&body.messages.some(m=>m.tool_calls?.some(call=>call.extra_content?.google?.thought_signature==='SIG_WORKFLOW')))
           replayed=true;
@@ -198,7 +199,12 @@ test('original DSH composes REST, MCP structured output, local filesystem and na
     await rpc('session/prompt',{sessionId,requestId:crypto.randomUUID(),mode:'queue',content:text('创建适合手机的 HTML 和 SVG 动画 page.html VISUAL_SMOKE')});
     assert.equal((await finish(startAt)).data.reason.kind,'completed');
     const calls=visualRequests.slice(requestAt);
-    assert.equal(calls.length,2,'one tool pass with no extra planning call');
+    // This fixture inspects a pre-existing page and never supplies a new build or proof.
+    // One tool pass (2 requests), exactly 3 repair turns and a truthful stop, no planning call.
+    assert.equal(calls.length,6);
+    const followups=calls.slice(2).map(c=>wireText(c.messages.at(-1)));
+    for(let i=0;i<3;i++)assert.ok(followups[i].startsWith(`交付拦截 ${i+1}/3。`));
+    assert.match(followups[3],/^交付未通过，停止自动重试/);
     assert.ok(calls[0].tools.some(x=>x.function?.name==='inspect_render'));
     assert.ok(calls[0].tools.some(x=>x.function?.name==='deliver_file'));
     assert.match(JSON.stringify(calls[0].messages),/visual web deliverable/);

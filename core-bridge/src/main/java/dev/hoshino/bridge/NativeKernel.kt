@@ -111,7 +111,7 @@ class NativeKernel(private val context: Context,
                     state.update { it.copy(level = plan.level) }
                 }
                 if(context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE!=0){val wait=context.getSharedPreferences("hoshino-startup",Context.MODE_PRIVATE).getLong("test-start-delay-ms",0).coerceIn(0,10000);if(wait>0)delay(wait)}
-                val child = launcher.launch(context, JSONObject().put("callbackPort", server.port).put("callbackToken", server.token)
+                val child = launcher.launch(context, JSONObject().put("callbackPort", server.port).put("callbackToken", server.token).put("udsName", server.udsName)
                     .put("tuningMasterEnabled", OfficialPluginStore(context).tuningEnabled()),
                     { code -> fail(current, report, "内核退出 ($code)") }, ::diagnostic, plan.level, report)
                 synchronized(this@NativeKernel) {

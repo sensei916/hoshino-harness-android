@@ -183,11 +183,16 @@ test('WP-4 read tools: plugin-side checks mirror Android (ScreenQueries.kt) and 
   assert.equal(out, '{"ok":true}\ne9 btn "加入购物车" @840,440 click');
   assert.deepEqual(calls.at(-1), {method: 'phone', body: {action: 'query', sessionId: 'sess-1', text: '加入购物车', inside: '商品B'}});
   await tools.get('phone_collect').execute({cursor: 'c1.up.0123abcd.89abcdef', max_items: 40}, exec);
-  assert.deepEqual(calls.at(-1).body, {action: 'collect', sessionId: 'sess-1', direction: 'up', max_items: 40, cursor: 'c1.up.0123abcd.89abcdef'}, 'direction follows the cursor');
+  const {dispatch_id:collectId,...collectBody}=calls.at(-1).body;
+  assert.match(collectId,/^[0-9a-f-]{36}$/);
+  assert.deepEqual(collectBody, {action: 'collect', sessionId: 'sess-1', direction: 'up', max_items: 40, cursor: 'c1.up.0123abcd.89abcdef'}, 'direction follows the cursor');
   await tools.get('phone_extract').execute({}, exec);
   assert.deepEqual(calls.at(-1).body, {action: 'extract', sessionId: 'sess-1'});
   await tools.get('phone_find').execute({text: '设置', direction: 'up'}, exec);
-  assert.deepEqual(calls.at(-1).body, {action: 'find', sessionId: 'sess-1', text: '设置', direction: 'up'});
+  const {dispatch_id:findId,...findBody}=calls.at(-1).body;
+  assert.match(findId,/^[0-9a-f-]{36}$/);
+  assert.notEqual(findId,collectId);
+  assert.deepEqual(findBody, {action: 'find', sessionId: 'sess-1', text: '设置', direction: 'up'});
   assert.deepEqual(readArgs('collect', {from_y: 100, to_y: 900}), {action: 'collect', from_y: 100, to_y: 900});
   assert.throws(() => readArgs('scroll', {}), /unknown read action/);
 });
@@ -223,9 +228,26 @@ test('annotation accepts ref, target or coordinates without blocking, and steps 
   assert.equal(calls.length,3);
 });
 
+test('standalone taps and holds keep the resource id, expectation and local retry verdict', async () => {
+  const {tools, calls} = phonePlugin(() => ({
+    ok:false, completed:false, effect:'no_effect',
+    results:[{index:0,step:'tap',ok:false,changed:false,detail:'no_effect: Node→Gesture unconfirmed'}],
+  }));
+  const args = {resource_id:'com.example:id/info', expect:{text:'Details'}};
+  for (const action of ['tap','long_press']) {
+    const tool = tools.get('phone_' + action);
+    assert.equal(tool.parameters.properties.resource_id.type, 'string');
+    const response = JSON.parse(await tool.execute(args, exec));
+    assert.deepEqual(calls.at(-1).body.steps, [{action, ...args}]);
+    assert.equal(response.results[0].changed, false);
+    assert.match(response.results[0].detail, /unconfirmed/);
+  }
+  assert.equal(calls.length, 2, 'the host must never re-send a batch on no_effect');
+});
+
 test('phone_view binds a marked image to its observation and labels a standalone crop', async () => {
   const calls = [], tools = new Map();
-  const visual = {kind:'crop',rect_px:[10,20,90,90],source_w:400,source_h:700};
+  const visual = {kind:'crop',rect_px:[10,20,90,90],rect_999:[24,28,225,129],source_w:400,source_h:700};
   applyPhone({
     on() {}, tools:{register:t=>tools.set(t.name,t)}, systemPrompt:{context(){}},agents:{},
     mobilePolicy:{options:new Map()},

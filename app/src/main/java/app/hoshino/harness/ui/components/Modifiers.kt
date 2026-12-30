@@ -1,6 +1,8 @@
 package app.hoshino.harness.ui.components
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -21,7 +23,11 @@ fun shareText(context: Context, text: String) =
     app.hoshino.harness.core.shareRedactedPlatformText(context, text)
 
 fun toast(context: Context, text: String) {
-    Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    // A flow can resume on the worker which reported the kernel change.
+    val app = context.applicationContext
+    val main = Looper.getMainLooper()
+    if (Looper.myLooper() == main) Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
+    else Handler(main).post { Toast.makeText(app, text, Toast.LENGTH_SHORT).show() }
 }
 
 /**

@@ -1,0 +1,96 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.hoshino.platform",
+    "module": "okhttp",
+    "version": "4.12.0-hoshino.1",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "7.5"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 8,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "com.squareup.okio",
+          "module": "okio",
+          "version": {
+            "requires": "3.6.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib-jdk8",
+          "version": {
+            "requires": "1.8.21"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "okhttp-4.12.0-hoshino.1.jar",
+          "url": "okhttp-4.12.0-hoshino.1.jar",
+          "size": 786108,
+          "md5": "694bb58edafb7a9f593bba6dcf6ee831",
+          "sha1": "d70a34d02293a5dd42bc65476b2c11993c30bc23",
+          "sha256": "495e79897d0570b71ad7e136c1ea5bd5e2beb82dce2d9ebfce590f79d0ba34c0",
+          "sha512": "d263e8d257b754a790c08dd417ebb8b031e3001f5459c79dda7af6f00ff063e0f3b8f8c763a491e96dc3f6311a633abb174b3877fb8347d0e3bdfd6b419df063"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 8,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "com.squareup.okio",
+          "module": "okio",
+          "version": {
+            "requires": "3.6.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib-jdk8",
+          "version": {
+            "requires": "1.8.21"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "okhttp-4.12.0-hoshino.1.jar",
+          "url": "okhttp-4.12.0-hoshino.1.jar",
+          "size": 786108,
+          "md5": "694bb58edafb7a9f593bba6dcf6ee831",
+          "sha1": "d70a34d02293a5dd42bc65476b2c11993c30bc23",
+          "sha256": "495e79897d0570b71ad7e136c1ea5bd5e2beb82dce2d9ebfce590f79d0ba34c0",
+          "sha512": "d263e8d257b754a790c08dd417ebb8b031e3001f5459c79dda7af6f00ff063e0f3b8f8c763a491e96dc3f6311a633abb174b3877fb8347d0e3bdfd6b419df063"
+        }
+      ]
+    }
+  ]
+}

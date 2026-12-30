@@ -39,7 +39,7 @@ export function createContextLoopMock() {
     const json = (status, value) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
     // ---- auxiliary calls
     let reply; let tool; let args = {};
-    if (lastText.includes('acting as a compaction engine')) { record.kind = 'summary'; reply = '## Primary Request and Intent\n- long fixture conversation\n## Current Work\n- reading big.txt each turn'; }
+    if (/acting as a compaction engine|CONTEXT CHECKPOINT COMPACTION/.test(lastText)) { record.kind = 'summary'; reply = '## Primary Request and Intent\n- long fixture conversation\n## Current Work\n- reading big.txt each turn'; }
     else if (system.includes("You judge what the user's CURRENT message")) { record.kind = 'intent'; reply = 'ACT'; }
     else if (system.includes("You judge whether an assistant's final reply")) { record.kind = 'judge'; reply = lastText.includes('notpossible-verdict') ? '{"outcome":"not_possible","reason":"没找到"}' : '{"outcome":"done","reason":""}'; }
     else {

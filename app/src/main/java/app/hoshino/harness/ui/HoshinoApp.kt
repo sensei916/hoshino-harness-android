@@ -4,6 +4,7 @@ import app.hoshino.harness.ui.tools.TweaksScreen
 import app.hoshino.harness.ui.iui.PinnedToolsSheet
 import app.hoshino.harness.ui.studio.CustomAiDirectoryScreen
 import app.hoshino.harness.core.M2Intents
+import app.hoshino.harness.core.MicroToolWidget
 import app.hoshino.harness.core.SharedTask
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -115,6 +116,13 @@ fun HoshinoApp() {
             M2Intents.pending.collect { task ->
                 if (task != null && nav.currentDestination?.route != Routes.CHAT) {
                     if (!nav.popBackStack(Routes.CHAT, inclusive = false)) nav.navigate(Routes.CHAT)
+                }
+            }
+        }
+        LaunchedEffect(nav) {
+            MicroToolWidget.requested.collect { request ->
+                if (request!=null && nav.currentDestination?.route!=Routes.MICRO_TOOLS) {
+                    nav.navigate(Routes.MICRO_TOOLS) { launchSingleTop=true }
                 }
             }
         }

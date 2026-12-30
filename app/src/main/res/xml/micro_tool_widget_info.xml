@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="126dp" android:minHeight="82dp"
+    android:minResizeWidth="100dp" android:minResizeHeight="72dp"
+    android:targetCellWidth="2" android:targetCellHeight="2"
+    android:updatePeriodMillis="1800000" android:initialLayout="@layout/micro_tool_widget"
+    android:previewLayout="@layout/micro_tool_widget"
+    android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen" />

@@ -1,0 +1,1082 @@
+[
+  {
+    "buildOnly": false,
+    "bytes": 17996548,
+    "index": "Q1aeA9/ZpcjRC5LLutHiWxCbQAnF4=",
+    "license": "MIT",
+    "package": "nodejs",
+    "sha256": "0ece66751795f6be4646dab49eafe8ed8ef95cb9b579bd794f348d775d8db6ea",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/nodejs-24.24.0-r0.apk",
+    "version": "24.24.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 130920,
+    "index": "Q1a/OaYL6w4WJyxGXSngqnKjzJTyA=",
+    "license": "MPL-2.0 AND MIT",
+    "package": "ca-certificates",
+    "sha256": "dff46a0de98dff0f3c865752da06ab4524ce40b67c260b4807dc7ed1b1611374",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/ca-certificates-20261020-r0.apk",
+    "version": "20261020-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 1543,
+    "index": "Q1A4PXU7t5iDmLxuxAjlbS0XP/ARA=",
+    "license": "GPL-2.0-only",
+    "package": "busybox-binsh",
+    "sha256": "ecc2e1a7b5f84718d6dd61f15d67f10cf01ab744d97372500dc74931e88f07b8",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/busybox-binsh-1.37.0-r34.apk",
+    "version": "1.37.0-r34"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 522503,
+    "index": "Q11texdb5APQ3NYnHTAUobHPQObzE=",
+    "license": "GPL-2.0-only",
+    "package": "busybox",
+    "sha256": "1bb067732f47015db667dea7150e42e2162d8310151331e45d2f869ed56b8752",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/busybox-1.37.0-r34.apk",
+    "version": "1.37.0-r34"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 416083,
+    "index": "Q1Gpmv84P2QM7qzmrxAM68h3dvVVQ=",
+    "license": "MIT",
+    "package": "musl",
+    "sha256": "d7043c549029c98d438e9bc94213b006e5c88540eb58d1f5b0f0d1d56dbf9c98",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/musl-1.2.5-r24.apk",
+    "version": "1.2.5-r24"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 2288416,
+    "index": "Q1uXSa6sUhhyxBwd80CFVfhZhHAwE=",
+    "license": "Apache-2.0",
+    "package": "libcrypto3",
+    "sha256": "233e91c5384879545d29a74188591e6e8022936715703ca5bbb39035ef821650",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libcrypto3-3.5.10-r0.apk",
+    "version": "3.5.10-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 232253,
+    "index": "Q1sGh/QlYMqU7iAikrxGYDRYqVqbc=",
+    "license": "( Apache-2.0 OR MIT ) AND MPL-2.0",
+    "package": "ada-libs",
+    "sha256": "a15395e2a63e0845bd7c45055ec34c71a9b2f5c551d4af71c213262bb64334c7",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/ada-libs-3.3.0-r0.apk",
+    "version": "3.3.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 66324,
+    "index": "Q1OaFN9E99Md/C/xx1zL6SP0ElxQ8=",
+    "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+    "package": "libgcc",
+    "sha256": "eaaafda78fde1c904e1741680ddea91649f051e29a343152c8a4327605704b0f",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libgcc-15.2.0-r2.apk",
+    "version": "15.2.0-r2"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 908978,
+    "index": "Q1CiwhEijgPIBPIGazqvseyTWbYMM=",
+    "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+    "package": "libstdc++",
+    "sha256": "10d72e25f6fcc0f3d9fdd801c9bdaed81d6e836aa2b65b63f25d2d97f860a7d1",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libstdc++-15.2.0-r2.apk",
+    "version": "15.2.0-r2"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 424994,
+    "index": "Q1p+QyiF9r1wFA3AiI8S+YO4QWerc=",
+    "license": "MIT",
+    "package": "brotli-libs",
+    "sha256": "bec9ee522095e9fd01113d8732119847944e3152f228034246a33e2ab82e4195",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/brotli-libs-1.2.1-r0.apk",
+    "version": "1.2.1-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 110972,
+    "index": "Q1USWne2r2HhsE76O5rL5+PHmDCQ8=",
+    "license": "MIT",
+    "package": "c-ares",
+    "sha256": "2af302c4a232fff2abeb56ec9f16edabdb06f0e5f8d040d6e466e91f1c473d00",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/c-ares-1.34.9-r0.apk",
+    "version": "1.34.9-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 1924646,
+    "index": "Q10mzjV0JVkpl9Lkqg9UWtTpNgiEY=",
+    "license": "ICU",
+    "package": "icu-libs",
+    "sha256": "652915ddcaa46370bc5e0cade07b80497feddd85a4ac5631d9d0f82e1227e897",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/icu-libs-76.1-r1.apk",
+    "version": "76.1-r1"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 1016013,
+    "index": "Q11f2rsmLsAJa3mFiCks9xIQyVbY4=",
+    "license": "ICU",
+    "package": "icu-data-en",
+    "sha256": "1a072bb4a9a036a7fc239a94f9e691df059cecfbd92f2058bf4f261cc6636e00",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/icu-data-en-76.1-r1.apk",
+    "version": "76.1-r1"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 63628,
+    "index": "Q1birSZCXLHjellMlW0zNEGdnLbOM=",
+    "license": "MIT",
+    "package": "nghttp2-libs",
+    "sha256": "2e17aa1d7d4a37b2d029210d239b8b2e4ac40748d9a8c8912a6b607011034fd1",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/nghttp2-libs-1.69.0-r0.apk",
+    "version": "1.69.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 52042,
+    "index": "Q1qjRDxU95dPES6jIpPkT9gMMVvkM=",
+    "license": "Apache-2.0 OR MIT",
+    "package": "simdjson",
+    "sha256": "104c57c009c5ea1bb5bad752d7bac4fe66a874cb4ebacf69f0c96c37dfae833f",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/simdjson-3.12.0-r0.apk",
+    "version": "3.12.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 92168,
+    "index": "Q1DseGZku9RfW9qjEzIjydeWIkj60=",
+    "license": "Apache-2.0 OR MIT",
+    "package": "simdutf",
+    "sha256": "8378961d2da9cc5043ea9545d9e20fbef931a445ef1564ac78f0f79feebab91b",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/simdutf-7.5.0-r1.apk",
+    "version": "7.5.0-r1"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 866474,
+    "index": "Q1b1mwYipKnOYgP69pQOlRzU5A76o=",
+    "license": "blessing",
+    "package": "sqlite-libs",
+    "sha256": "217638b6da77881b75870a2358d49d0ec1f328989e8577416861a8309b84c06f",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/sqlite-libs-3.54.1-r1.apk",
+    "version": "3.54.1-r1"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 374381,
+    "index": "Q1QGgqxFUeDfz6Ais42rLWUAjf00U=",
+    "license": "Apache-2.0",
+    "package": "libssl3",
+    "sha256": "ff7acc47c314b825b88f64b9dcbb79fa59d679bca04a27bb311412adb9b0863b",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libssl3-3.5.10-r0.apk",
+    "version": "3.5.10-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 55052,
+    "index": "Q1w+byPv5bYwvQ54Xq5EaEc9vy8Go=",
+    "license": "Zlib",
+    "package": "zlib",
+    "sha256": "c9bc3c75104ffba5785277b38eb83bf90ea83539e3bb26c617864fb78dcb4462",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/zlib-1.4-r0.apk",
+    "version": "1.4-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 333445,
+    "index": "Q1Vo+ENzvbO+ZKVudt7wcG80GPQcg=",
+    "license": "BSD-3-Clause OR GPL-2.0-or-later",
+    "package": "zstd-libs",
+    "sha256": "621c9247644e398fd3d32bba10fbf68c18f05b7941f1d055c4d48311fbfa9673",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/zstd-libs-1.6.0-r1.apk",
+    "version": "1.6.0-r1"
+  },
+  {
+    "buildOnly": true,
+    "bytes": 311422,
+    "index": "Q1e5s5GiaRzw+rN/GWu9B6Z+5VZd0=",
+    "license": "MIT",
+    "package": "nodejs-dev",
+    "sha256": "43864e66bdb8f2a38a0aa4e78b17c66e39e14dde9f8f0e2f0a35e3979908796d",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/nodejs-dev-24.24.0-r0.apk",
+    "version": "24.24.0-r0"
+  },
+  {
+    "buildOnly": true,
+    "bytes": 18192719,
+    "index": "Q1vd0ynvb0wPWdhi+44qAvxGHuO58=",
+    "license": "MIT",
+    "package": "nodejs-libs",
+    "sha256": "bd5f2d42cab30596b89bf5f0201195384287034f7ddc062105a1ec79284c9fb8",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/nodejs-libs-24.24.0-r0.apk",
+    "version": "24.24.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 1354040,
+    "index": "Q1ohjjyXwTXOxSnSwVtVBHZpH7/ic=",
+    "license": "MIT OR Unlicense",
+    "package": "ripgrep",
+    "sha256": "f162a28ef9e46b3ee55e238edb43b4e649bb52e1fddac52d3222f66717f1b7c6",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/ripgrep-15.1.0-r0.apk",
+    "version": "15.1.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 320292,
+    "index": "Q1l+uo+H/xR0MnLWAdoxk7npnLeHE=",
+    "license": "BSD-3-Clause",
+    "package": "pcre2",
+    "sha256": "a0af38fe98cb22c358aca1e1e504141c6673efef7635c539a914b83fb5c13b58",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/pcre2-10.49-r0.apk",
+    "version": "10.49-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 8080069,
+    "index": "Q1vW9Lv4VMDbQ1Q/o2UhbwTnfabGI=",
+    "license": "PSF-2.0",
+    "package": "python3",
+    "sha256": "a4ea335bd189fca31e002e63cb2b9a11679b302934d4c326aa0433948fb65af9",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/python3-3.12.16-r0.apk",
+    "version": "3.12.16-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 65809,
+    "index": "Q1fERBUWswCK0YElbY9yptYBn3en0=",
+    "license": "MIT",
+    "package": "libexpat",
+    "sha256": "9fedb90b0b9c206b0263fe3faa53860d02f2089d2edf5511406e281344d6780d",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libexpat-2.11.0-r0.apk",
+    "version": "2.11.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 34257,
+    "index": "Q1HUlo4L85K4wqbwZokoOrknoJTas=",
+    "license": "bzip2-1.0.6",
+    "package": "libbz2",
+    "sha256": "ccd478f4d5346a25911d4ee977690e2695e0ca3acf3e6b1a8c1300b2f4311e2f",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libbz2-1.0.8-r6.apk",
+    "version": "1.0.8-r6"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 20722,
+    "index": "Q1/Qb+TwXz1XpVrkviKFxzuTrwoDU=",
+    "license": "MIT",
+    "package": "libffi",
+    "sha256": "989abaa6f097726b6165949a7ee40828bb55d01bf4a701f72bcc7c0d2a356a53",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libffi-3.8.3-r0.apk",
+    "version": "3.8.3-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 33829,
+    "index": "Q1SqqYjrtgJdS+d5r6zaIWinkH/ho=",
+    "license": "GPL-3.0-or-later",
+    "package": "gdbm",
+    "sha256": "d8981e56b4c16722424ef642313bb710e42cc7181f204e14856a1f21887adf17",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/gdbm-1.26-r0.apk",
+    "version": "1.26-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 122001,
+    "index": "Q1vnuiv2BG6u1Ns9WsdEqrFOMt4wk=",
+    "license": "GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later",
+    "package": "xz-libs",
+    "sha256": "4a14c05e188a22dc9c0c38159109504db1d5bf25155b81741832b411d9d1cfde",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/xz-libs-5.8.5-r0.apk",
+    "version": "5.8.5-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 81037,
+    "index": "Q1xZDmXwZxl1yoczSu5GnFCNII2Uo=",
+    "license": "BSD-2-Clause",
+    "package": "mpdecimal",
+    "sha256": "65f85194314576a50e0d3755ed42726c0ce37c846d2f22f558ea81a5ceb8278f",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/mpdecimal-4.0.1-r0.apk",
+    "version": "4.0.1-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 161252,
+    "index": "Q18F4vR7t+N2CYscc3ulYi6Iq05Ww=",
+    "license": "X11",
+    "package": "libncursesw",
+    "sha256": "7fe332c8af8b97579e89df56466f83f4abda5040a18e1842c07d684320bbef4b",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libncursesw-6.5_p20251123-r0.apk",
+    "version": "6.5_p20251123-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 21839,
+    "index": "Q1/1LF9hnAgumV2D3OofJsxLVR4ts=",
+    "license": "X11",
+    "package": "ncurses-terminfo-base",
+    "sha256": "6952a6b39abaf7bbc498cb085f0f59bf23619b53b3f7328b08fe50c0198a2bd4",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/ncurses-terminfo-base-6.5_p20251123-r0.apk",
+    "version": "6.5_p20251123-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 5897,
+    "index": "Q1rpopISpx11fPOKLayQGaQxQbCWU=",
+    "license": "X11",
+    "package": "libpanelw",
+    "sha256": "d2d6c6eaf1ef0894ae777adb36e063c9fe1f08eba8d318163073557d901cdcd3",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libpanelw-6.5_p20251123-r0.apk",
+    "version": "6.5_p20251123-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 129698,
+    "index": "Q1qbLSnOn6QnCXvEmbo2WmibqrxLM=",
+    "license": "GPL-3.0-or-later",
+    "package": "readline",
+    "sha256": "70d288a6c3d8daf19b10fb220120d2ebd6f154011c96ca5bc84923b658cb21f7",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/readline-8.3.1-r0.apk",
+    "version": "8.3.1-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 4335544,
+    "index": "Q1jI7sNaE/oQSPzMiNjt86rNn5yQ8=",
+    "license": "BSD-3-Clause",
+    "package": "py3-numpy",
+    "sha256": "53ac9ffa4d8aba76095b58de27f4cc2adce1b2ff8d33fc92b1f5431a45419a4c",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-numpy-2.3.5-r0.apk",
+    "version": "2.3.5-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 4834687,
+    "index": "Q1gCfOZoNxsj1hzWmOz4Mov8Ff1mI=",
+    "license": "BSD-3-Clause",
+    "package": "openblas",
+    "sha256": "20a163535522ac49e8afe50508e68af07ca1a1bab52d57d6ab2d11f01d09ddbd",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/openblas-0.3.30-r2.apk",
+    "version": "0.3.30-r2"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 548720,
+    "index": "Q19sr7/vlEq+I8G638HA8DMUVOz2Q=",
+    "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+    "package": "libgfortran",
+    "sha256": "7e213df9747f0cbe837e6f4cc6f15f21afc9c17f42a86cc984e7bf0f8505abcf",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libgfortran-15.2.0-r2.apk",
+    "version": "15.2.0-r2"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 19425015,
+    "index": "Q1A6sxYoTw6RJUTxumxnF6qFjFtMA=",
+    "license": "BSD-3-Clause",
+    "package": "py3-scipy",
+    "sha256": "dadca6ba95ae5015251cc621201f03c36ded072910dc5bae6a717e8003d775ab",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-scipy-1.16.3-r0.apk",
+    "version": "1.16.3-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 35979,
+    "index": "Q1Utwl0WhDm8oAxO4E02BMhG617tI=",
+    "license": "BSD-3-Clause",
+    "package": "py3-pooch",
+    "sha256": "4164dbf91954f01d193d1d6aa1e4a37b948b7ffc838d9cf096872b2e03aa8b6e",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-pooch-1.8.2-r1.apk",
+    "version": "1.8.2-r1"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 63217,
+    "index": "Q1cKugdKbU7/kYi6o4XyzLURT7e8g=",
+    "license": "Apache-2.0 AND BSD-2-Clause",
+    "package": "py3-packaging",
+    "sha256": "dea7c6052602de7009be8e04bbe6bd0900e009b751270b899f68129c5b4f8b38",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-packaging-25.0-r0.apk",
+    "version": "25.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 109625,
+    "index": "Q1qKdBo8yaTz57na7lKUjxV2MurDE=",
+    "license": "MIT",
+    "package": "py3-parsing",
+    "sha256": "251c01b115d0c81385651950851d598e8eeddbc8aa758243c33b0f1ac68897b1",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-parsing-3.2.5-r0.apk",
+    "version": "3.2.5-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 16971,
+    "index": "Q1ja6tWOIrmP9/PP15c3uEmlMKyls=",
+    "license": "MIT",
+    "package": "py3-platformdirs",
+    "sha256": "3ed0f23a8d612408181885a76882f2ca2721dd7501a2f512f5b7231334423fde",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-platformdirs-4.5.0-r0.apk",
+    "version": "4.5.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 60972,
+    "index": "Q1iuV52lhG8/Jptu8799iNrO4TJtc=",
+    "license": "Apache-2.0",
+    "package": "py3-requests",
+    "sha256": "759913d07806c99ce14224cda3ec9ce3baf3604398d9b05cbeb3071d3062714c",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-requests-2.33.1-r0.apk",
+    "version": "2.33.1-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 5875,
+    "index": "Q1WRLxmXhIcB0bCgh0yzWl6bclO+g=",
+    "license": "MPL-2.0",
+    "package": "py3-certifi",
+    "sha256": "976e8c6bd8ed5807ea676d7531483410812db39d027fd4dbae4b2d4f7b8b1e7e",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-certifi-2026.10.23-r0.apk",
+    "version": "2026.10.23-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 107097,
+    "index": "Q1pIV20Ndb7zRnRnaqozseLjzimd0=",
+    "license": "MPL-2.0 AND MIT",
+    "package": "ca-certificates-bundle",
+    "sha256": "bdf6033710a251d8239f63236eacf40c84afdf8f7b25bb58d69a2c75202350e7",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/ca-certificates-bundle-20261020-r0.apk",
+    "version": "20261020-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 51734,
+    "index": "Q1zechUSdwNUqbXro1BoetjOTtTys=",
+    "license": "MIT",
+    "package": "py3-charset-normalizer",
+    "sha256": "3a4ac6288c1bdfb9c5e21d057244db7efd4e6ba98606d2dd9eeaded38dbafe8d",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-charset-normalizer-3.4.4-r0.apk",
+    "version": "3.4.4-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 69488,
+    "index": "Q1CNkBPs3Z5h25E9Jv+cWLMfJGLf0=",
+    "license": "BSD-3-Clause",
+    "package": "py3-idna",
+    "sha256": "e93cf8adf63f14366810bf226a6a0b6b265c01968d7749e88f5f0b966db1937e",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-idna-3.11-r0.apk",
+    "version": "3.11-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 119369,
+    "index": "Q1fq7pfDvz6t+or7R8uWdu2YZkwF0=",
+    "license": "MIT",
+    "package": "py3-urllib3",
+    "sha256": "fc772dd0d9d560526c3bd7a67f469eb450e0aca1a21a0025ddd492bc2df0ad3f",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-urllib3-2.6.3-r0.apk",
+    "version": "2.6.3-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 569353,
+    "index": "Q1bSI8yp8A0YyYKVBnrVaIQZ2Zbec=",
+    "license": "custom:PIL",
+    "package": "py3-pillow",
+    "sha256": "85b01ca077ba51974efcb399febd03949a681bcd9854b6facf0b6b9db17625fe",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-pillow-11.3.0-r2.apk",
+    "version": "11.3.0-r2"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 355878,
+    "index": "Q1f+LvdCpAUAwViKEuoe2omqmO91w=",
+    "license": "FTL OR GPL-2.0-or-later",
+    "package": "freetype",
+    "sha256": "b1012afa50bdebe872fab255b1c6db8c2c05b0dc4fc274c48d714e1887401b4e",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/freetype-2.14.3-r0.apk",
+    "version": "2.14.3-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 97463,
+    "index": "Q174je/zLJnZUP1zCM1VLyNcSyHn8=",
+    "license": "Libpng",
+    "package": "libpng",
+    "sha256": "087102199da459dd8985c118a67d6d6c463de6798f243424feb239d1087b1064",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libpng-1.6.59-r0.apk",
+    "version": "1.6.59-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 224297,
+    "index": "Q1cW3qvXfXmXPr7b6LcJJgw3eBPOI=",
+    "license": "GPL-3.0-or-later",
+    "package": "libimagequant",
+    "sha256": "5d528fcae2100ba0013f68359bf253ecd1702c2586ebfd933d63d4b0b24e7767",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/libimagequant-4.2.2-r0.apk",
+    "version": "4.2.2-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 225335,
+    "index": "Q1LxDlET9ZcCMKj/0tuqQUFD0OFL0=",
+    "license": "BSD-3-Clause AND IJG AND Zlib",
+    "package": "libjpeg-turbo",
+    "sha256": "9c6856085cc9a61f737fc821170bc04976d0a0b7958a1b76fbc5c6cc8f85d430",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libjpeg-turbo-3.1.2-r0.apk",
+    "version": "3.1.2-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 156321,
+    "index": "Q1TClzsRc6UuqnKSlsF+W9ER5F8J0=",
+    "license": "MIT",
+    "package": "lcms2",
+    "sha256": "28c36142aec7fab7fe05ba548183f935a68882c89e536fe43ba3973913cb09f6",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/lcms2-2.19-r0.apk",
+    "version": "2.19-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 140022,
+    "index": "Q1K7lTSsb1f4JWq5epVuqiujOdi0k=",
+    "license": "BSD-2-Clause",
+    "package": "openjpeg",
+    "sha256": "044f77fe441e02ec3bb14e208c70fdb09094a47d03733094b94ca8c107fc77d0",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/openjpeg-2.5.4-r2.apk",
+    "version": "2.5.4-r2"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 167276,
+    "index": "Q1IsX2up/aB9VS7oqhOX8crDY4GqI=",
+    "license": "libtiff",
+    "package": "tiff",
+    "sha256": "e034c81b17144ebbc4f8ec50e2b73ac60eb8ffbf16ee25d07f7ea8cd2180d20e",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/tiff-4.7.2-r0.apk",
+    "version": "4.7.2-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 206319,
+    "index": "Q1tRJeGSlKYRJVuO0/EQ39/ms6vFU=",
+    "license": "BSD-3-Clause",
+    "package": "libwebp",
+    "sha256": "808eac0eba50a5a7de86e280f4337281eace15a6b10301ee04de3d39f212cfb9",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libwebp-1.6.0-r0.apk",
+    "version": "1.6.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 11311,
+    "index": "Q1UUH4xu3hT1fbTuPEJXyq7Uy+HrE=",
+    "license": "BSD-3-Clause",
+    "package": "libsharpyuv",
+    "sha256": "5b5009c66c47bd7a49a1b0eb236b526a14b2ed6c0802cb82d41eb6f9ea852a59",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libsharpyuv-1.6.0-r0.apk",
+    "version": "1.6.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 9578,
+    "index": "Q12KcQD3S8zrU1etj8QVBN2TvJH+A=",
+    "license": "BSD-3-Clause",
+    "package": "libwebpdemux",
+    "sha256": "e68762992d4c4d90bcf20e70c614f740a15997accbcb241a61185a080dd20a89",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libwebpdemux-1.6.0-r0.apk",
+    "version": "1.6.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 20634,
+    "index": "Q1RneBzcmPK8rY9KlrBzyPIFwC2rc=",
+    "license": "BSD-3-Clause",
+    "package": "libwebpmux",
+    "sha256": "e9a504ac218c00fa5c1fc83c7d5b94a3d26e2c2314404b3d101b22710bf752ec",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libwebpmux-1.6.0-r0.apk",
+    "version": "1.6.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 261290,
+    "index": "Q1eZDVHVxg8/sHUI9dGulFd+3Qy3g=",
+    "license": "MIT",
+    "package": "libxcb",
+    "sha256": "8609cadcd7af03c1aade3663fdf3bbe27e4180fe0edbe98d3f12f0ae6e95aedc",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libxcb-1.17.0-r1.apk",
+    "version": "1.17.0-r1"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 6213,
+    "index": "Q1Zn3aaveZsPBJ56JQCZp5IrTb3sk=",
+    "license": "MIT",
+    "package": "libxau",
+    "sha256": "ddfad479041b53e5f57a2fdfac12454993ae3937f6f893d67cd98cbd63abfcf0",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libxau-1.0.12-r0.apk",
+    "version": "1.0.12-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 9955,
+    "index": "Q1/pXy/85zhdvO/HbTe7TsB+S7Cs8=",
+    "license": "MIT",
+    "package": "libxdmcp",
+    "sha256": "f95a668a5b8888aadbee24e8ffb30f60e4d40cdf8ef61b35383e7ecf49182c66",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libxdmcp-1.1.5-r1.apk",
+    "version": "1.1.5-r1"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 31288,
+    "index": "Q156i+h2AXUa0ywfuv99CF8d12vlQ=",
+    "license": "BSD-3-Clause",
+    "package": "libbsd",
+    "sha256": "358715f27bfe492dcb11f3589c8f106c37071780f55adafc52b2c5cfd3771e4d",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libbsd-0.12.2-r0.apk",
+    "version": "0.12.2-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 22045,
+    "index": "Q1X0wLtn1/53yN5WdS/A6aIGfcM3U=",
+    "license": "BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain",
+    "package": "libmd",
+    "sha256": "8818536cdc38dd3c252d6c6915f65ddd49390aa209cc7f70b87c446adedf820c",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libmd-1.1.0-r0.apk",
+    "version": "1.1.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 950883,
+    "index": "Q1iMBV5X1VM2OZJiPrR7bBjSVffQE=",
+    "license": "BSD-3-Clause",
+    "package": "py3-networkx",
+    "sha256": "1d1702e0b1d263dff6da7e9c40462a3c618b7e2e288061b60be222351702d695",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-networkx-3.6-r0.apk",
+    "version": "3.6-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 2071987,
+    "index": "Q1g1YM6zxiAQ9bUA/ShuDRx4jpefY=",
+    "license": "PSF-2.0",
+    "package": "py3-matplotlib",
+    "sha256": "8e7fc922b9588ddb9d0458f18ae3149b27485b4f95d0e7073293177872a208d5",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-matplotlib-3.10.6-r0.apk",
+    "version": "3.10.6-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 194936,
+    "index": "Q1zPBBhfFurvapHJHpVyKKs7WezVc=",
+    "license": "BSD-3-Clause",
+    "package": "py3-contourpy",
+    "sha256": "9cdec73958b0acae852ea203a0abf038bcd51f432f68c0d7eedd0dea8171a9d2",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-contourpy-1.3.2-r0.apk",
+    "version": "1.3.2-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 8950,
+    "index": "Q1/VjF2xMxTGgBkQOqzk1beH7rx1s=",
+    "license": "BSD-3-Clause",
+    "package": "py3-cycler",
+    "sha256": "04a3ccfdc3d9fbf9967d91ad1114b1260e04fdf57f0e7baad3eabe2f5c38b831",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-cycler-0.12.1-r1.apk",
+    "version": "0.12.1-r1"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 229107,
+    "index": "Q1AoErYijCjaB9qOYCQuACrV/1a9Q=",
+    "license": "Apache-2.0 AND BSD-3-Clause",
+    "package": "py3-dateutil",
+    "sha256": "a680c25b650665e1a276008b5843051bb3891c4cfdfc0f5679e0842fd335a584",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-dateutil-2.9.0-r2.apk",
+    "version": "2.9.0-r2"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 11892,
+    "index": "Q1HTGfF38AQ6vOMMu++PKg4vGlcAI=",
+    "license": "MIT",
+    "package": "py3-six",
+    "sha256": "8cdf8b302ddfef8a54493316fae70922a6f38a2cab0c18d0478e682458f32622",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-six-1.17.0-r0.apk",
+    "version": "1.17.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 2226177,
+    "index": "Q1qtPr4E6hW1m57xP8EE3yrQWywbU=",
+    "license": "MIT AND OFL-1.1",
+    "package": "py3-fonttools",
+    "sha256": "df2a9358db2f6c3d20df56e8858062d265cd70a263b0ffb0e70f758ce0dc0c29",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-fonttools-4.60.1-r0.apk",
+    "version": "4.60.1-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 49582,
+    "index": "Q1O+eQFnO0c7CbI1X6n9jS+uuksCg=",
+    "license": "BSD-3-Clause-Attribution",
+    "package": "py3-kiwisolver",
+    "sha256": "771cf88286f1616b355d326db4310922f21fe5f87f7eeb8f3013fd6990b8d104",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-kiwisolver-1.4.8-r0.apk",
+    "version": "1.4.8-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 525489,
+    "index": "Q1QQRCbAvQehmZN7ksN3YndtsySCI=",
+    "license": "PSF-2.0",
+    "package": "py3-matplotlib-data",
+    "sha256": "f6367736450497447bca7b6f69295c6cbdb0e4f87234d3d786fd8c60c3d0c6dd",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-matplotlib-data-3.10.6-r0.apk",
+    "version": "3.10.6-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 3964115,
+    "index": "Q1u4tPqXJrOiLEij4Wl/xvLrsORCY=",
+    "license": "OFL-1.0 AND Bitstream-Vera AND Public-Domain",
+    "package": "py3-matplotlib-fonts",
+    "sha256": "93f323aad54f5fe7535ed8b7e3bfcd4c451fd7d46a16a48b77ee911c3e27119f",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-matplotlib-fonts-3.10.6-r0.apk",
+    "version": "3.10.6-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 1159084,
+    "index": "Q16CGKa9+0OG70grCRiA5DmVH4KX0=",
+    "license": "custom",
+    "package": "qhull",
+    "sha256": "444e4da832fb437edcbe24c2d1e5f60e2db691acd12522e41b43b396a739001f",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/qhull-2020.2-r3.apk",
+    "version": "2020.2-r3"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 9989385,
+    "index": "Q12LToknwSjbHsukUP4bNPpmHhRR8=",
+    "license": "BSD-3-Clause",
+    "package": "py3-pandas",
+    "sha256": "d885a73984e44cc2893a1e2e6dae17113ca7e48f937d815fa92b0c55ec7a5f00",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-pandas-2.3.3-r0.apk",
+    "version": "2.3.3-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 342951,
+    "index": "Q1bme7mmjCXxRtXh+MMLv0+rncP0Q=",
+    "license": "MIT",
+    "package": "py3-tz",
+    "sha256": "0049b7df7ed54456476798edc99c4f4380e518e0dc850576f7b1ea777402183f",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-tz-2026.6-r0.apk",
+    "version": "2026.6-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 215498,
+    "index": "Q1e4QaSdHbfQ8ZruBAKVFDhprrxak=",
+    "license": "Apache-2.0",
+    "package": "py3-tzdata",
+    "sha256": "18efd13d26cb85ad8d16960723d98c58a4e19fef782c2746d051aeeae04398b7",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/py3-tzdata-2025.2-r0.apk",
+    "version": "2025.2-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 56853,
+    "index": "Q1nf97zl4UZ2W60TucMktwfBqW2Bo=",
+    "license": "MIT",
+    "package": "py3-attrs",
+    "sha256": "cd73791d3b956b655e2f32494c61e831e1485eb44a63986ff9e4b89e87ee5356",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-attrs-25.3.0-r0.apk",
+    "version": "25.3.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 45465,
+    "index": "Q102ej0FqwWxdbJGqJu69XnvzAd3o=",
+    "license": "Python-2.0",
+    "package": "py3-typing-extensions",
+    "sha256": "470e86010abfcd9ca32caf150e7908b16fa20498adb13fd92bfc23fc718e952c",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/py3-typing-extensions-4.15.0-r0.apk",
+    "version": "4.15.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 3486388,
+    "index": "Q1GjasZ3aeqF4AD8ubIueh+vhuZHo=",
+    "license": "GPL-2.0-only",
+    "package": "git",
+    "sha256": "b7f80755f78ab9b52f62e5bd3c9d75986e13fced5917ce5348eb9ecb2cad2ab2",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/git-2.52.1-r0.apk",
+    "version": "2.52.1-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 365710,
+    "index": "Q1yCLx7XCTMFocHkPMkXCxRrNi9Yg=",
+    "license": "curl",
+    "package": "libcurl",
+    "sha256": "a7cf7d0813d3a96f2cb65fbf873e8a8661866a843f2b7769b629024d9e5809bc",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libcurl-8.23.0-r0.apk",
+    "version": "8.23.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 105435,
+    "index": "Q1MJLImG9EY3wBPfOSPjs6dMhyebs=",
+    "license": "GPL-2.0-or-later OR LGPL-3.0-or-later",
+    "package": "libidn2",
+    "sha256": "71db3591a2cb251aae463b966f9731c9ecae3bff4dccea552e0033002b92fd75",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libidn2-2.3.8-r0.apk",
+    "version": "2.3.8-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 746084,
+    "index": "Q1+QIasrJyZJgFbXN5NvFwwN3Eqs4=",
+    "license": "GPL-2.0-or-later OR LGPL-3.0-or-later",
+    "package": "libunistring",
+    "sha256": "03f26b1c897ad74af51b475d5f6cebad50efe90e4d42a0c38ffcb37859077481",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libunistring-1.4.1-r0.apk",
+    "version": "1.4.1-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 55303,
+    "index": "Q1PgUUD9HUaWvKhtvZu4JRSWEgFZ0=",
+    "license": "MIT",
+    "package": "libpsl",
+    "sha256": "3078398181f0955da453826965a9e184494e4d9dfd22391e28d72f7561a0ca2b",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libpsl-0.21.5-r3.apk",
+    "version": "0.21.5-r3"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 180135,
+    "index": "Q1b0AJQxABuwXE+bPvv6MlnhJFuYw=",
+    "license": "curl",
+    "package": "curl",
+    "sha256": "0cfccc09e110f49c6008f1969e0d203023934157ca62282fdb8752ea16eb2a66",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/curl-8.23.0-r0.apk",
+    "version": "8.23.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 151463,
+    "index": "Q1KAQR5fM/03wD0x29kzQl3o1H5Jc=",
+    "license": "MIT",
+    "package": "jq",
+    "sha256": "09ef43b27c0fdda6f863b680713c78964a12e61be18beaaea7eba14d1dc07941",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/jq-1.8.2-r0.apk",
+    "version": "1.8.2-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 186463,
+    "index": "Q1E6wYyZMdKDQiu0d8e6+Jp9ju46g=",
+    "license": "BSD-2-Clause",
+    "package": "oniguruma",
+    "sha256": "7d3a4db63c59aaa2dc6d2d9ac197085c5a5ae224cc2f2c3775aadfc751de623b",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/oniguruma-6.9.10-r0.apk",
+    "version": "6.9.10-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 1089125,
+    "index": "Q1IR90ef2luR0FTnEW1U9S9B5RcMw=",
+    "license": "blessing",
+    "package": "sqlite",
+    "sha256": "6538bee98717bad8fbae0b204fef6cf72a8c6597fc8540ad338447433c76d60c",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/sqlite-3.54.1-r1.apk",
+    "version": "3.54.1-r1"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 364048,
+    "index": "Q1INbPJeYqOA6N7AKFNEZSTDevglg=",
+    "license": "SSH-OpenSSH",
+    "package": "openssh-client-default",
+    "sha256": "2ab3ee9e088518da1ba6830420340f4d43d6e19cbb4e1b4fa4bf6db212fdfa7e",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/openssh-client-default-10.2_p1-r2.apk",
+    "version": "10.2_p1-r2"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 202156,
+    "index": "Q1eCgYu9FEXfSFCJfYG9I6avcj1Zk=",
+    "license": "SSH-OpenSSH",
+    "package": "openssh-keygen",
+    "sha256": "fabfd15df36b8c6383f84a06a96fd25f3d5f3cb168eec1062408498ae74d53e1",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/openssh-keygen-10.2_p1-r2.apk",
+    "version": "10.2_p1-r2"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 860233,
+    "index": "Q1X/S0TYRPuLRrpU4pPlp4wTUurXg=",
+    "license": "SSH-OpenSSH",
+    "package": "openssh-client-common",
+    "sha256": "fa7517b0a6846b9800cf17b85adf37cfd4490a8be23e7657698568b4c96a87bc",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/openssh-client-common-10.2_p1-r2.apk",
+    "version": "10.2_p1-r2"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 77998,
+    "index": "Q1hAXlx/rwYs4qwcO6QiwRboJXwZk=",
+    "license": "BSD-3-Clause",
+    "package": "libedit",
+    "sha256": "7881a1e7b24fb36f66450493744b3809ad734c3c78b7a43a8c9e694e850a2f9e",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libedit-20251016.3.1-r0.apk",
+    "version": "20251016.3.1-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 186852,
+    "index": "Q1o+fOJgjceYSRxvqkBmtlB78l4o0=",
+    "license": "Info-ZIP",
+    "package": "zip",
+    "sha256": "7444a01c4db359f432e1a08e908ebb043a402aa9e461be832b254d408489927b",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/zip-3.0-r13.apk",
+    "version": "3.0-r13"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 113495,
+    "index": "Q1LmQhFEst5kWWNSnAHlYP/WHQpPA=",
+    "license": "custom",
+    "package": "unzip",
+    "sha256": "74ad234c9438f631bb9cbcea5e1027ba4b1f67d0ed34db8edc77079abb3b94d7",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/unzip-6.0-r16.apk",
+    "version": "6.0-r16"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 75271,
+    "index": "Q1xTB7PJJXxKVyEmiLwCwBttxCyVQ=",
+    "license": "MIT",
+    "package": "tree-sitter",
+    "sha256": "7bc0370d901d5e3c225e8e09ca87518efbee1731f794b16ea26c436bd18aeb0a",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/aarch64/tree-sitter-0.25.10-r0.apk",
+    "version": "0.25.10-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 542149,
+    "index": "Q1JwTsu0k8hfqr+F95Jt0c8fMl5XE=",
+    "license": "GPL-3.0-or-later",
+    "package": "bash",
+    "sha256": "5557dc5d3dbf3bb3e64f7aad4cfe535a6bffe4c2c13b81d527ef25dd6c438652",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/bash-5.3.3-r1.apk",
+    "version": "5.3.3-r1"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 539476,
+    "index": "Q1s2rkMlkrMOPGh5dRUjVGwGlwyFQ=",
+    "license": "GPL-3.0-or-later",
+    "package": "coreutils",
+    "sha256": "c62cee029f61df485f8b37eb0d53082b5f3523c8e1f3fe3b87aee184a6e79516",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/coreutils-9.8-r1.apk",
+    "version": "9.8-r1"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 17702,
+    "index": "Q1tTgCu4xa5lhScq1wvRevjlOjACU=",
+    "license": "GPL-3.0-or-later",
+    "package": "coreutils-env",
+    "sha256": "dbb91b2c44ef80905b32c7cb987e949bfcd78a01946f5ad93cd0a763343835de",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/coreutils-env-9.8-r1.apk",
+    "version": "9.8-r1"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 15558,
+    "index": "Q1vAvtgznKhcx6d23ow0lKupK/WZE=",
+    "license": "GPL-3.0-or-later",
+    "package": "coreutils-fmt",
+    "sha256": "504f4118bee40a8c51d9120df0cffbd908c29cdef4b8ce00a33c69936ed5b13c",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/coreutils-fmt-9.8-r1.apk",
+    "version": "9.8-r1"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 15630,
+    "index": "Q1yjuyCdfCUp7e1yMVPSYP4i5kMIg=",
+    "license": "GPL-3.0-or-later",
+    "package": "coreutils-sha512sum",
+    "sha256": "d91ac4e3fe749bec043a4eda40b754e2cb92957342d720f01648fc604e52022f",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/coreutils-sha512sum-9.8-r1.apk",
+    "version": "9.8-r1"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 15296,
+    "index": "Q1ivkuYFapCcA5bg0k0oim5cNWFuI=",
+    "license": "LGPL-2.1-or-later AND GPL-2.0-or-later",
+    "package": "acl-libs",
+    "sha256": "6b056aaabe34eac2f86e4f4e86a47e6580b8e521e56e39c9ff0e69e44906c9ca",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/acl-libs-2.3.2-r1.apk",
+    "version": "2.3.2-r1"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 8731,
+    "index": "Q1iXw8RER6/1TqPeQextx1FduYE8U=",
+    "license": "LGPL-2.1-or-later",
+    "package": "libattr",
+    "sha256": "4063382ebe248feb1b1389c07963c253f2b3f668715ee9c3901ab71603617025",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libattr-2.5.2-r2.apk",
+    "version": "2.5.2-r2"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 5759,
+    "index": "Q1vfpp2IakmatTWRhz5it4i0d6xt4=",
+    "license": "ISC",
+    "package": "utmps-libs",
+    "sha256": "dbaa260e4328738d51b2ec77fdda9037cdbd67047465de5b2a30dce9a66f8fff",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/utmps-libs-0.1.3.1-r0.apk",
+    "version": "0.1.3.1-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 83952,
+    "index": "Q1WgeIIN1tp0gcOt0EDaJYOi7PcUM=",
+    "license": "ISC",
+    "package": "skalibs-libs",
+    "sha256": "f1c33c73d842c98d99033833eaf681819b0f5b51310a6e286c2eb88b9a88ed97",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/skalibs-libs-2.14.4.0-r0.apk",
+    "version": "2.14.4.0-r0"
+  },
+  {
+    "buildOnly": false,
+    "bytes": 331074,
+    "index": "Q1PPhWL6mSa00GZYmcJcqy9bG9CXQ=",
+    "license": "Apache-2.0",
+    "package": "openssl",
+    "sha256": "fe819e2198ff86fbfa25440d57ea8055eac21023410f3bab58853d1cbc9908a4",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/openssl-3.5.10-r0.apk",
+    "version": "3.5.10-r0"
+  }
+]
