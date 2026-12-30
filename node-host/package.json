@@ -5,15 +5,28 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc && node ../tools/generate-self.mjs"
+    "typecheck": "node node_modules/typescript-native/bin/tsc --noEmit",
+    "build": "node node_modules/typescript-native/bin/tsc && node ../tools/generate-self.mjs",
+    "build:legacy": "node node_modules/typescript/bin/tsc && node ../tools/generate-self.mjs"
   },
   "dependencies": {
-    "@deepseek-ai/dsh": "0.2.2-alpha.2",
+    "@deepseek-ai/dsh": "0.4.0-rc.1",
+    "@earendil-works/pi-ai": "1.11.0",
+    "ajv": "8.21.0",
+    "fflate": "0.8.4",
+    "js-tiktoken": "1.0.21",
+    "marked": "18.4.5",
+    "noise-handshake": "4.2.1",
+    "postgres": "4.4.0",
+    "sculta-3d": "0.6.0",
+    "tree-sitter-wasms": "0.1.13",
+    "web-tree-sitter": "0.24.7",
+    "ws": "8.23.4",
     "yaml": "2.9.1"
   },
   "devDependencies": {
+    "@types/node": "24.10.0",
     "typescript": "5.9.3",
-    "@types/node": "24.10.0"
+    "typescript-native": "npm:typescript@7.1.2"
   }
 }
